@@ -4,9 +4,32 @@ Status: planned. No experiment has been run and **no results exist yet**. Everyt
 below is a design: hypotheses are untested, and planned numbers (repetitions, sample
 sizes) may change once the stack runs.
 
-All three experiments run on top of the demo task: an agent builds a Kubernetes GPU
-workload config checker in five steps (inference, execution in a sandbox via MCP,
-memory, session handoff, concurrency).
+All three experiments run on top of the demo workload. By owner decision on 2026-11-27
+that workload is the **live photo-editing demo** ([`../docs/demo.md`](../docs/demo.md)).
+It replaces the earlier one, an agent that built a Kubernetes GPU workload config checker
+in five steps (inference, execution in a sandbox via MCP, memory, session handoff,
+concurrency). The research questions are unchanged; what a "task" is, and some metrics,
+changed. Each experiment below says what.
+
+## The workload
+
+One **job** is one audience request: a photo and an instruction go in, an edited image
+comes out. Inside a job the agent makes two to three planning calls to the small model
+with tool definitions, runs two short pieces of image-processing code in a sandbox
+created for the job, and calls the image-editing model once. A **follow-up** is a second
+job in the same session whose instruction only makes sense with the first ("more
+dramatic").
+
+For experiments the phones are replaced by a script that submits jobs from a fixed,
+versioned set of photos and instructions, so that runs are repeatable. Live audience
+traffic is never used as experiment data.
+
+**Where an experiment may run.** Results count only from the Cloud option. The Local
+option ([`../docs/deployment-options.md`](../docs/deployment-options.md)) can rehearse the
+procedures, but its model is quantized and runs on another engine, its image model is a
+third party's, its replicas are simulators and its sandboxes run under nested
+virtualization. Anything produced there is labelled "Local" and, where simulators are
+involved, "simulated"; it is never reported next to Cloud numbers as if comparable.
 
 ## How to read the metric tables
 
@@ -45,6 +68,17 @@ memory, session handoff, concurrency).
 cost or gain compared with one unsplit replica, and does llm-d EPP cache-aware routing
 improve latency over round-robin when several agents share the replicas?
 
+**What the new workload changes.** The "agents" are concurrent demo jobs, and the GPU has
+a **third tenant**: the image-editing model (and, if it stays on the GPU, speech to
+text). An image edit takes GPU compute from the replicas while it runs, so the
+experiment gains a question it did not have: how much an edit in progress slows the
+planning calls. The planning calls of all jobs share one system prompt and tool list, so
+almost every request has the same prefix; cache-aware routing has less to tell apart
+than with the multi-turn coding sessions it was designed around, and the routing
+hypothesis (b) may show a smaller effect or none. The HAMi quota per replica depends on
+an open decision (`deployment-options.md`, section 7): 20 GiB as written below, or 11
+GiB if the image model shares the card.
+
 **Hypothesis (untested).** (a) At concurrency 1 the two configurations have similar
 TTFT; at concurrency 4 two replicas show lower queue depth and lower p95 TTFT than one.
 (b) With multi-turn agent sessions, cache-aware routing gives a higher prefix cache hit
@@ -55,8 +89,10 @@ rate and lower p95 TTFT than round-robin.
 `max_tokens` and sampling parameters; streaming on; HAMi quota (20 GiB per replica)
 whenever splitting is on.
 
-**Independent variables.** Concurrency: 1, 2, 4 concurrent agents, for every
-configuration.
+**Independent variables.** Concurrency: 1, 2, 4 concurrent jobs, for every
+configuration. Image edits: on (the job as designed) or off (planning calls only), to
+separate the cost of sharing the GPU with the image model from the cost of splitting it
+between replicas.
 
 **Baselines.**
 
@@ -85,8 +121,16 @@ memory limit or gets the whole GPU, is TODO.
 | Queue depth | Requests waiting, per replica | requests | vLLM `vllm:num_requests_waiting` (gauge); EPP view: `llm_d_epp_per_endpoint_queue_size` |
 | Error rate | Failed requests divided by all requests | ratio | Script (client-side); cross-check: `llm_d_epp_request_error_total` / `llm_d_epp_request_total` |
 
+| Image-edit latency (p50, p95) | Time from the edit request reaching the gateway to the image returned | s | Script (client-side, at the demo app); gateway view: Agentgateway `agentgateway_gen_ai_server_request_duration` for the image route, if it is recorded for that route (unverified); a vLLM-Omni metric name is TODO |
+| TTFT while an edit runs | TTFT of planning calls that overlap an image edit, against those that do not | s | Script: joins per-request TTFT with edit start and end timestamps |
+| GPU memory of the image model vs quota | Memory used by the image model's vGPU against its limit | bytes | HAMi `hami_vgpu_memory_used_bytes` and `hami_vgpu_memory_limit_bytes` for that container |
+
 Notes:
 
+- In the Local option this experiment can only exercise the routing mechanics, against
+  `llm-d-inference-sim` pods. Their latencies are configured, their tokenizer is
+  approximate and there is no GPU, so no metric in this table is a measurement there
+  ([`../docs/compatibility.md`](../docs/compatibility.md), rows K13 to K15).
 - The HAMi vGPU metrics describe HAMi-managed containers. Whether they are present in
   the no-splitting baseline is unverified; the host-level
   `hami_host_gpu_memory_used_bytes` is the fallback.
@@ -104,6 +148,13 @@ provide the isolation properties the design relies on?
 **Hypothesis (untested).** Kata sandboxes start slower and use more memory per sandbox
 than runc sandboxes, pass every isolation check, and the runc baseline fails at least
 the guest-kernel check.
+
+**What the new workload changes.** Each job gets its own sandbox, created when the job
+starts and deleted when it ends, and the first thing that runs in it is the decoding of
+an untrusted uploaded image. Start-up time is therefore on a path the audience waits on,
+and is reported as a share of the job as well as on its own. The command executed is the
+demo's "normalise" script on a fixed test photo. Whether the demo keeps a warm pool of
+sandboxes is a demo setting; the experiment measures cold starts with the pool off.
 
 **Controlled variables.** Sandbox image (pre-pulled); sandbox CPU and memory requests
 and limits; node; OpenSandbox version and configuration; the command executed; no other
@@ -125,6 +176,7 @@ configuration for this lab is TODO.
 | CPU overhead per sandbox | CPU used by the runtime on top of the workload | percent | Kata: `kata_shim_pod_overhead_cpu` (via kata-monitor). runc: kubelet cAdvisor `container_cpu_usage_seconds_total`, compared against the same workload |
 | Teardown time (p50, p95) | Time from the delete API call until the sandbox pod no longer exists | ms | Script (delete call timestamp and Kubernetes API watch); component metric name TODO |
 | Leftover resources | Sandbox pods remaining after the task ends | count | Kubernetes API (Script) |
+| Sandbox share of a job | Time from job start until the sandbox is ready, divided by the job's total time | ratio | Script (demo app stage timestamps) |
 
 Notes:
 
@@ -135,6 +187,13 @@ Notes:
   Rust runtime (`kata-qemu-runtime-rs`), where `kata_shim_pod_overhead_*` was not found;
   whether `kata-monitor` exports them in that setup is unknown
   ([`../docs/compatibility.md`](../docs/compatibility.md), row E11).
+- A local probe on arm64 scraped kata-monitor 4.4.0 with two `kata-qemu-runtime-rs`
+  sandboxes running and found no `kata_shim_pod_overhead_*` series (`compatibility.md`,
+  row K25). That is first evidence that the overhead must be measured another way; it
+  has not been checked on the cloud target.
+- The same probe saw about 20 s from pod creation to Ready for Kata and under 1 s for
+  runc, under nested virtualization on a Mac (row K9). It is recorded as a feasibility
+  observation, not as a result of this experiment.
 - The Kata overhead gauges and the cAdvisor figures are not the same measurement.
   Whether cAdvisor accounts for the Kata VM is unverified, so the comparison method
   must be validated before any overhead number is reported.
@@ -150,6 +209,7 @@ against the cluster by the script.
 | Host devices | No host device, including the GPU, is accessible from inside the sandbox |
 | Network egress policy | Destinations outside the allowed set are refused; allowed destinations work |
 | Runtime class | The sandbox pod's `runtimeClassName` is the Kata RuntimeClass |
+| Untrusted input stays inside | A deliberately malformed image is decoded in the sandbox; the failure is contained there and the demo app's process never parses the file |
 
 The exact commands, the allowed egress set and the mechanism enforcing it are TODO.
 
@@ -157,6 +217,17 @@ The exact commands, the allowed egress set and the mechanism enforcing it are TO
 
 **Research question.** Does PowerContext let an agent continue a task in a new session,
 and what does it change in token usage and turns to completion?
+
+**What the new workload changes.** The task is a follow-up edit. Session 1 is a job with
+a full instruction ("make everyone fly"). Session 2 is a job in the same audience
+session, started with an empty conversation, whose instruction is only a modifier ("more
+dramatic", "undo the last change", "same, but at night"); it is submitted either from the
+same phone or from a second device that joins the session, which is the new form of
+"session handoff". The acceptance check is no longer a passing program but a rule on the
+agent's tool calls: the edit is applied to the session's current image, and the prompt
+carries the earlier intent. The fixed fact set becomes a fixed, versioned script of
+sessions (planned: 20), each with its expected image and the terms the follow-up prompt
+must retain.
 
 **Hypothesis (untested).** With memory, the handoff task succeeds more often and needs
 fewer turns and fewer prompt tokens than a fresh session, at the price of added memory
@@ -171,16 +242,17 @@ transcript procedure; sampling parameters; no other load on the inference path.
 **Baseline.** A fresh session with no memory (PowerContext plugin disabled) versus a
 session 2 that follows a session 1 with PowerContext enabled.
 
-**Procedure.** Session 1 performs the first part of the task and is given a fixed,
-versioned set of facts (planned: 20). Session 2 starts with an empty conversation and
-must finish the task; the facts are needed to do so.
+**Procedure.** Session 1 runs the first job of a scripted session. Session 2 starts with
+an empty conversation and receives only the follow-up instruction; what it needs from
+session 1 (which image is current, what was asked, which prompt was used) is available
+only through PowerContext.
 
 **Metrics.**
 
 | Metric | Definition | Unit | Source |
 | --- | --- | --- | --- |
-| Recall hit rate | Facts from the fixed set that session 2 retrieves correctly, divided by the facts in the set | ratio | Script (scores retrieval against the fact set) |
-| Handoff task success rate | Runs in which session 2 passes the task's acceptance check, divided by N runs | ratio | Script |
+| Recall hit rate | Facts of session 1 (current image id, instruction, prompt terms) that session 2 retrieves correctly, divided by the facts in the script | ratio | Script (scores retrieval against the session script) |
+| Handoff task success rate | Runs in which session 2 edits the current image with a prompt that retains the required terms, divided by N runs | ratio | Script (rule on the recorded tool calls) |
 | Prompt tokens per task | Sum of input tokens over all model requests of the task | tokens | Agentgateway `agentgateway_gen_ai_client_token_usage` (histogram, `gen_ai_token_type` label); cross-check: harness usage records (format TODO) |
 | Total tokens per task | Input plus output tokens over all model requests of the task | tokens | Same |
 | Turns to completion | Model turns in session 2 until the acceptance check passes | turns | Harness session transcript (format TODO) |
@@ -193,6 +265,12 @@ Notes:
   be verified from its documentation, so they are TODO.
 - Isolating one task's tokens from the Agentgateway histogram requires that nothing
   else uses the gateway during the run, or a per-run label; which one is TODO.
+- Success is judged on the agent's tool calls, not on the picture. Whether the edited
+  image looks "more dramatic" is not scored; no automatic judge of image quality is
+  planned.
+- Without memory, the baseline has no way to know which image is current. It is expected
+  to fail by construction; the informative part is the cost side (tokens, turns,
+  latency) and the cases where memory is present and the follow-up still goes wrong.
 - Recall is scored against the fixed set only. The scoring rule (exact value match or
   judged equivalence) is TODO and must be fixed before the first run.
 

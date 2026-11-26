@@ -1,0 +1,466 @@
+# Deployment options: Local and Cloud
+
+Status: **design, with a one-off feasibility probe for the Local option.** Nothing here is
+deployed. The Cloud option is still a plan on paper ([`design.md`](design.md)). For the
+Local option, most in-cluster steps and the native model server were run once on the
+owner's Mac Mini in a throwaway VM that was deleted afterwards (section 9). A single run
+on one machine is not validation, and none of its numbers is a benchmark.
+
+Bracketed IDs such as [K8] or [L6] point to rows in [`compatibility.md`](compatibility.md).
+Every feasibility claim below has such a row with its evidence and one of five statuses:
+Verified by source, Verified by dry-run, Verified by local probe, Inferred, Unknown.
+
+This document covers where the stack runs. What runs on it is the live photo-editing demo
+in [`demo.md`](demo.md).
+
+## 1. The two options
+
+Recorded owner decisions (2026-11-27, [`design.md`](design.md) section 10):
+
+| | **Local** | **Cloud** |
+| --- | --- | --- |
+| Purpose | Low-cost entry: try the stack without cloud spend | The reference deployment and the stage demo |
+| Hardware | The owner's Mac Mini: Apple M4, 10 cores, 16 GB RAM, macOS 27.2. No NVIDIA GPU | Vultr: one bare-metal server and one Cloud GPU instance (1x L40S 48 GB), as in `design.md` |
+| Kubernetes | 1.37, one K3s node in a Linux VM | 1.37, two K3s nodes |
+| Small model | Runs natively on macOS (Metal), outside the cluster | Two vLLM replicas on the GPU |
+| Image editing | An external API | A self-hosted open-weight model on the same GPU |
+| Profile | `local` (new) | `minimal`, `full` (existing) |
+
+The existing `external-api` profile (cloud, CPU only) is unchanged. It is not one of the
+two options; see section 8.
+
+## 2. Layer by layer
+
+- **Real**: the same project and version as in Cloud, doing its real job.
+- **Substituted**: the job is done for real, by something else.
+- **Simulated**: the component is driven by synthetic input or produces synthetic output.
+- **Absent**: not there, and not shown.
+
+| Layer | Cloud | Local | Local in one line |
+| --- | --- | --- | --- |
+| Hardware and hypervisor | Vultr bare metal (KVM) + GPU VM | Mac Mini, Lima VM, nested KVM | **Substituted** |
+| Orchestration | K3s v1.37.2+k3s1, two nodes | The same K3s release, one arm64 node [K5] | **Real** |
+| Container runtime for sandboxes | Kata Containers 4.4.0, QEMU guests under KVM | The same Kata release, QEMU guests under nested KVM, with two config overrides [K7, K8] | **Real**, with a caveat on what the isolation proves (section 4) |
+| Sandbox management | OpenSandbox 1.2.1 | The same [K10] | **Real** |
+| AI and agent gateway | Agentgateway v1.7.0 | The same; its model backends are outside the cluster [K12] | **Real** |
+| Inference orchestration | llm-d v1.0.0 EPP choosing between two vLLM replicas | The same EPP choosing between two simulators [K13] | **Real routing, simulated backends** |
+| Inference engine | vLLM v0.31.0 on the GPU | llama.cpp on Metal, a native macOS process [K16]; plus `llm-d-inference-sim` pods for the routing path | **Substituted** (real tokens, other engine, quantized weights) and **Simulated** (routing path) |
+| GPU management | HAMi 2.11.0 splitting one L40S | Nothing [K23] | **Absent** |
+| Image-editing model | FLUX.2 [klein] 4B on vLLM-Omni (proposed, section 7) | An external API behind Agentgateway | **Substituted** |
+| Speech to text | Whisper on vLLM (proposed) | Typed or dictated text by default; optional native or external STT (section 6) | **Substituted** |
+| Context runtime and database | PowerContext 1.6.0 + embedded seekdb | The same manifest; the arm64 image build is untried [K20] | **Real, unverified** |
+| Metrics | kube-prometheus-stack 93.11.1 | The same chart, trimmed (section 3) | **Real, trimmed** |
+| Agent harness | DeepSeek Harness | The same | **Real** (its place in the request path changes for both options, see `demo.md`) |
+| Agent control plane | kagent (`full` only) | Not deployed | **Absent** |
+| Cloud provisioning | Terraform on Vultr | Lima on the Mac | **Substituted** |
+
+### What each option can and cannot demonstrate
+
+| | Cloud | Local |
+| --- | --- | --- |
+| The live demo end to end | Yes, everything self-hosted | Yes, with the small model on the Mac and image editing at an external provider |
+| Sandbox pods are real VMs (own kernel) | Yes | Yes [K8] |
+| VM isolation as a security boundary | Yes, on bare metal | Shown, but not claimed: nested virtualization on a desktop OS (section 4) |
+| EPP routing between replicas | Yes, with real load | Yes, but against simulators: decisions are real, latencies are configured numbers [K13, K15] |
+| One GPU shared by quota (HAMi) | Yes | **No** |
+| GPU memory split on the big screen | Yes | **No**. The Local screen shows that panel as "not available in Local" |
+| Model and image quality, latency | Measurable | Not comparable: quantized model on Metal, third-party image model |
+| Experiment 1 (GPU sharing and routing) | All of it | Routing mechanics only, labelled simulated. No result from Local counts as an inference measurement |
+| Experiment 2 (secure execution) | Yes | Mechanics yes; timings are for nested virtualization only [K9] |
+| Experiment 3 (context continuity) | Yes | Yes, once PowerContext runs on arm64 [K20] |
+| Cost | Vultr hourly prices (`design.md`) | No cloud spend; the image API is pay-per-use (section 6) |
+
+## 3. Local: Kubernetes on the Mac
+
+### Which VM
+
+Containers on macOS run in a Linux VM. The VM route decides whether Kata can work.
+
+| Route | KVM in the guest | Evidence | Verdict |
+| --- | --- | --- | --- |
+| OrbStack 2.2.5 (installed) | **No**. No `/dev/kvm`; the guest kernel logs `kvm [1]: HYP mode not available`; no setting for it | [K3] | Works for K3s, cannot run Kata |
+| Lima v2.3.0, `vmType: vz`, `nestedVirtualization: true` | **Yes**. `/dev/kvm` present; `kvm [1]: Hyp nVHE mode initialized successfully` | [K2, K4] | **Chosen** |
+| Colima, k3d, kind | Not probed. Colima wraps Lima; k3d and kind run nodes as containers in whichever VM provides Docker, so they inherit that VM's answer | [K26] | Not needed |
+
+The host itself reports nested virtualization as supported
+(`VZGenericPlatformConfiguration.isNestedVirtualizationSupported` is `true` on this M4
+with macOS 27.2 [K2]). Whether a VM exposes it is the VM tool's choice.
+
+**Decision: Lima with the `vz` driver and nested virtualization, running Ubuntu and a
+single-node K3s `v1.37.2+k3s1`.** This is the same K3s release and the same install path
+(`get.k3s.io` with a pinned version) as Cloud, so everything from the CRD step on is
+shared.
+
+What would have to be installed (nothing was installed system-wide for the probe; Lima
+and llama.cpp were unpacked into a temporary directory and removed):
+
+- Lima v2.3.0 (`brew install lima`, or the release tarball unpacked in a user directory).
+- llama.cpp (release tarball or `brew install llama.cpp`) and the model file (2.33 GiB).
+- `kubectl` and `helm` are already on the machine.
+
+Setup detail found in the probe: the Mac's proxy setting was inherited by the VM
+(`HTTPS_PROXY`), and with it the API server could not reach the kubelet (`kubectl logs`
+and `exec` returned EOF). The VM's `NO_PROXY` must cover the node address and the cluster
+CIDRs [K24].
+
+### Memory budget on 16 GB
+
+Measured figures are from the probe [K17, K21]; the rest are requests set in this
+repository or assumptions, and are marked.
+
+| Consumer | Budget | Basis |
+| --- | --- | --- |
+| macOS and its own services | 5.0 GiB | **Assumption.** Needs a Mac that does nothing else during the demo (see the warning below) |
+| Lima VM (K3s node) | 7.0 GiB | Sum of requests below: 6.0 GiB |
+| llama-server with Qwen3-4B Q4_K_M | 3.5 GiB | Measured: 3.42 GiB resident with an 8192-token context in two slots [K17] |
+| Native speech to text | 0 | Not run by default (section 6). whisper.cpp with the quantized turbo model would add roughly 1 GiB (estimate) |
+| **Total** | **15.5 GiB of 16** | 0.5 GiB unassigned |
+
+Inside the 7 GiB VM, by Kubernetes memory request:
+
+| Workload | Request | Observed in the probe | Note |
+| --- | --- | --- | --- |
+| K3s server, containerd (no request) | - | 1.2 GiB resident for `k3s-server`, 0.2 GiB for containerd | Not a pod; comes out of the VM |
+| Everything the probe deployed: CoreDNS, metrics-server, kata-monitor, trimmed monitoring, Agentgateway controller and two proxies, EPP, two simulators, OpenSandbox server and controller | 2056 Mi in total | VM "used" 2.9 GiB idle, including K3s | `kubectl describe node`, measured [K21] |
+| of which Prometheus | 400 Mi | 446 Mi | Trimmed from 1 Gi |
+| of which Grafana | 128 Mi | 474 Mi | Pod total over its three containers; above the request set for the Grafana container |
+| of which kata-monitor | 300 Mi | 11 Mi | Chart default |
+| of which EPP | 256 Mi | 56 Mi | Trimmed from 1 Gi |
+| of which OpenSandbox server | 256 Mi | 187 Mi | Trimmed from 512 Mi |
+| PowerContext + embedded seekdb | 2048 Mi | **not run** | Request from the shared manifest; real use unknown [K20] |
+| Demo app (not written yet) | 256 Mi | - | Planned |
+| Two concurrent Kata sandboxes | 1664 Mi | VM "used" rose by 0.8 GiB; each QEMU process 0.36 GiB resident | 512 Mi limit plus 320 Mi RuntimeClass overhead each |
+| **Total requests** | **6024 Mi** | | Leaves about 0.9 GiB of the VM for K3s beyond what requests cover |
+
+**Does the full Local stack fit? Yes, on paper and only with these trims; the margin is
+thin.** What Local drops or trims compared with Cloud:
+
+- **Dropped:** HAMi, vLLM, the self-hosted image model, in-cluster speech to text, kagent.
+- **Trimmed monitoring:** the same `kube-prometheus-stack` chart with no default rules,
+  6 h retention, 30 s scrape interval and smaller requests
+  ([`profiles/local/monitoring-values.yaml`](../profiles/local/monitoring-values.yaml)).
+  A lighter stack (plain Prometheus, no operator) was rejected: the Agentgateway and llm-d
+  charts create `ServiceMonitor` and `PodMonitor` objects, so the operator CRDs are needed
+  anyway, and a second monitoring project would break "one layer, one project".
+- **Trimmed requests** for the EPP and the OpenSandbox server.
+- **At most two concurrent sandboxes.** The demo queue enforces it.
+
+> **Warning: the budget assumes a dedicated machine.** During the probe the Mac Mini was
+> doing unrelated work and already had 23.7 GB of swap in use. In that state the probe ran
+> but the VM and the model were being paged out. Before a Local demo, close everything
+> else, or accept the fallback of leaving PowerContext out (which frees 2 GiB of requests).
+
+Unknown until tried: PowerContext's real memory use, and whether its image builds on
+arm64. `pylibseekdb` 1.4.1.post2 publishes `manylinux_2_28_aarch64` wheels, which is
+necessary but not sufficient [K20].
+
+## 4. Local: Kata on Apple Silicon
+
+**Nested virtualization works on this M4, and a Kata pod boots**, with two configuration
+overrides. Executed in the probe [K4 to K10]:
+
+1. Lima VM with nested virtualization: `/dev/kvm` exists.
+2. `kata-deploy` 4.4.0 installs with this repository's values and creates the
+   `kata-qemu-runtime-rs` RuntimeClass [K6].
+3. With the chart defaults a Kata pod does **not** start [K7]:
+   - QEMU exits with `Property 'host-arm-cpu.pmu' not found`. Kata passes
+     `-cpu host,pmu=off`, and the nested guest CPU has no PMU property.
+   - With that fixed, the runtime gives up waiting for the guest agent. The guest needs
+     about 7 s to boot here; the default budget is 3 s.
+4. With `cpu_features = ""` and `reconnect_timeout_ms = 60000`, set through the chart's
+   `shims.qemu-runtime-rs.dropIn` value
+   ([`profiles/local/kata-values.yaml`](../profiles/local/kata-values.yaml)), the pod
+   runs. Inside it the kernel is `6.18.62` (the Kata guest kernel); the node's is
+   `7.0.0-38-generic` [K8].
+5. OpenSandbox 1.2.1 created a sandbox with that RuntimeClass, ran a command in it and
+   deleted it; the pod was gone afterwards [K10].
+
+Cold start from pod creation to Ready was about 20 s in three tries, against 0.6 s for a
+runc pod, with the image already on the node [K9]. That is nested virtualization on a
+desktop; it says nothing about Kata on bare metal.
+
+### How the documents label isolation in Local
+
+- The sandbox **is** a VM with its own kernel. That is real and can be shown.
+- It is **not presented as a security boundary**. The host hypervisor is Apple's
+  Virtualization.framework on a desktop operating system, the KVM layer is nested, and
+  nobody has assessed that combination. Wording to use: "VM-isolated sandbox (nested
+  virtualization, demonstration only)".
+
+### Fallback runtime
+
+If Lima is not acceptable, or nested virtualization stops working after a macOS or Lima
+update, the fallback is **runc**: OpenSandbox with `[secure_runtime]` removed, on Lima or
+OrbStack. Every screen and document must then say: **"Local: sandbox pods share the VM's
+kernel. No VM-level isolation. The isolation checklist of experiment 2 is expected to fail
+its guest-kernel check."** gVisor was not evaluated; adding it would put a second project
+in the runtime layer.
+
+## 5. Local: inference
+
+### Why the model runs outside the cluster
+
+Checked rather than assumed [K1]: neither the OrbStack VM nor the Lima VM exposes a GPU
+device (no `/dev/dri`), while llama.cpp started natively lists `MTL0: Apple M4`. A pod
+therefore has only CPU. The small model runs as a macOS process and Agentgateway reaches
+it as an external backend.
+
+### Native runtime
+
+| Runtime | OpenAI-compatible endpoint | Tool calling | Verdict |
+| --- | --- | --- | --- |
+| **llama.cpp `llama-server`** v1.1.0 (build b12774) | Yes | Yes, with `--jinja` (the model's chat template) | **Chosen.** Probed: [K16, K17] |
+| Ollama v0.40.18 | Yes; Agentgateway has an `Ollama` provider | Yes for supported models | Not probed [K27]. A daemon plus its own model store; equally workable |
+| MLX (`mlx_lm.server`) | Yes | Depends on the model's template | Not probed. The copy already on this machine fails to import (a `tokenizers` version conflict in the owner's conda environment) |
+
+Model: **Qwen3-4B, GGUF, `Q4_K_M`** (2.33 GiB, Apache-2.0, not gated), from the
+publisher's own `Qwen/Qwen3-4B-GGUF` repository. It is the same model as Cloud's, so
+prompts and tool definitions carry over, but **quantized to 4 bits and served by a
+different engine**: output quality and speed are not comparable with BF16 on vLLM.
+
+Probe result [K16, K17], one request, not a benchmark: given two tools and "make everyone
+fly", the model returned a well-formed `tool_calls` entry for `edit_image`. Prompt
+processing 238 tokens/s, generation 28.9 tokens/s, 2.4 s wall time for 275 prompt and 36
+completion tokens. `Q5_K_M` (2.69 GiB) and `Q8_0` (3.99 GiB) also fit on disk; `Q8_0`
+would take the memory margin to zero.
+
+### How Agentgateway routes to it
+
+An `AgentgatewayModel` with `provider: OpenAI` and
+`baseURL: http://host.lima.internal:8080/v1`, attached to the Gateway
+([`profiles/local/manifests/gateway.yaml`](../profiles/local/manifests/gateway.yaml)).
+`host.lima.internal` is the Mac as seen from the VM. Probed: a request sent to the Gateway
+inside the cluster came back from `llama-server` on the Mac, which was listening on
+`127.0.0.1` only [K12]. The model server does not need to listen on the LAN.
+
+### llm-d locally: the inference simulator
+
+The EPP selects pods of an `InferencePool`; a process on the Mac is not a pod. Making it
+one (a proxy pod per "replica") would be a custom adapter, which the project's principles
+exclude. So Local has **two gateways** that never share a URL:
+
+| Gateway | Backends | Real or simulated |
+| --- | --- | --- |
+| `inference-gateway` | The native model and the external image API | Real. The demo uses this one. No EPP on this path: there is one endpoint |
+| `sim-gateway` | `InferencePool` of two `llm-d-inference-sim` pods, chosen by the llm-d EPP | Routing real, backends simulated |
+
+`llm-d-inference-sim` is llm-d's own vLLM stand-in. Pinned at **`v1.2.0`**
+(`ghcr.io/llm-d/llm-d-inference-sim:v1.2.0`, published for arm64 [K18]). It exports the
+vLLM metrics the EPP reads [K14]. Probed: behind Agentgateway v1.7.0 the EPP scheduled 26
+requests, 13 to each simulator [K13].
+
+Limits, stated wherever the simulator appears [K15]:
+
+- Its text is random sentences and its latencies are the numbers in
+  [`llm-d-sim.yaml`](../profiles/local/manifests/llm-d-sim.yaml). No Local number from
+  this path is a measurement of inference.
+- It runs with its built-in approximate tokenizer. Upstream warns that this breaks
+  prefix-cache-aware routing fidelity; exact tokenization needs a vLLM render sidecar
+  (a second container running a vLLM CPU image in each pod), which was left out for memory.
+- The served model name is `ail-sim`, so a simulated answer cannot pass for the real model.
+
+## 6. Local: HAMi, speech and the image API
+
+### HAMi
+
+**HAMi is cloud-only. Nothing honest can be shown locally.**
+
+- HAMi's device plugin discovers NVIDIA GPUs through NVML. There is none.
+- Upstream's `mock-device-plugin` (v1.0.1, also a HAMi chart option) is not a fake GPU. It
+  reads the device list that the real HAMi device plugin wrote to the node annotation
+  `hami.io/node-nvidia-register` and mirrors the memory and core resources into the
+  node's capacity [K23]. Without a real GPU there is nothing to mirror.
+- Writing that annotation by hand might make the HAMi scheduler place pods against an
+  invented GPU. Upstream documents no such mode, it was not tried, and it would show
+  bookkeeping for a device that does not exist while enforcing nothing. Not adopted.
+
+### Speech to text
+
+| Where | Proposal | Needs | Status |
+| --- | --- | --- | --- |
+| Local, default | **No server-side STT.** The phone page has a text box; "voice" is the phone keyboard's own dictation | Nothing | Works by construction; the audio never reaches the lab |
+| Local, option A | whisper.cpp v1.9.6 natively on Metal, `whisper-large-v3-turbo` quantized (547 MiB file), registered behind Agentgateway like the small model | About 1 GiB more memory (estimate), which the budget does not have; whether its server's response matches the OpenAI transcription format was not checked | Not probed [K28] |
+| Local, option B | An external STT API behind Agentgateway | A key; pay-per-use | Owner decision |
+| Cloud | Whisper `large-v3-turbo` (MIT, 1.51 GiB) on **vLLM v0.31.0**, which serves `/v1/audio/transcriptions` [L3], as a third Deployment with its own HAMi quota | About 3 GiB of GPU memory (assumption) [L23] | Planned |
+
+Agentgateway v1.7.0 routes `/v1/audio/transcriptions` and `/v1/images/edits` as model
+traffic [L1], so speech and image calls take the same gateway as chat.
+
+### The external image-editing API (Local)
+
+Candidates only. **No account was created, no key obtained and no paid call made; prices
+and latencies below come from third-party comparison pages, not from the providers'
+price lists, and were not verified first-hand [L15].** All need an account and an API key.
+
+| Candidate | What it is | Cost model (unverified) | Latency (unverified) | Notes |
+| --- | --- | --- | --- | --- |
+| Black Forest Labs API, FLUX.2 [klein] | The hosted version of the model proposed for Cloud | Per image, a few US cents or less | Seconds | **Same model family in both options**, which keeps Local and Cloud comparable |
+| Google Gemini image models ("Nano Banana") | Instruction-based editing, strong at keeping people recognisable | Per image by resolution, about 0.04 to 0.15 USD | Several seconds | An Agentgateway `Gemini` provider exists; whether the image call maps to `/v1/images/edits` is unknown |
+| OpenAI GPT Image | `/v1/images/edits`, the API shape the manifest already assumes | Per token; cents per image depending on quality | Several seconds to tens of seconds | Fits the placeholder in `gateway.yaml` without change |
+| fal.ai or Replicate | Hosted catalogues with many edit models, including the above | Per image or per megapixel | Seconds | One key, many models; their APIs are not OpenAI-shaped |
+| Alibaba Model Studio, Qwen-Image-Edit | Hosted Qwen-Image-Edit | Per image | Seconds | Region and account constraints not checked |
+
+**Provider choice is an owner decision** (section 10). Things to weigh beyond price: the
+provider's content policy on photos of real people, where the photos are processed and
+for how long they are kept, and whether its API is OpenAI-shaped (no extra code) or needs
+an adapter in the demo app.
+
+## 7. Cloud: the image model and the GPU budget
+
+### The model
+
+| Candidate | Licence | Size on disk | Verdict |
+| --- | --- | --- | --- |
+| **FLUX.2 [klein] 4B** | **Apache-2.0**, not gated | 14.9 GiB of weights (transformer 7.22, text encoder 7.50, VAE 0.16) [L7] | **Proposed.** Generation and editing in one model, distilled to 4 steps; the model card says about 13 GB of VRAM [L6] |
+| Qwen-Image-Edit-2511 | Apache-2.0, not gated | 53.8 GiB repository | The model llm-d's guide uses on NVIDIA, with an H100 80 GB as reference. Does not fit beside anything on a 48 GB card [L11] |
+| FLUX.2 [klein] 9B, FLUX.1 Kontext [dev] | Non-commercial licences, gated | 49 to 54 GiB | Excluded by licence [L24] |
+
+### The serving stack
+
+vLLM serves text output only. llm-d v1.0.0 documents image serving on **vLLM-Omni** in its
+"omni-serving" guide: an image-to-image pool answering `/v1/images/edits` behind the llm-d
+router, with the image `docker.io/vllm/vllm-omni:v0.30.0` [L4]. vLLM-Omni v0.30.0 lists
+`Flux2KleinPipeline` with `black-forest-labs/FLUX.2-klein-4B` for NVIDIA GPUs [L5]. So the
+image model fits the existing layers without a new project in the request path:
+
+```text
+Agentgateway -> (llm-d EPP, optional for a single replica) -> vLLM-Omni pod -> GPU slice (HAMi)
+```
+
+vLLM-Omni is a sibling of vLLM under the same upstream organisation. It is listed as part
+of the Inference Engine layer rather than as a new layer; whether that reading of "one
+layer, one project" is acceptable is an owner decision. Caveats: llm-d marks its omni
+guide "community" (not covered by its nightly tests), and its NVIDIA recipe uses
+Qwen-Image-Edit, not FLUX.2 klein [L4]. ComfyUI (GPL-3.0) and a hand-written `diffusers`
+server were considered and rejected: the first is a new project with its own API, the
+second is custom code.
+
+### Single-GPU budget on an L40S
+
+**A plan. Nothing below was measured**, and the card's usable memory has not been read
+(44.7 GiB if "48 GB" is decimal).
+
+What the image model needs: 14.9 GiB of weights if everything stays on the GPU [L7], plus
+working memory for a 1024 x 1024 edit that nobody here has measured. The card's "13 GB"
+is below the weight total, so it presumably counts on moving the text encoder off the GPU
+between steps [L8]. A quota of **18 GiB** is proposed, with 16 GiB as the floor to test.
+
+The budget from `design.md` (two LLM replicas at 20 GiB) leaves no room: 40 + 18 + 3 = 61
+GiB. Options:
+
+| # | Option | LLM | Image | Speech | Total | Trade-off |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | **Smaller LLM quotas** (proposed) | 2 x 11 GiB | 18 GiB | 3 GiB | **43 GiB** | Fits with about 1.7 GiB spare on paper [L10]. Each replica keeps 7.5 GiB of weights and, at `--gpu-memory-utilization=0.90`, about 2.4 GiB of KV cache: two full 8192-token contexts instead of eight. The demo's prompts are short, so this is enough for it; experiment 1 would run with a different quota than `design.md` planned |
+| B | One LLM replica | 1 x 20 GiB | 18 GiB | 3 GiB | 41 GiB | Simple, roomy. No replica choice left: EPP routing and the GPU-sharing comparison of experiment 1 lose their subject |
+| C | A larger or second GPU | 2 x 20 GiB | 20 GiB | 4 GiB | 64 GiB | Needs the A100 80 GB plan (listed at 2.397 USD/h against 1.671 for the L40S) or a second GPU instance. Keeps `design.md`'s numbers; changes the hardware the project is named for |
+| D | Image editing through the external API in Cloud too | 2 x 20 GiB | - | 3 GiB | 43 GiB | Keeps `design.md` intact. The headline step of the demo then leaves the cluster in both options |
+| E | Speech off the GPU | as A | 18 GiB | 0 | 40 GiB | Combine with A for margin: dictation on the phone as in Local, or Whisper on CPU |
+
+Risks that apply to every option that puts the image model on the shared card:
+
+- **HAMi-core under vLLM-Omni is unknown** [L9], the same kind of gap as vLLM's CUDA 13
+  user space (`compatibility.md`, D7).
+- **Compute is shared without a limit.** A 4-step image edit will take GPU time from the
+  LLM replicas while it runs. How much is unmeasured, and it is part of what the demo
+  shows.
+- Model download: about 15 GiB more to pre-pull on `gpu-0`.
+
+## 8. Profiles and `make`
+
+| Profile | Option | Where | Status in this pull request |
+| --- | --- | --- | --- |
+| `local` (new) | **Local** | Mac Mini, Lima VM | `profile.yaml`, values and manifests added; checked by `make virtual-test` |
+| `minimal` (default) | **Cloud** | Vultr, CPU + 1 GPU | Unchanged. The image model, speech and the demo app are **not added yet**: their GPU quotas depend on the decision in section 7 |
+| `full` | Cloud | as `minimal` | Unchanged (`minimal` plus kagent) |
+| `external-api` | neither | Vultr, CPU only | Unchanged. Still useful for trying the execution and context paths in the cloud without a GPU; whether to keep it now that `local` exists is an owner decision |
+
+`make` selects them the same way as before: `PROFILE=<name>`, default `minimal`.
+
+| Target | `minimal`, `full` (Cloud) | `local` |
+| --- | --- | --- |
+| `provision` | Terraform: Vultr VPC, firewall, servers | `limactl start`: the VM. No Terraform |
+| `bootstrap` | Node prep, K3s on both nodes, CRDs, Kata, HAMi | K3s in the VM, CRDs, Kata with the local overrides. Start `llama-server` on the Mac |
+| `deploy` | Steps of the profile | Steps of the profile |
+| `verify`, `demo`, `benchmark` | As designed | Same targets; `benchmark` skips what Local cannot measure and labels simulated results |
+| `destroy` | `terraform destroy` | Delete the VM, stop `llama-server` |
+| `virtual-test` | Checks all profiles, including `local` | |
+
+All targets except `virtual-test` are still stubs. `local` is accepted as a `PROFILE`
+value by the stubs.
+
+Install order for `local` is in
+[`profiles/local/profile.yaml`](../profiles/local/profile.yaml). Differences from
+`minimal`: a `namespaces` step first; no `hami` and no `vllm`; `llm-d-sim` in place of
+`vllm`; the gateway manifest with external backends and the second, simulated gateway.
+The single node carries the labels `agentic-infra-lab/kata=true` and
+`agentic-infra-lab/node=cp-0`: it plays `cp-0`'s role, which lets the shared PowerContext
+manifest be used unchanged.
+
+## 9. What the local probe did
+
+On 2026-11-27, on the Mac Mini, in this order. Everything was run from temporary
+directories; nothing was installed system-wide; the VM was deleted, the model server
+stopped and OrbStack left stopped, as found.
+
+| # | Check | Result | Row |
+| --- | --- | --- | --- |
+| 1 | Host API: nested virtualization supported | `true` | K2 |
+| 2 | OrbStack 2.2.5 VM: `/dev/kvm` | Absent; `HYP mode not available` | K3 |
+| 3 | Lima v2.3.0 `vz` VM with nested virtualization: `/dev/kvm` | Present | K4 |
+| 4 | K3s `v1.37.2+k3s1` in that VM | Node Ready, arm64, containerd 2.3.7-k3s1 | K5 |
+| 5 | `kata-deploy` 4.4.0 with repository values | Installed | K6 |
+| 6 | Kata pod with chart defaults | Fails twice (PMU property, agent timeout) | K7 |
+| 7 | Kata pod with the two overrides, then set through the chart | Runs; guest kernel differs from the node's | K8 |
+| 8 | Kata cold start, three pods | About 20 s; runc 0.6 s | K9 |
+| 9 | OpenSandbox 1.2.1 on Kubernetes 1.37 with Kata: create, exec, delete | Works | K10 |
+| 10 | OpenSandbox namespaces | Two problems found and worked around in the `local` profile | K11 |
+| 11 | llama.cpp on Metal, Qwen3-4B Q4_K_M: API, tool call, memory | Works; 3.42 GiB | K16, K17 |
+| 12 | Agentgateway v1.7.0 to the model on the Mac | Works | K12 |
+| 13 | llm-d EPP v1.0.0 behind Agentgateway v1.7.0 with two simulators | Works; 13/13 split | K13 |
+| 14 | Memory of the deployed stack in a 6 GiB VM | 2.9 GiB idle, 3.7 GiB with two sandboxes | K21 |
+| 15 | kata-monitor metrics under the Rust runtime | No `kata_shim_pod_overhead_*` | K25 |
+
+Not exercised: PowerContext (its image was not built), monitoring targets actually being
+scraped, the OpenSandbox egress sidecar, anything under load, anything for longer than a
+few minutes, a restart of the VM with the stack in it.
+
+### Findings that also concern the Cloud design
+
+These came out of the probe and touch files that belong to the Cloud design
+([`design.md`](design.md)). They are reported here and worked around only in the `local`
+profile; the Cloud profiles are unchanged.
+
+1. **Nothing creates the `opensandbox` namespace.** `components/opensandbox/values.yaml`
+   tells the server to create sandboxes there, but the chart creates `opensandbox-system`
+   and `opensandbox-dataplane`. Sandbox creation fails with `namespaces "opensandbox" not
+   found` until the namespace exists [K11].
+2. **The API-key Secret cannot be created before the chart.** The chart creates
+   `opensandbox-system` itself and refuses to adopt a namespace it did not create, so
+   "Secret created at deploy time" needs either `base.fastSandbox.namespaces.createSystem:
+   false` (what `local` does) or creating the Secret after the install [K11].
+3. **llm-d v1.0.0 works behind Agentgateway v1.7.0** in this probe, which is the pair
+   `compatibility.md` row B11 infers and risk R5 worries about. The evidence is from
+   arm64 with simulators, so B11 keeps its status for Cloud, with this as support [K13].
+4. **OpenSandbox 1.2.1 ran on Kubernetes 1.37.2**, the accepted gap G1 (row A11). Same
+   caveat: one create, exec and delete on arm64 is support, not the planned check on the
+   real cluster [K10].
+5. **`kata_shim_pod_overhead_*` is not exported under the Rust runtime**, which is row
+   E11's open question and risk R11 [K25].
+
+## 10. Open decisions for the owner
+
+1. **Local VM route: Lima** (needs installing; gives Kata) or stay on OrbStack with runc
+   and the "no VM isolation" label.
+2. **Dedicated Mac for Local demos.** The memory budget does not hold beside the machine's
+   current workload.
+3. **External image-editing provider and model** for Local, including its terms for
+   photos of real people.
+4. **Speech in Local:** phone dictation only (default), native Whisper, or an external
+   STT API.
+5. **Cloud GPU budget:** option A (2 x 11 GiB LLM), B, C, D or E in section 7. This also
+   changes experiment 1's controlled variables.
+6. **vLLM-Omni as part of the Inference Engine layer**, and FLUX.2 [klein] 4B as the image
+   model.
+7. **Keep or retire the `external-api` profile.**
+8. **Simulator fidelity in Local:** approximate tokenizer (current) or add the render
+   sidecar and its memory.

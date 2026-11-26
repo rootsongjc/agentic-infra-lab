@@ -1,0 +1,30 @@
+# UNVALIDATED AS A WHOLE. Rendered and schema-checked by `make virtual-test`; exercised once
+# in a throwaway Lima VM on the Mac Mini (docs/deployment-options.md, section 9).
+# Design rationale: docs/deployment-options.md. Evidence: docs/compatibility.md, section K.
+#
+# Namespaces that no chart of this profile creates.
+#   opensandbox         where the OpenSandbox server creates sandbox pods (`[kubernetes]
+#                       namespace` in components/opensandbox/values.yaml). No chart creates
+#                       it, and without it sandbox creation fails with `namespaces
+#                       "opensandbox" not found` (seen in the local probe).
+#   opensandbox-system  created here instead of by the chart, so the API-key Secret can exist
+#                       before the chart is installed (profiles/local/opensandbox-values.yaml).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: inference
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opensandbox
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opensandbox-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: powercontext

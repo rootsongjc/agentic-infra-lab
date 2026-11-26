@@ -1,0 +1,21 @@
+# UNVALIDATED AS A WHOLE. Rendered and schema-checked by `make virtual-test`; exercised once
+# in a throwaway Lima VM on the Mac Mini (docs/deployment-options.md, section 9).
+# Design rationale: docs/deployment-options.md. Evidence: docs/compatibility.md, section K.
+#
+# Layered on top of components/kata/values.yaml for the local profile (arm64, nested KVM
+# under Apple's Virtualization.framework). Both overrides were needed in the local probe:
+#   cpu_features: the default "pmu=off" makes QEMU exit with "Property 'host-arm-cpu.pmu'
+#     not found"; the nested guest CPU has no PMU property to switch off.
+#   reconnect_timeout_ms: the Kata guest needs about 7 s to boot under nested
+#     virtualization; the default 3000 ms gives up before the agent listens.
+defaultShim:
+  arm64: qemu-runtime-rs
+
+shims:
+  qemu-runtime-rs:
+    dropIn: |
+      [hypervisor.qemu]
+      cpu_features = ""
+
+      [agent.kata]
+      reconnect_timeout_ms = 60000

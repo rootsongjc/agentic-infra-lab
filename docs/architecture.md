@@ -5,9 +5,22 @@ the concrete plan (which server runs what, versions, ports, install order) is in
 [`design.md`](design.md), and the evidence for the pinned versions is in
 [`compatibility.md`](compatibility.md).
 
+**Two things changed by owner decision on 2026-11-27**, and this overview is being kept
+as the record of the earlier shape with the changes marked:
+
+- There are now **two deployment options**: Cloud (what this document describes) and
+  Local, on the owner's Mac Mini without an NVIDIA GPU. See
+  [`deployment-options.md`](deployment-options.md).
+- **The demo is a live photo-editing web application**, not a coding agent driven from a
+  terminal. Requests start at an audience phone, not at the MacBook. See
+  [`demo.md`](demo.md). The earlier demo is superseded, not deleted: the request paths
+  below still describe what happens inside the cluster.
+
 ## Topology
 
-- **Developer MacBook**: runs the agent harness (DeepSeek Harness).
+- **Developer MacBook**: ran the agent harness (DeepSeek Harness) in the earlier design.
+  With the web demo, the harness is proposed to run in the cluster instead (open
+  decision, [`demo.md`](demo.md) section 2); the MacBook remains the operator's machine.
 - **Two Vultr servers** forming one Kubernetes cluster, with one GPU (1x L40S 48 GB)
   between them. K3s with Traefik disabled is preferred; kubeadm is the fallback if
   Kata Containers or HAMi misbehave on K3s containerd. Vultr VKE is not used because
@@ -22,7 +35,7 @@ owner decision.
 
 | Layer | Project | Role in the lab |
 | --- | --- | --- |
-| Agent Harness | DeepSeek Harness | Drives the agent task from the MacBook |
+| Agent Harness | DeepSeek Harness | The agent loop. Was: drives the task from the MacBook. Proposed: driven by the demo app through its SDK, in the cluster |
 | Agent Control Plane | kagent | Optional module (`full` profile); not on the harness's required path |
 | AI & Agent Gateway | Agentgateway | Single entry point for model traffic; calls the llm-d EPP |
 | Context Runtime | PowerContext | Memory and session context; the harness talks to it directly |
@@ -30,15 +43,27 @@ owner decision.
 | Sandbox Management | OpenSandbox | Creates sandboxes on demand |
 | Container Runtime | Kata Containers | Isolation for sandbox pods only |
 | Inference Orchestration | llm-d | EPP and basic routing only |
-| Inference Engine | vLLM | Two small replicas of one model |
-| GPU Management | HAMi | Splits the single GPU between the vLLM replicas |
+| Inference Engine | vLLM | Two small replicas of one model. Proposed for the demo: also Whisper on vLLM and an image model on vLLM-Omni. Local: llama.cpp on the Mac instead |
+| GPU Management | HAMi | Splits the single GPU between the vLLM replicas. Cloud only |
 | Orchestration | Kubernetes (K3s) | Runs everything in the cluster |
 | Metrics | Prometheus + Grafana | Short retention; preset dashboards |
-| Cloud | Vultr | Servers |
+| Cloud | Vultr | Servers. Local: a Lima VM on the Mac Mini |
+
+One piece is not an upstream project: the thin demo application (phone page, big-screen
+page, queue). It is the only new code the lab writes; see [`demo.md`](demo.md), section 6.
 
 ## Request paths
 
+### Entry point for the demo
+
+Audience phones reach a web page served by the demo application through one public HTTPS
+entry in front of Agentgateway. From there the application drives the agent loop, which
+uses the inference, execution and context paths below. The full sequence, with a
+diagram, is in [`demo.md`](demo.md), section 3.
+
 ### Access from the MacBook
+
+This is now the operator's path, and the path of the earlier demo.
 
 The MacBook reaches the cluster with `kubectl`. The kubeconfig is fetched from the K3s
 server (K3s writes it to `/etc/rancher/k3s/k3s.yaml`) and pointed at the server's
@@ -66,7 +91,11 @@ picker (EPP) which vLLM replica should serve the request and forwards it there. 
 replicas share one physical GPU through HAMi quotas.
 
 In the `external-api` profile there is no GPU, vLLM, llm-d or HAMi; the model is an
-external API.
+external API. In the `local` profile the model is a native process on the Mac behind
+Agentgateway, and the llm-d EPP is exercised separately against simulators.
+
+The demo adds two model calls that take the same gateway: speech to text, and image
+editing (`/v1/images/edits`).
 
 ### Execution
 
@@ -107,6 +136,10 @@ and a full logging platform.
 The full list of open decisions is in [`design.md`](design.md), section 9. The ones that
 come from this document:
 
+- Where the agent loop runs now that the entry point is a web application
+  ([`demo.md`](demo.md), section 2), and how audience phones reach the demo.
+- How one L40S is shared once an image model joins the two LLM replicas
+  ([`deployment-options.md`](deployment-options.md), section 7).
 - Whether MCP traffic to OpenSandbox transits Agentgateway or goes directly.
 - Server plans. [`design.md`](design.md) proposes that the bare-metal node hosts the Kata
   sandbox pods (Kata needs KVM); the GPU plan and region are open because the L40S plan

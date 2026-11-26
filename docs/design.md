@@ -10,6 +10,17 @@ the row ID in brackets (for example [B3]) points to that evidence.
 All values and manifests referenced below exist in this repository and are labelled
 *unvalidated on real hardware*.
 
+> **Scope after the owner's decisions of 2026-11-27 (section 10).** This document is the
+> design of the **Cloud** option. The second option, **Local** on the owner's Mac Mini, is
+> in [`deployment-options.md`](deployment-options.md), together with the changes the new
+> demo makes to the Cloud GPU budget. The demo itself is now a live photo-editing web
+> application, described in [`demo.md`](demo.md); it **replaces** the terminal-driven
+> coding-agent task this document was written around. The parts that describe the harness
+> on the MacBook (sections 3.11 and 5, step 20 in section 4) are kept as the record of
+> that earlier design and are marked where they are superseded. They have not been
+> rewritten, because where the agent loop runs is an open owner decision (`demo.md`,
+> section 2).
+
 ## 1. Topology
 
 Two Vultr servers in one region, joined by one Vultr VPC, forming one K3s cluster.
@@ -67,6 +78,9 @@ substitute GPU changes a controlled variable of experiment 1.
   VXLAN (UDP 8472) and the kubelet (TCP 10250) stay on the VPC.
 - Nothing in the cluster is published: no LoadBalancer, no ingress, no NodePort. K3s
   ServiceLB and Traefik are disabled, and the Gateway's Service is `ClusterIP` [B13].
+  The photo-editing demo needs one public HTTPS entry for audience phones; how to
+  provide it is an open decision in [`demo.md`](demo.md), section 4. Until it is made,
+  this statement stands.
 - The MacBook reaches the Kubernetes API on `cp-0`, TCP 6443. **Assumption:** a Vultr
   firewall group allows 6443 and 22 from the owner's address only. Not confirmed.
 
@@ -253,6 +267,11 @@ custom image build is acceptable (section 9).
 
 ### 3.11 DeepSeek Harness (MacBook)
 
+> Superseded placement. With a web application as the entry point, nobody sits at a
+> terminal in the request path. The proposal in [`demo.md`](demo.md), section 2, keeps the
+> harness as the agent loop but runs it in the cluster, driven through its SDK; that is an
+> open owner decision. The text below describes the earlier design.
+
 Not in the cluster. `@deepseek-ai/dsh@0.2.2-rc.1` (needs Node 24.9 or newer), configured
 with a custom model API of protocol `openai-completions` whose base URL is the
 port-forwarded gateway [G10], the OpenSandbox MCP server over stdio [F4], and the
@@ -332,14 +351,26 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | 17 | `powercontext` (image build and import, then the manifest) | `deploy` | yes | yes | yes |
 | 18 | `kagent-crds`, `kagent` | `deploy` | no | no | yes |
 | 19 | Per-layer health checks ("verified after install" in section 3) | `verify` | yes | yes | yes |
-| 20 | The five-step agent task | `demo` | yes | yes | yes |
+| 20 | The demo. Was: the five-step coding-agent task, replaced by the live photo-editing demo ([`demo.md`](demo.md)) | `demo` | yes | yes | yes |
 | 21 | Experiments | `benchmark` | 2 and 3 only (no GPU) | all three, at the profile's scope | all three |
 | 22 | `terraform destroy` | `destroy` | yes | yes | yes |
 
 `make virtual-test` is separate from this chain: it needs no servers and checks steps 6
-to 18 on paper for all three profiles.
+to 18 on paper for these three profiles, and the corresponding steps of the `local`
+profile ([`deployment-options.md`](deployment-options.md), section 8).
+
+Not yet in any profile: the image-editing model, speech to text and the demo application
+that the new demo needs. Their GPU quotas depend on an open decision
+(`deployment-options.md`, section 7).
 
 ## 5. Request paths
+
+> The inference, execution and context paths below start at the harness on the MacBook.
+> That starting point belongs to the earlier, terminal-driven demo and is superseded: in
+> the photo-editing demo the requests start at a phone and reach the cluster through a
+> public entry, and the hops inside the cluster are in [`demo.md`](demo.md), section 3.
+> Everything after the first hop (gateway, EPP, vLLM, OpenSandbox, Kata, PowerContext,
+> scraping) is unchanged. Port-forward remains the path for the operator's own access.
 
 "pf" is a `kubectl port-forward` from the MacBook. **Port-forward remains an assumption**,
 as recorded in the architecture document: it is not confirmed by the owner and not
@@ -473,7 +504,8 @@ v0.31.0; see [`compatibility.md`](compatibility.md).
 ## 7. What the virtual test covers
 
 `make virtual-test` (script: [`hack/virtual_test.py`](../hack/virtual_test.py)) needs no
-cluster and no credentials. For all three profiles it:
+cluster and no credentials. For every profile (the three Cloud-side profiles and `local`)
+it:
 
 1. fetches every pinned chart and official CRD manifest at the pinned version;
 2. checks each chart's and subchart's `kubeVersion` constraint against Kubernetes v1.37.2;
@@ -487,7 +519,9 @@ cluster and no credentials. For all three profiles it:
    serves, and that it comes after that CRD in the install order;
 6. checks the documented Kubernetes ranges, and reads upstream `go.mod` files and guides
    at the pinned tags to confirm that the components agree on API versions;
-7. checks anonymously that every image tag referenced exists in its registry.
+7. checks anonymously that every image tag referenced exists in its registry;
+8. for a profile that declares a platform (`local`: `linux/arm64`), checks that every
+   image it uses is published for that platform.
 
 It **cannot** prove: that the GPU is detected, that the driver and toolkit work with
 HAMi, that KVM is available, that a Kata guest boots, that HAMi schedules or limits
@@ -540,8 +574,18 @@ not have added evidence about GPU, Kata or KVM anyway.
 11. **GPU compute sharing**: no `gpucores` limit is planned. Acceptable for experiment 1?
 12. **kubeadm fallback pin**: keep v1.37.3 (latest patch) or align with K3s's v1.37.2.
 
+Decisions opened by the two deployment options and the new demo are listed where they
+arise: [`deployment-options.md`](deployment-options.md), section 10 (VM route for Local,
+image provider, Cloud GPU budget with the image model, the `external-api` profile) and
+[`demo.md`](demo.md), section 8 (where the agent loop runs, public entry, approval and
+privacy terms, the demo application). Decision 3 above (access from the MacBook) now
+concerns the operator only. Decisions 4, 7 and 10 also affect the demo.
+
 ## 10. Recorded decisions
 
 | Date | Decided by | Decision |
 | --- | --- | --- |
+| 2026-11-27 | Owner | **Two deployment options.** (a) Local: runs on the owner's Mac Mini with no real GPU, as the low-cost entry. (b) Cloud: Vultr with a real GPU, the design in this document. Design: [`deployment-options.md`](deployment-options.md). |
+| 2026-11-27 | Owner | **The main demo is live and interactive, not a chat and not a terminal session.** An audience member scans a QR code, photographs the venue, says or types an instruction, and the edited image appears on the big screen. This replaces the five-step coding-agent task as the representative workload. Design: [`demo.md`](demo.md). |
+| 2026-11-27 | Owner | **In Local, image editing goes through an external API and only a small model runs locally.** Which provider is still open. |
 | 2026-11-27 | Owner | **Gap G1: stay on Kubernetes 1.37.** OpenSandbox 1.2.1 declares Kubernetes v1.34 as its maximum and llm-d v1.0.0 needs 1.35 or newer, so no version is inside both ranges. The gap is accepted; OpenSandbox on 1.37 is validated on real hardware later, as an early check in the roadmap's P0 phase. Until that test has run it stays **Unknown** [A11], and the virtual test keeps reporting the range check as SKIP. If the test fails, the fallbacks are R2 in section 8. |

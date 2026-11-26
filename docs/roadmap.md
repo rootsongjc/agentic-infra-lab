@@ -1,8 +1,13 @@
 # Roadmap
 
-Status: no phase below has started on real infrastructure. What exists is the design
-and a paper check of the pinned versions (next section). Phases are ordered by priority,
-not by date.
+Status: no phase below has started on real infrastructure. What exists is the design,
+a paper check of the pinned versions, and a one-off feasibility probe of the Local option
+(next two sections). Phases are ordered by priority, not by date.
+
+By owner decision on 2026-11-27 there are two deployment options, Cloud and Local
+([`deployment-options.md`](deployment-options.md)), and the representative workload is a
+live photo-editing demo ([`demo.md`](demo.md)) that replaces the earlier coding-agent
+task. The phases below are the Cloud path unless they say otherwise.
 
 ## Done: design and paper compatibility check
 
@@ -18,6 +23,35 @@ This is not validation. It shows that the pinned artifacts exist, render, are
 schema-valid and agree on API versions. It shows nothing about the GPU, the driver, KVM,
 Kata, scheduling, runtime behaviour or performance; the unknowns listed in
 `compatibility.md` are settled only by the P0 phases below.
+
+## Done: design of the two options and of the demo; local feasibility probe
+
+- [`deployment-options.md`](deployment-options.md) and [`demo.md`](demo.md).
+- A `local` profile, checked by `make virtual-test` including image architecture.
+- A probe on the owner's Mac Mini (2026-11-27), in a throwaway VM: nested KVM, K3s 1.37,
+  Kata with two overrides, OpenSandbox create/exec/delete, Agentgateway to a native model
+  server, the llm-d EPP against simulators, memory figures. One run; the VM was deleted.
+
+This is not validation either. It shows that the Local option is feasible on that
+machine. It also gave first evidence for three Cloud unknowns (OpenSandbox on 1.37,
+llm-d behind Agentgateway v1.7.0, Kata overhead metrics), on arm64 only.
+
+## P0: Decisions the next steps wait for
+
+From `deployment-options.md` section 10 and `demo.md` section 8. The ones that block
+work: where the agent loop runs; the Cloud GPU budget with the image model; the external
+image provider for Local; how audience phones reach the demo; the privacy terms.
+
+## P0: Local option end to end
+
+Needs no cloud spend, so it can go first. Install Lima and llama.cpp on the Mac Mini,
+bring up the `local` profile, build the PowerContext image on arm64 (untried), and run
+one job by hand through every hop of `demo.md` section 3 with a stand-in for the demo
+app. Everything simulated stays labelled as simulated.
+
+## P0: The demo application
+
+The one piece of new code (`demo.md`, section 6). Written against the Local option first.
 
 ## P0: Infrastructure compatibility
 
@@ -35,6 +69,11 @@ GPU, so it does not wait for the GPU plan decision:
    version question from Kata.
 2. Repeat with the Kata RuntimeClass once Kata is installed.
 
+The local probe ran this sequence with Kata on arm64 and it passed (`compatibility.md`,
+K10). That supports the decision but is not this check: it was not the Vultr server.
+Two things it found must be handled here as well: nothing creates the `opensandbox`
+namespace, and the chart cannot adopt a pre-created `opensandbox-system` (K11).
+
 Until step 1 has passed, OpenSandbox on 1.37 stays Unknown (`compatibility.md`, A11).
 If it fails with errors that point at the Kubernetes API, the options are, in order:
 
@@ -46,16 +85,19 @@ If it fails with errors that point at the Kubernetes API, the options are, in or
 ## P0: Inference path
 
 HAMi + vLLM + llm-d + Agentgateway: two vLLM replicas on one split GPU, routed by the
-llm-d EPP behind Agentgateway.
+llm-d EPP behind Agentgateway. With the demo, the same GPU also carries the image model
+(vLLM-Omni) and speech to text; their quotas follow the GPU budget decision.
 
 ## P0: Agent execution path
 
-Harness + MCP + OpenSandbox + Kata Containers: the harness executes code in an
-on-demand sandbox pod.
+Harness + MCP + OpenSandbox + Kata Containers: the agent loop executes image-processing
+code in an on-demand sandbox pod. (Was: the harness on the MacBook executes code for the
+coding task.)
 
 ## P0: Context runtime
 
-PowerContext + seekdb + the harness plugin: memory and session handoff.
+PowerContext + seekdb + the harness plugin: memory and session handoff, now in the form
+of follow-up instructions that continue from the last image.
 
 ## P1: Observability and experiments
 

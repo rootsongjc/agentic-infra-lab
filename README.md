@@ -7,9 +7,11 @@ in the spirit of "Kubernetes The Hard Way", but for agentic infra.
 > This repository contains a concrete design ([`docs/design.md`](docs/design.md)), a
 > compatibility matrix for the pinned versions ([`docs/compatibility.md`](docs/compatibility.md)),
 > Helm values and manifests for every component, and `make virtual-test`, which renders and
-> schema-checks them without a cluster. None of it has run on a GPU, under KVM, or on a real
-> cluster. There is no Terraform code and no install automation; every other `make` target
-> fails with "not implemented yet".
+> schema-checks them without a cluster. None of it has run on a GPU or on the cloud target.
+> The only executed checks are a one-off feasibility probe of the Local option on a Mac
+> Mini, in a throwaway VM ([`docs/deployment-options.md`](docs/deployment-options.md),
+> section 9). There is no Terraform code, no install automation and no demo application;
+> every other `make` target fails with "not implemented yet".
 
 ## Positioning
 
@@ -21,19 +23,34 @@ It is **not** an enterprise agent platform, and it does not build a new infrastr
 product. It is a lab: small enough to read end to end, and meant to be created and
 destroyed repeatedly.
 
+### Two ways to run it
+
+| | **Local** | **Cloud** |
+| --- | --- | --- |
+| For | Trying the stack without cloud spend | The reference deployment and the stage demo |
+| Hardware | A Mac Mini (Apple M4, 16 GB), no NVIDIA GPU | Two Vultr servers, one L40S 48 GB |
+| Small model | Runs natively on macOS | Two vLLM replicas sharing the GPU through HAMi |
+| Image editing | An external API | A self-hosted open-weight model (proposed) |
+| Not available | HAMi and GPU sharing; inference routing runs against simulators | - |
+| Profile | `local` | `minimal`, `full` |
+
+What is real, simulated, substituted or absent in each, layer by layer, is in
+[`docs/deployment-options.md`](docs/deployment-options.md).
+
 ## Design principles
 
 - **One Layer, One Project**: each layer of the stack is filled by exactly one project.
 - **Minimal Integration**: official integrations, standard protocols and Helm charts; no custom adapters.
 - **Small Footprint**: one GPU, a single-replica control plane, no high availability.
 - **Reproducibility First**: pinned versions, automated deploy and destroy.
-- **Representative Workload**: one real agent task validates the whole stack.
+- **Representative Workload**: one real agent task validates the whole stack. The task is
+  the live photo-editing demo; its thin web application is the only code this lab writes.
 
 ## Stack
 
 | Layer | Project | Notes |
 | --- | --- | --- |
-| Agent Harness | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | Runs on the developer's MacBook |
+| Agent Harness | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | The agent loop. Was planned on the developer's MacBook; with the web demo it is proposed to run in the cluster through its SDK (open decision) |
 | Agent Control Plane | [kagent](https://github.com/kagent-dev/kagent) | Optional module, not on the harness's required path |
 | AI & Agent Gateway | [Agentgateway](https://github.com/agentgateway/agentgateway) | Single gateway, single replica; calls the llm-d EPP |
 | Context Runtime | [PowerContext](https://github.com/oceanbase/powercontext) | Single instance, accessed directly by the harness |
@@ -41,11 +58,16 @@ destroyed repeatedly.
 | Sandbox Management | [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) | Sandboxes created on demand |
 | Container Runtime | [Kata Containers](https://github.com/kata-containers/kata-containers) | Only for sandbox pods |
 | Inference Orchestration | [llm-d](https://github.com/llm-d/llm-d) | EPP and basic routing only |
-| Inference Engine | [vLLM](https://github.com/vllm-project/vllm) | Two small replicas |
-| GPU Management | [HAMi](https://github.com/Project-HAMi/HAMi) | One GPU, split between the replicas |
+| Inference Engine | [vLLM](https://github.com/vllm-project/vllm) | Two small replicas. Local: [llama.cpp](https://github.com/ggml-org/llama.cpp) on the Mac instead |
+| GPU Management | [HAMi](https://github.com/Project-HAMi/HAMi) | One GPU, split between the replicas. Cloud only |
 | Orchestration | [K3s](https://github.com/k3s-io/k3s) | Traefik disabled; kubeadm is the fallback if Kata or HAMi misbehave on K3s containerd |
 | Metrics | [Prometheus](https://github.com/prometheus/prometheus) + [Grafana](https://github.com/grafana/grafana) | Short retention; single Grafana instance with preset dashboards |
-| Cloud | [Vultr](https://www.vultr.com/) | Vultr VKE is not used because it cannot take bare-metal workers |
+| Cloud | [Vultr](https://www.vultr.com/) | Vultr VKE is not used because it cannot take bare-metal workers. Local: a [Lima](https://github.com/lima-vm/lima) VM |
+
+The demo adds an image-editing model and speech to text. In Cloud they are proposed as
+further workloads of the Inference Engine layer (FLUX.2 [klein] 4B on vLLM-Omni, Whisper
+on vLLM); in Local they are an external API and the phone's own dictation. Neither is in
+a profile yet. See [`docs/demo.md`](docs/demo.md).
 
 Pinned versions, with chart versions and image tags, live in [`versions.yaml`](versions.yaml).
 The evidence that they fit together, and the list of what is still unknown, is in
@@ -63,13 +85,19 @@ they are settled. Expect the upper layers to change more often than the lower on
 
 ## Architecture summary
 
-The harness runs on the developer's MacBook. The MacBook reaches the cluster with
-`kubectl`, using a kubeconfig fetched from the K3s server; the `minimal` profile has no
-public LoadBalancer or ingress. The harness uses three paths:
+An audience phone opens a web page served by a thin demo application in the cluster. The
+application hands each request to the agent loop, which uses three paths:
 
 - **Inference**: Harness → Agentgateway → llm-d EPP → vLLM replica → GPU slice (HAMi).
+  Image editing and speech to text go through the same gateway.
 - **Execution**: Harness → MCP → OpenSandbox → sandbox pod on Kata Containers.
 - **Context**: Harness → PowerContext → seekdb.
+
+This replaces the earlier arrangement, in which a person drove the harness from a
+terminal on the developer's MacBook; the three paths inside the cluster are the same.
+Where the agent loop runs, and how phones reach the page, are open decisions
+([`docs/demo.md`](docs/demo.md)). The operator still reaches the cluster with `kubectl`,
+using a kubeconfig fetched from the K3s server.
 
 Prometheus scrapes the components and Grafana displays them. kagent is optional and
 sits beside these paths, not on them. See [`docs/architecture.md`](docs/architecture.md)
@@ -93,11 +121,12 @@ These are design targets. None of them has been measured.
 
 ## Profiles
 
-| Profile | Hardware | Contents |
-| --- | --- | --- |
-| `external-api` | CPU only, no GPU | The stack without local inference; the model is an external API |
-| `minimal` (default) | CPU + 1 GPU | The default meetup demo |
-| `full` | CPU + 1 GPU | `minimal` plus kagent and all experiments |
+| Profile | Option | Hardware | Contents |
+| --- | --- | --- | --- |
+| `local` | Local | Mac Mini, no NVIDIA GPU | One K3s node in a VM; native small model and external image API behind Agentgateway; llm-d against simulators; no HAMi |
+| `minimal` (default) | Cloud | CPU + 1 GPU | The default |
+| `full` | Cloud | CPU + 1 GPU | `minimal` plus kagent and all experiments |
+| `external-api` | - | CPU only, no GPU | The stack without local inference; the model is an external API |
 
 See [`profiles/`](profiles/).
 
@@ -106,11 +135,11 @@ See [`profiles/`](profiles/).
 ```sh
 make help                      # list targets (default)
 make virtual-test              # offline compatibility check; works today
-make provision PROFILE=minimal # create the Vultr servers
+make provision PROFILE=minimal # create the Vultr servers (PROFILE=local: the VM on the Mac)
 make bootstrap                 # install Kubernetes, Kata Containers and HAMi
 make deploy                    # deploy the components of the profile
 make verify                    # check that every layer is healthy
-make demo                      # run the representative agent task
+make demo                      # run the live photo-editing demo
 make benchmark                 # run the experiments and collect metrics
 make destroy                   # tear everything down
 ```
@@ -126,16 +155,26 @@ cluster and no credentials. For each profile it fetches every pinned chart, chec
 values files in this repository, validates the result against Kubernetes and CRD
 schemas, checks that custom resources match the CRD versions installed before them, and
 checks that the referenced image tags exist. It prints a pass/fail/skip table and exits
-non-zero on any failure. It runs on every pull request.
+non-zero on any failure. It runs on every pull request. For the `local` profile it also
+checks that every image exists for `linux/arm64`.
 
 It is a paper check. It cannot show that the GPU, the NVIDIA driver, KVM or Kata work,
-that anything schedules or routes at runtime, or how anything performs.
+that anything schedules or routes at runtime, or how anything performs. It also sees
+nothing that runs outside the cluster, such as the Local option's native model server or
+an external API.
 
 ## Demo task and experiments
 
-The representative workload is an agent that builds a Kubernetes GPU workload config
-checker in five steps: inference, execution in a sandbox via MCP, memory, session
-handoff, and concurrency.
+The representative workload is a live, interactive demo: an audience member scans a QR
+code, photographs the venue on their phone, says or types an instruction ("make everyone
+fly"), and the edited image appears on a big screen beside a live view of the
+infrastructure. An agent plans the edit with the small model, runs image-processing code
+in a sandbox, calls the image model, and remembers the session so that "more dramatic"
+continues from the last image. Design: [`docs/demo.md`](docs/demo.md).
+
+It replaces the earlier workload, an agent that built a Kubernetes GPU workload config
+checker from a terminal in five steps (inference, execution in a sandbox via MCP, memory,
+session handoff, concurrency). The same five capabilities are exercised by the new one.
 
 Three experiments are planned (see [`experiments/`](experiments/)):
 
@@ -152,11 +191,11 @@ versions.yaml     Pinned upstream versions, chart versions and image tags
 hack/             The virtual test
 infra/            Terraform for Vultr, Kubernetes bootstrap
 components/       One directory per in-cluster component: values files and manifests
-harness/          Agent harness configuration (runs on the MacBook)
-profiles/         external-api, minimal, full: ordered install steps per profile
+harness/          Agent harness configuration (placement under review, see docs/demo.md)
+profiles/         local, minimal, full, external-api: ordered install steps per profile
 experiments/      The three experiments
 dashboards/       Grafana dashboards
-docs/             Architecture, design, compatibility matrix and roadmap
+docs/             Architecture, design, deployment options, demo, compatibility matrix, roadmap
 ```
 
 ## Status
@@ -164,12 +203,13 @@ docs/             Architecture, design, compatibility matrix and roadmap
 | Area | Status |
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
-| Design | Written: [`docs/design.md`](docs/design.md). A plan, with open decisions for the owner |
-| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (96 claims: 49 verified by source, 14 by dry-run, 19 inferred, 14 unknown) |
-| Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on real hardware |
-| Real validation (servers, GPU, KVM, a running cluster) | Not started |
+| Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo). Plans, with open decisions for the owner |
+| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (149 claims: 68 verified by source, 17 by dry-run, 18 by a one-off local probe, 24 inferred, 22 unknown) |
+| Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
+| Local option | Feasibility probed once on a Mac Mini in a throwaway VM; PowerContext not tried; not validated as a whole |
+| Real validation (servers, GPU, a running cloud cluster) | Not started |
 | Infrastructure automation (`provision` to `destroy`), harness configuration | Planned |
-| Demo, experiments, dashboards | Planned |
+| Demo application, experiments, dashboards | Planned |
 
 The phases are described in [`docs/roadmap.md`](docs/roadmap.md).
 

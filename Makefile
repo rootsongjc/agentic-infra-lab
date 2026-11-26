@@ -3,7 +3,7 @@
 # is not implemented and exits non-zero. Nothing here deploys anything yet.
 
 PROFILE ?= minimal
-PROFILES := external-api minimal full
+PROFILES := external-api minimal full local
 STUB_TARGETS := provision bootstrap deploy verify demo benchmark destroy
 
 .DEFAULT_GOAL := help
@@ -20,18 +20,18 @@ help:
 	@echo "               validate schemas, CRD versions and image tags. No cluster, no"
 	@echo "               credentials. Proves nothing about GPU, KVM or runtime behaviour."
 	@echo "               Options: VIRTUAL_TEST_ARGS='--profile minimal --skip-images'"
-	@echo "  provision    Create the Vultr servers                     [not implemented]"
+	@echo "  provision    Create the Vultr servers (local: the Lima VM) [not implemented]"
 	@echo "  bootstrap    Install Kubernetes, Kata Containers and HAMi [not implemented]"
 	@echo "  deploy       Deploy the components of the profile         [not implemented]"
 	@echo "  verify       Check that every layer is healthy            [not implemented]"
-	@echo "  demo         Run the representative agent task            [not implemented]"
+	@echo "  demo         Run the live photo-editing demo              [not implemented]"
 	@echo "  benchmark    Run the experiments and collect metrics      [not implemented]"
 	@echo "  destroy      Tear everything down                         [not implemented]"
 	@echo ""
 	@echo "Profiles: $(PROFILES)"
 	@echo "Current PROFILE: $(PROFILE)"
 
-# Runs for all three profiles unless VIRTUAL_TEST_ARGS narrows it. PROFILE is not used.
+# Runs for every profile unless VIRTUAL_TEST_ARGS narrows it. PROFILE is not used.
 virtual-test:
 	@./hack/virtual-test.sh $(VIRTUAL_TEST_ARGS)
 

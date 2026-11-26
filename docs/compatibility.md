@@ -1,29 +1,37 @@
 # Compatibility matrix
 
-Status: **paper check only.** Nothing in this document has run on a GPU, under KVM, or on
-a real cluster. It records what upstream sources and the offline virtual test say about
-the versions pinned in [`../versions.yaml`](../versions.yaml), looked up on 2026-11-26.
+Status: **paper check, plus one local feasibility probe.** Nothing in this document has run
+on a GPU or on the Vultr target. Sections A to J record what upstream sources and the
+offline virtual test say about the versions pinned in
+[`../versions.yaml`](../versions.yaml), looked up on 2026-11-26. Sections K and L, added on
+2026-11-27, cover the Local option ([`deployment-options.md`](deployment-options.md)) and
+the photo-editing demo ([`demo.md`](demo.md)); some K rows were executed once on the
+owner's Mac Mini, under nested virtualization on arm64.
 
 ## How to read it
 
 Every row is one claim about two or more pinned versions. Each carries its evidence and
-one of four statuses:
+one of five statuses:
 
 | Status | Meaning |
 | --- | --- |
 | **Verified by source** | An upstream document, chart metadata, release note or source file at the pinned tag states it. Linked. |
 | **Verified by dry-run** | A check in `make virtual-test` executed and passed. The check name is given. This is rendering and schema validation, not a running system. |
+| **Verified by local probe** | A check was executed once on the owner's Mac Mini on 2026-11-27 (a throwaway Lima VM, or a native process), and the observed output is given. Sections K and L only. One run on one arm64 machine: not validation of the Vultr target, and no figure in such a row is a benchmark. |
 | **Inferred** | No source states it directly; it follows from sourced facts by reasoning. The reasoning is given. It may be wrong. |
 | **Unknown** | No evidence was found either way. Listed again under [Unknowns](#unknowns). |
 
-"Verified" never means "seen working". The virtual test cannot prove anything about the
-GPU, the NVIDIA driver, KVM, a Kata guest booting, real scheduling, runtime behaviour or
-performance.
+"Verified by source" and "Verified by dry-run" never mean "seen working". The virtual test
+cannot prove anything about the GPU, the NVIDIA driver, KVM, a Kata guest booting, real
+scheduling, runtime behaviour or performance. "Verified by local probe" means seen
+working once, in the setting the row describes, and nowhere else.
 
 Tags used in links: K3s `v1.37.2+k3s1`, HAMi `v2.11.0`, Kata Containers `4.4.0`,
 vLLM `v0.31.0`, llm-d `v1.0.0`, llm-d-router `v1.0.0`, Agentgateway `v1.7.0`, OpenSandbox
 `release-1.2.1`, PowerContext `powercontext-v1.6.0`, kagent `v1.0.1`, DeepSeek Harness
-`dsh-v0.2.2-rc.1`.
+`dsh-v0.2.2-rc.1`. Sections K and L also use llm-d-inference-sim `v1.2.0`, HAMi
+mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama.cpp
+`v1.1.0`.
 
 ## Final version set
 
@@ -49,6 +57,14 @@ vLLM `v0.31.0`, llm-d `v1.0.0`, llm-d-router `v1.0.0`, Agentgateway `v1.7.0`, Op
 | Qwen3-4B | HF revision `1cfa9a72...` | - | **Resolved** (was empty) |
 | NVIDIA Container Toolkit | `v1.20.2` | host package | **New pin** |
 | NVIDIA driver | branch r580 or newer, exact version TODO | host package | **New constraint** |
+| llm-d-inference-sim (`local` only) | `v1.2.0` | image `ghcr.io/llm-d/llm-d-inference-sim:v1.2.0` | **New pin** (2026-11-27) |
+| Lima (`local` host) | `v2.3.0` | host tool, `vz` driver | **New pin** (2026-11-27) |
+| llama.cpp (`local` host) | `v1.1.0`, build `b12774` | host binary | **New pin** (2026-11-27) |
+| Qwen3-4B GGUF (`local`) | HF revision `bc640142...`, `Q4_K_M` | 2.33 GiB file | **New pin** (2026-11-27) |
+| whisper.cpp (`local` host, optional) | `v1.9.6` | host binary; not probed | **New pin** (2026-11-27) |
+| vLLM-Omni (Cloud demo, in no profile yet) | `v0.30.0` | image `docker.io/vllm/vllm-omni:v0.30.0` | **New pin** (2026-11-27) |
+| FLUX.2 [klein] 4B (Cloud demo, in no profile yet) | HF revision `e7b7dc27...` | - | **New pin** (2026-11-27) |
+| Whisper large-v3-turbo (Cloud demo, in no profile yet) | HF revision `41f01f3f...` | - | **New pin** (2026-11-27) |
 
 ### Changes from the previous pins and why
 
@@ -230,6 +246,76 @@ documents name v1.1.0, v1.4.1, v1.4.x and v1.5.0 in different places, never v1.7
 | J4 | A bare-metal server and a Cloud GPU VM in the same region can reach each other over one VPC, well enough for a K3s server/agent pair | Follows from J3; not stated for this pairing | Inferred |
 | J5 | Terraform provider `vultr` v2.33.2 works with Terraform v1.17.2 | Provider README: "Terraform 0.12.x+" ([README](https://github.com/vultr/terraform-provider-vultr/blob/v2.33.2/README.md)) | Verified by source |
 
+## K. Local option: the Mac Mini
+
+Host: Mac Mini, Apple M4, 10 cores, 16 GB RAM, macOS 27.2. "Local probe" rows were executed
+there on 2026-11-27 in a throwaway Lima VM and with a native model server, all from
+temporary directories, and torn down afterwards
+([`deployment-options.md`](deployment-options.md), section 9). They are arm64 under nested
+virtualization: they support, but do not settle, the corresponding rows for the Vultr
+target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| K1 | A container on this Mac has no access to the Apple GPU (Metal); a native process does | Linux guests of OrbStack 2.2.5 and Lima v2.3.0 (`aarch64`) expose no GPU device (`/dev/dri` absent); natively, `llama-server --list-devices` prints `MTL0: Apple M4` | Verified by local probe |
+| K2 | The host supports nested virtualization | `VZGenericPlatformConfiguration.isNestedVirtualizationSupported` evaluated with `swift`: `true`; `sysctl kern.hv_support`: 1 | Verified by local probe |
+| K3 | The OrbStack 2.2.5 VM does not expose KVM, and has no setting for it | In a privileged container: no `/dev/kvm`; guest kernel log `kvm [1]: HYP mode not available`; `orbctl config show` lists no virtualization key | Verified by local probe |
+| K4 | A Lima v2.3.0 VM with `vmType: vz` and `nestedVirtualization: true` exposes KVM | `/dev/kvm` present (`crw-rw---- root kvm 10, 232`); guest kernel log `kvm [1]: Hyp nVHE mode initialized successfully` | Verified by local probe |
+| K5 | K3s `v1.37.2+k3s1` runs as a single arm64 node in that VM | Node `Ready`; `containerd://2.3.7-k3s1`; Ubuntu 26.04.1, kernel `7.0.0-38-generic` | Verified by local probe |
+| K6 | `kata-deploy` 4.4.0 installs on that node with this repository's values and creates RuntimeClass `kata-qemu-runtime-rs` | `helm install` completed; install Job `Complete`; RuntimeClass present. The chart lists `arm64` for the `qemu-runtime-rs` shim ([values.yaml](https://github.com/kata-containers/kata-containers/blob/4.4.0/tools/packaging/kata-deploy/helm-chart/kata-deploy/values.yaml)) | Verified by local probe |
+| K7 | With the chart's default Kata configuration a Kata pod does not start there | First failure: QEMU exits with `Property 'host-arm-cpu.pmu' not found` (Kata passes `-cpu host,pmu=off`). After removing that: `failed to connect to Vsock ... ETIMEDOUT`; the same guest image booted by hand accepts the agent connection after 7.1 s, the default `reconnect_timeout_ms` is 3000 | Verified by local probe |
+| K8 | With `cpu_features = ""` and `reconnect_timeout_ms = 60000`, set through the chart value `shims.qemu-runtime-rs.dropIn`, a Kata pod runs and is a VM with its own kernel | The chart wrote `config.d/50-user-overrides.toml`; pod `Running`; `uname -r` inside: `6.18.62`; on the node: `7.0.0-38-generic`; `/dev/kvm` absent inside the pod | Verified by local probe |
+| K9 | Kata cold start there is about 20 s from pod creation to `Ready`; runc is under 1 s | Three Kata pods: 20.2, 19.6, 19.9 s; one runc pod: 0.6 s; image already on the node. Three samples, nested virtualization: not a benchmark | Verified by local probe |
+| K10 | OpenSandbox 1.2.1 works on Kubernetes v1.37.2 with the Kata RuntimeClass: create, execute, delete | Create through the API returned `Running`; pod `runtimeClassName: kata-qemu-runtime-rs` with init container `execd-installer`; `uname -r` through the server proxy returned `6.18.62`, exit code 0; delete returned 204 and the pod and `BatchSandbox` were gone. One sandbox, then two at once. The egress sidecar was not exercised | Verified by local probe |
+| K11 | The OpenSandbox 1.2.1 chart creates `opensandbox-system` and `opensandbox-dataplane` but not `opensandbox`, the namespace our values tell the server to use; and it cannot adopt a pre-created `opensandbox-system` unless `base.fastSandbox.namespaces.createSystem` is `false` | Create failed with `namespaces "opensandbox" not found` until the namespace existed; `helm install` into a pre-created namespace failed with "cannot be imported into the current release"; [base values.yaml](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/manifests/charts/base/values.yaml) | Verified by local probe |
+| K12 | Agentgateway v1.7.0 routes model traffic to a server outside the cluster through an `AgentgatewayModel` with `baseURL` | `AgentgatewayModel` `Accepted`; a chat completion sent to the Gateway's ClusterIP was answered by `llama-server` on the Mac (`system_fingerprint: b12774-...`), which listened on `127.0.0.1` and was reached as `host.lima.internal`; field documented in [agentgateway_model_types.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_model_types.go) | Verified by local probe |
+| K13 | The llm-d EPP v1.0.0 works behind Agentgateway v1.7.0, with `llm-d-inference-sim` v1.2.0 pods as the pool | `HTTPRoute` `Accepted` and `ResolvedRefs`; 26 chat completions returned 200; `llm_d_epp_scheduler_attempts_total` showed 13 for each of the two endpoints; each simulator's `vllm:request_success_total` showed 13 | Verified by local probe |
+| K14 | The simulator exports every vLLM metric the EPP reads (row C3) | [docs/metrics.md](https://github.com/llm-d/llm-d-inference-sim/blob/v1.2.0/docs/metrics.md) at v1.2.0 lists `vllm:num_requests_waiting`, `vllm:num_requests_running`, `vllm:kv_cache_usage_perc`, `vllm:lora_requests_info`, `vllm:cache_config_info` | Verified by source |
+| K15 | The simulator's output is synthetic, and without a vLLM render service its tokenizer is approximate, which upstream says breaks prefix-cache-aware routing fidelity | [README.md](https://github.com/llm-d/llm-d-inference-sim/blob/v1.2.0/README.md); [docs/tokenization.md](https://github.com/llm-d/llm-d-inference-sim/blob/v1.2.0/docs/tokenization.md) | Verified by source |
+| K16 | llama.cpp v1.1.0 (build b12774) serves Qwen3-4B `Q4_K_M` on this Mac through an OpenAI-compatible API and returns a well-formed tool call | Release `nightly-tag.txt` of v1.1.0 names b12774; with `--jinja` and two tool definitions, "make everyone fly" returned `finish_reason: tool_calls` and `edit_image({"image_id": "img_42", "prompt": "make everyone fly"})`. One request | Verified by local probe |
+| K17 | That server used 3.42 GiB of resident memory with an 8192-token context in two slots, and generated at 28.9 tokens/s (prompt 238 tokens/s) | `ps` RSS; server timings for one request of 275 prompt and 36 completion tokens, 2.4 s wall time. One request while the machine was under memory pressure: not a benchmark | Verified by local probe |
+| K18 | Every image the `local` profile renders or lists is published for `linux/arm64` | virtual test `image-arch` for profile `local` (all PASS except the PowerContext image, which is built on the node) | Verified by dry-run |
+| K19 | The `local` profile renders and validates: its values overlays, the two-gateway manifest with `AgentgatewayModel` objects, the simulator Deployment and the llm-d chart pointed at them | virtual test `render`, `schema`, `crd-versions` for profile `local` | Verified by dry-run |
+| K20 | PowerContext 1.6.0 with embedded seekdb runs on arm64. `pylibseekdb` 1.4.1.post2 publishes `manylinux_2_28_aarch64` wheels (PyPI), which is necessary; the image was not built and the server not started | PyPI file list; no run | Unknown |
+| K21 | Memory of the `local` stack without PowerContext and the demo app, in a 6 GiB VM: 2056 Mi of requests; 2.9 GiB used idle and 3.7 GiB with two Kata sandboxes | `kubectl describe node` (allocated resources) and `free -m` in the VM; each sandbox's QEMU process 0.36 GiB resident. Minutes after start, no load | Verified by local probe |
+| K22 | The whole Local option fits in 16 GB: 7 GiB VM, 3.5 GiB model server, 5 GiB for macOS | Budget in `deployment-options.md` section 3, from K17, K21 and the manifests' requests. PowerContext's real use is unknown, and during the probe the Mac already had 23.7 GB of swap in use from unrelated work | Inferred |
+| K23 | HAMi's `mock-device-plugin` v1.0.1 cannot stand in for a GPU: it mirrors resources from the node annotation `hami.io/node-nvidia-register`, which the real device plugin writes | [README.md](https://github.com/Project-HAMi/mock-device-plugin/blob/v1.0.1/README.md); [nvidia/device.go](https://github.com/Project-HAMi/mock-device-plugin/blob/v1.0.1/internal/pkg/api/device/nvidia/device.go); HAMi 2.11.0 chart value `mockDevicePlugin` | Verified by source |
+| K24 | A proxy setting on the Mac is inherited by the Lima VM and breaks API-server-to-kubelet calls until `NO_PROXY` covers the node | VM environment had `HTTPS_PROXY=http://192.168.5.2:7890`; `kubectl logs` returned `Get "https://192.168.5.15:10250/...": EOF`; `crictl logs` on the node worked | Verified by local probe |
+| K25 | Under the Rust runtime, kata-monitor 4.4.0 exports `kata_shim_*` metrics but no `kata_shim_pod_overhead_*` | Scrape of kata-monitor `:8090/metrics` with two Kata sandboxes running: 62 `kata_shim` lines, none matching `pod_overhead` | Verified by local probe |
+| K26 | Colima, k3d and kind would give the same KVM answer as the VM underneath them | Colima wraps Lima; k3d and kind run nodes as containers in the Docker VM. Not probed | Inferred |
+| K27 | Ollama is a workable alternative runtime: Agentgateway v1.7.0 has an `Ollama` model provider | `ModelProviderOllama` in [agentgateway_model_types.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_model_types.go). Ollama was not installed or run | Verified by source |
+| K28 | whisper.cpp v1.9.6's server can sit behind Agentgateway as an OpenAI-style transcription backend. Its request path is configurable (`--inference-path`); whether its response matches the OpenAI format was not checked | [examples/server/README.md](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/examples/server/README.md) | Unknown |
+
+## L. The demo workload: images, speech, harness placement
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| L1 | Agentgateway v1.7.0 treats `/v1/images/edits`, `/v1/images/generations` and `/v1/audio/transcriptions` as model routes | Route table in [model_router.rs](https://github.com/agentgateway/agentgateway/blob/v1.7.0/crates/agentgateway/src/llm/model_router.rs) | Verified by source |
+| L2 | Agentgateway v1.7.0 has local rate limits and prompt guards (regex, webhook, provider moderation) as policy fields | `LocalRateLimit` in [agentgateway_policy_types.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_policy_types.go); `AIPromptGuard`, `PromptguardRequest` in [ai_policy.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/ai_policy.go). No policy was written or rendered | Verified by source |
+| L3 | vLLM v0.31.0 serves Whisper models for transcription | "Transcription" table in [supported_models.md](https://github.com/vllm-project/vllm/blob/v0.31.0/docs/models/supported_models.md): `WhisperForConditionalGeneration`, `openai/whisper-large-v3-turbo` | Verified by source |
+| L4 | llm-d v1.0.0 documents image-to-image serving on vLLM-Omni behind its router, answering `/v1/images/edits`, with image `docker.io/vllm/vllm-omni:v0.30.0`. The guide is marked "community" and its NVIDIA recipe serves Qwen-Image-Edit-2511 with an H100 80 GB as reference | [guides/omni-serving/README.md](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/omni-serving/README.md); [kustomization](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/recipes/modelserver/components/images/gpu-vllm-omni/release/kustomization.yaml); virtual test `source: llm-d-guide-vllm-omni-image` | Verified by source |
+| L5 | vLLM-Omni v0.30.0 supports FLUX.2 [klein] 4B on NVIDIA GPUs, with image input, and has an image edit API | `Flux2KleinPipeline` row in [supported_models.md](https://github.com/vllm-project/vllm-omni/blob/v0.30.0/docs/models/supported_models.md); `support_image_input = True` in [pipeline_flux2_klein.py](https://github.com/vllm-project/vllm-omni/blob/v0.30.0/vllm_omni/diffusion/models/flux2_klein/pipeline_flux2_klein.py); [image_edit_api.md](https://github.com/vllm-project/vllm-omni/blob/v0.30.0/docs/serving/image_edit_api.md) | Verified by source |
+| L6 | FLUX.2 [klein] 4B is Apache-2.0, not gated, does generation and editing, is distilled to 4 steps, and its card states about 13 GB of VRAM | [Model card](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) at revision `e7b7dc27`; Hugging Face API (`license: apache-2.0`, `gated: false`) | Verified by source |
+| L7 | Its weights are 14.9 GiB: transformer 7.22, text encoder 7.50, VAE 0.16 | File sizes from the Hugging Face API at that revision | Verified by source |
+| L8 | Kept entirely on the GPU it needs more than the card's 13 GB; a quota of 16 to 18 GiB is assumed | L7 exceeds 13 GB, and the card's example enables CPU offload. Working memory for a 1024 x 1024 edit is not known | Inferred |
+| L9 | vLLM-Omni v0.30.0 with FLUX.2 [klein] runs under a HAMi memory quota | No source. Same kind of gap as D7 | Unknown |
+| L10 | Two LLM replicas at 11 GiB, the image model at 18 GiB and Whisper at 3 GiB fit one L40S | 43 GiB against 44.7 GiB if the card's "48 GB" is decimal. From L8, L23 and the weights and KV-cache arithmetic of `design.md` section 6; nothing measured | Inferred |
+| L11 | Qwen-Image-Edit-2511 is Apache-2.0 and not gated, with a 53.8 GiB repository | Hugging Face API | Verified by source |
+| L12 | The images `docker.io/vllm/vllm-omni:v0.30.0` and `ghcr.io/llm-d/llm-d-inference-sim:v1.2.0` exist | virtual test `image` | Verified by dry-run |
+| L13 | Whisper `large-v3-turbo` is MIT-licensed with 1.51 GiB of weights | Hugging Face API at revision `41f01f3f` | Verified by source |
+| L14 | How long a FLUX.2 [klein] 4B edit takes on an L40S, alone or beside the LLM replicas | No source for this GPU; the card's "sub-second" names no hardware | Unknown |
+| L15 | Prices and latencies of the external image-editing API candidates | Only third-party comparison pages were read; no provider price list was checked, no account created, no call made | Unknown |
+| L16 | DeepSeek Harness 0.2.2-rc.1 has a headless mode and an SDK mode over stdio JSON-RPC, and a Python SDK that bundles the runtime for Linux x64 and arm64 | [cli-help.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/cli-help.md) (`dsh headless`, `dsh --profile sdk`); [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md) | Verified by source |
+| L17 | The harness SDK works for this use at the pinned version, with the PowerContext plugin. The SDK on PyPI is `0.2.2rc2`, the pin is `0.2.2-rc.1`, and the plugin's acceptance (row G8) was against the CLI | PyPI `deepseek-harness-sdk`; G8 | Unknown |
+| L18 | The harness loop with Qwen3-4B plans this task reliably: the right two tools, in order, with usable prompts | One correct single tool call was seen (K16). No run of the loop | Unknown |
+| L19 | PowerContext 1.6.0 has an HTTP API for scopes, sources, artifacts and prepared context | [http-api.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/develop/http-api.md); [interfaces.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/develop/interfaces.md) (`POST /v1/context/prepare`) | Verified by source |
+| L20 | How the CNCF keynote photo demo the owner refers to was built | No public description found (searched 2026-11-27). The design follows the owner's description | Unknown |
+| L21 | Recording audio in a web page (`getUserMedia`) works only in a secure context (HTTPS) | [MDN, MediaDevices.getUserMedia](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) | Verified by source |
+| L22 | A Cloudflare Quick Tunnel needs no account, gives an HTTPS URL, is limited to 200 in-flight requests and does not support Server-Sent Events | [Cloudflare docs, Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) (read through a search result, 2026-11-27). Not tried | Verified by source |
+| L23 | Whisper `large-v3-turbo` on vLLM fits a 3 GiB HAMi quota | 1.51 GiB of weights (L13) plus an assumed margin; how vLLM sizes memory for an encoder-decoder model under `--gpu-memory-utilization` was not checked | Inferred |
+| L24 | FLUX.2 [klein] 9B and FLUX.1 Kontext [dev] are gated and under non-commercial licences | Hugging Face API: `flux-non-commercial-license`, `flux-1-dev-non-commercial-license`, `gated: auto` | Verified by source |
+| L25 | The harness SDK's minimal profile uploads session-log events to DeepSeek by default and can be told not to | [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md): "set `session-log-deepseek.enabled: false`" | Verified by source |
+
 ## Unknowns
 
 Each of these needs a real run to settle. None blocks writing the automation; several
@@ -251,15 +337,24 @@ are fallback triggers in [`design.md`](design.md).
 | H4 | kagent quality with Qwen3-4B | P2 |
 | I4 | OpenSandbox OTLP metrics into Prometheus | P1 |
 | J2 | Availability of the L40S plan | Owner checks the Vultr console or API with the account |
+| K20 | PowerContext with embedded seekdb on arm64 | Build the image in the Lima VM and start it |
+| K28 | whisper.cpp's server as an OpenAI-style transcription backend | Only if the owner picks native speech to text for Local |
+| L9 | vLLM-Omni with FLUX.2 [klein] under a HAMi quota | P0 inference, once the GPU budget is decided |
+| L14 | Image-edit latency on the L40S | Same |
+| L15 | External image API prices and latency | Owner reads the chosen provider's price list; a first paid call |
+| L17 | Harness SDK at the pinned version with the PowerContext plugin | First run of the demo app's agent loop |
+| L18 | Reliability of the harness loop with Qwen3-4B | Same, over a fixed set of instructions |
+| L20 | Implementation of the keynote demo the owner refers to | Owner, if a reference exists |
 
 ## Counts by status
 
-<!-- counted by: grep -cE '\| (Verified by source|Verified by dry-run|Inferred|Unknown) \|$' -->
+<!-- counted by: grep -cE '\| (Verified by source|Verified by dry-run|Verified by local probe|Inferred|Unknown) \|$' -->
 
-| Status | Rows |
-| --- | --- |
-| Verified by source | 49 |
-| Verified by dry-run | 14 |
-| Inferred | 19 |
-| Unknown | 14 |
-| **Total** | 96 |
+| Status | Rows A to J | Rows K and L | All |
+| --- | --- | --- | --- |
+| Verified by source | 49 | 19 | 68 |
+| Verified by dry-run | 14 | 3 | 17 |
+| Verified by local probe | 0 | 18 | 18 |
+| Inferred | 19 | 5 | 24 |
+| Unknown | 14 | 8 | 22 |
+| **Total** | 96 | 53 | 149 |

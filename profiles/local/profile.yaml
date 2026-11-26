@@ -1,0 +1,31 @@
+# Profile definition consumed by hack/virtual_test.py (and, later, by make deploy).
+# UNVALIDATED AS A WHOLE. Rendered and schema-checked by `make virtual-test`; most steps were
+# exercised once in a throwaway Lima VM on the Mac Mini (docs/deployment-options.md, section 9).
+# Design rationale: docs/deployment-options.md. Evidence: docs/compatibility.md, section K.
+profile: local
+description: >-
+  Mac Mini, no NVIDIA GPU. One K3s node in a Lima VM. The small model runs natively on
+  macOS (Metal) and image editing is an external API, both behind Agentgateway. llm-d routes
+  to simulators, labelled as simulated. No HAMi, no vLLM.
+# Every image this profile renders must exist for this platform (virtual test: image-arch).
+platform: linux/arm64
+steps:
+  - {id: namespaces, target: bootstrap, manifests: [profiles/local/manifests/namespaces.yaml]}
+  - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
+  - {id: inference-extension-crds, target: bootstrap, crds: gateway-api-inference-extension}
+  - {id: kata, target: bootstrap, component: kata-containers, release: kata-deploy, namespace: kube-system,
+     values: [components/kata/values.yaml, profiles/local/kata-values.yaml]}
+  - {id: monitoring, target: deploy, component: monitoring, release: monitoring, namespace: monitoring,
+     values: [components/monitoring/values.yaml, profiles/local/monitoring-values.yaml]}
+  - {id: scrape-bootstrap, target: deploy, manifests: [profiles/external-api/manifests/scrape-kata.yaml]}
+  - {id: agentgateway-crds, target: deploy, component: agentgateway, chart: crds, release: agentgateway-crds,
+     namespace: agentgateway-system}
+  - {id: agentgateway, target: deploy, component: agentgateway, release: agentgateway, namespace: agentgateway-system,
+     values: [components/agentgateway/values.yaml]}
+  - {id: gateway, target: deploy, manifests: [profiles/local/manifests/gateway.yaml]}
+  - {id: llm-d-sim, target: deploy, manifests: [profiles/local/manifests/llm-d-sim.yaml]}
+  - {id: llm-d, target: deploy, component: llm-d, release: sim, namespace: inference,
+     values: [components/llm-d/values.yaml, profiles/local/llm-d-values.yaml]}
+  - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,
+     values: [components/opensandbox/values.yaml, profiles/local/opensandbox-values.yaml]}
+  - {id: powercontext, target: deploy, manifests: [components/powercontext/manifests/powercontext.yaml]}

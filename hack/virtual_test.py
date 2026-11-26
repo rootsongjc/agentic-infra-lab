@@ -19,6 +19,8 @@ and once per run:
   k8s-range     the pinned Kubernetes minor is inside each component's documented range
   source        API versions agree across components, read from upstream source at the tags
   image         every referenced image tag exists in its registry (anonymous lookup)
+  image-arch    for a profile that declares a `platform` (the local profile: linux/arm64),
+                every image it renders is published for that platform
 
 It proves nothing about GPUs, drivers, KVM, Kata boot, scheduling or performance.
 Exit status is non-zero if any check fails.
@@ -45,7 +47,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-PROFILES = ["external-api", "minimal", "full"]
+PROFILES = ["external-api", "minimal", "full", "local"]
 PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 
 # API groups served by Kubernetes itself. Anything else needs a CRD.
@@ -397,39 +399,80 @@ def split_image(ref: str) -> tuple[str, str, str]:
     return registry, path, digest or tag
 
 
-def image_exists(ref: str, _attempt: int = 1) -> tuple[str, str]:
-    registry, repo, reference = split_image(ref)
-    host = "registry-1.docker.io" if registry == "docker.io" else registry
-    url = f"https://{host}/v2/{repo}/manifests/{reference}"
-    accept = ", ".join([
-        "application/vnd.oci.image.index.v1+json",
-        "application/vnd.docker.distribution.manifest.list.v2+json",
-        "application/vnd.oci.image.manifest.v1+json",
-        "application/vnd.docker.distribution.manifest.v2+json",
-    ])
+MANIFEST_TYPES = ", ".join([
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+])
 
-    def head(token: str | None):
-        headers = {"Accept": accept, "User-Agent": "agentic-infra-lab-virtual-test"}
+
+class RegistryAuthRequired(Exception):
+    pass
+
+
+def registry_request(ref: str, kind: str, reference: str | None = None, method: str = "GET"):
+    """Anonymous request for a manifest or blob of an image. Returns (status, headers, body)."""
+    registry, repo, default_reference = split_image(ref)
+    host = "registry-1.docker.io" if registry == "docker.io" else registry
+    url = f"https://{host}/v2/{repo}/{kind}/{reference or default_reference}"
+
+    def send(token: str | None):
+        headers = {"Accept": MANIFEST_TYPES, "User-Agent": "agentic-infra-lab-virtual-test"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        req = urllib.request.Request(url, headers=headers, method="HEAD")
+        req = urllib.request.Request(url, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
-                return resp.status, resp.headers
+                return resp.status, resp.headers, resp.read() if method == "GET" else b""
         except urllib.error.HTTPError as err:
-            return err.code, err.headers
+            return err.code, err.headers, b""
 
+    status, headers, body = send(None)
+    if status == 401:
+        challenge = headers.get("WWW-Authenticate", "")
+        params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+        if not challenge.lower().startswith("bearer") or "realm" not in params:
+            raise RegistryAuthRequired()
+        query = {k: params[k] for k in ("service", "scope") if k in params}
+        query.setdefault("scope", f"repository:{repo}:pull")
+        token_doc = json.loads(http_get(params["realm"] + "?" + urllib.parse.urlencode(query), timeout=30))
+        status, headers, body = send(token_doc.get("token") or token_doc.get("access_token"))
+    return status, headers, body
+
+
+def image_platforms(ref: str, _attempt: int = 1) -> tuple[set[str] | None, str]:
+    """Platforms (os/architecture) an image reference is published for, or (None, reason)."""
     try:
-        status, headers = head(None)
-        if status == 401:
-            challenge = headers.get("WWW-Authenticate", "")
-            params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
-            if not challenge.lower().startswith("bearer") or "realm" not in params:
-                return SKIP, "registry requires authentication (no anonymous bearer flow)"
-            query = {k: params[k] for k in ("service", "scope") if k in params}
-            query.setdefault("scope", f"repository:{repo}:pull")
-            token_doc = json.loads(http_get(params["realm"] + "?" + urllib.parse.urlencode(query), timeout=30))
-            status, headers = head(token_doc.get("token") or token_doc.get("access_token"))
+        status, _, body = registry_request(ref, "manifests")
+        if status != 200:
+            return None, f"manifest not readable (HTTP {status})"
+        doc = json.loads(body)
+        if "manifests" in doc:
+            found = {f"{m['platform']['os']}/{m['platform']['architecture']}"
+                     for m in doc["manifests"] if m.get("platform")}
+            found.discard("unknown/unknown")   # attestation manifests
+            return found, ""
+        status, _, body = registry_request(ref, "blobs", doc["config"]["digest"])
+        if status != 200:
+            return None, f"image config not readable (HTTP {status})"
+        config = json.loads(body)
+        return {f"{config['os']}/{config['architecture']}"}, ""
+    except RegistryAuthRequired:
+        return None, "registry requires authentication (no anonymous bearer flow)"
+    except Exception as exc:
+        if _attempt < 3:
+            time.sleep(3 * _attempt)
+            return image_platforms(ref, _attempt + 1)
+        return None, f"registry not reachable: {exc}"[:110]
+
+
+def image_exists(ref: str, _attempt: int = 1) -> tuple[str, str]:
+    registry = split_image(ref)[0]
+    try:
+        status, _, _ = registry_request(ref, "manifests", method="HEAD")
+    except RegistryAuthRequired:
+        return SKIP, "registry requires authentication (no anonymous bearer flow)"
     except Exception as exc:
         if _attempt < 3:
             time.sleep(3 * _attempt)
@@ -538,6 +581,8 @@ def process_profile(profile: str, versions: dict, fetcher: Fetcher, out_dir: Pat
 
         else:
             comp = versions["components"][step["component"]]
+            # Images the component uses that no chart renders (see versions.yaml).
+            images.setdefault(f"profile:{profile}", set()).update(comp.get("images", []))
             spec = comp["extra_charts"][step["chart"]] if step.get("chart") else comp["chart"]
             chart_ref = spec.get("oci") or spec.get("name") or spec.get("path")
             subject = f"{sid} ({chart_ref.rsplit('/', 1)[-1]} {spec['version']})"
@@ -585,6 +630,7 @@ def process_profile(profile: str, versions: dict, fetcher: Fetcher, out_dir: Pat
         target.write_text(rendered)
         crds.add(docs, sid)
         collect_images(docs, images.setdefault("rendered", set()))
+        collect_images(docs, images.setdefault(f"profile:{profile}", set()))
 
         status, detail = kubeconform(tools["kubeconform"], target, docs, kube_version, crds.schema_dir,
                                      out_dir / "cache" / "schemas")
@@ -662,6 +708,32 @@ def check_images(versions: dict, images: dict[str, set[str]], results: Results, 
             results.add("image", ref, status, detail)
 
 
+def check_image_platforms(profiles: list[str], versions: dict, images: dict[str, set[str]],
+                          results: Results, offline: bool) -> None:
+    """For profiles that declare a platform, every image they render must be published for it."""
+    unpublished = {ref for comp in versions["components"].values() for ref in comp.get("images_unpublished", [])}
+    for profile in profiles:
+        definition = yaml.safe_load((ROOT / "profiles" / profile / "profile.yaml").read_text())
+        platform = definition.get("platform")
+        if not platform:
+            continue
+        for ref in sorted(images.get(f"profile:{profile}", set())):
+            subject = f"{ref} for {platform}"
+            if ref in unpublished:
+                results.add("image-arch", subject, SKIP, "not published upstream; built at bootstrap on the node", profile)
+            elif offline:
+                results.add("image-arch", subject, SKIP, "--skip-images given", profile)
+            else:
+                found, reason = image_platforms(ref)
+                if found is None:
+                    results.add("image-arch", subject, SKIP, reason, profile)
+                elif platform in found:
+                    results.add("image-arch", subject, PASS, f"published for {platform}", profile)
+                else:
+                    results.add("image-arch", subject, FAIL,
+                                f"not published for {platform}; found {', '.join(sorted(found)) or 'none'}", profile)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--profile", choices=PROFILES + ["all"], default="all")
@@ -690,6 +762,7 @@ def main() -> int:
     check_declared_ranges(versions, results)
     check_sources(versions, results)
     check_images(versions, images, results, args.skip_images)
+    check_image_platforms(profiles, versions, images, results, args.skip_images)
 
     counts = results.counts()
     lines = [
@@ -702,7 +775,8 @@ def main() -> int:
         f"Summary: {counts[PASS]} passed, {counts[FAIL]} failed, {counts[SKIP]} skipped "
         f"({len(results.rows)} checks)",
         "Not covered by this test: GPU, NVIDIA driver, KVM, Kata boot, real scheduling, "
-        "runtime behaviour, performance.",
+        "runtime behaviour, performance, and anything that runs outside the cluster (the local profile's "
+        "native model server, external APIs).",
     ]
     text = "\n".join(lines)
     print(text)
