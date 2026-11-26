@@ -218,7 +218,8 @@ check, not something that has been run.
 
 Kubernetes 1.37 is outside the range OpenSandbox 1.2.1 declares (maximum v1.34) [A11].
 The charts render and validate for 1.37, but that says nothing about the controller at
-runtime. This is gap G1 and a fallback trigger (section 8).
+runtime. This is gap G1. The owner has decided to stay on 1.37 and test it on a real
+cluster (section 10); it remains unknown until then and is a fallback trigger (section 8).
 
 ### 3.9 PowerContext and seekdb
 
@@ -500,7 +501,7 @@ not have added evidence about GPU, Kata or KVM anyway.
 | # | Risk | Trigger | Fallback |
 | --- | --- | --- | --- |
 | R1 | HAMi or Kata does not work on K3s's embedded containerd [D3, E5] | With the documented configuration, the HAMi device plugin does not register `nvidia.com/gpu`, or a `kata-qemu-runtime-rs` pod does not start, and the cause is K3s's containerd layout | kubeadm with Kubernetes v1.37.3 and a standalone containerd 2.3 or newer. Everything from step 6 on is unchanged |
-| R2 | OpenSandbox 1.2.1 misbehaves on Kubernetes 1.37 (gap G1) [A11] | Sandboxes are not created or cleaned up, with errors pointing at the Kubernetes API | A newer OpenSandbox release that raises its maximum, if one exists by then. Lowering Kubernetes to 1.34 would leave llm-d's documented range [A7] and is an owner decision |
+| R2 | OpenSandbox 1.2.1 misbehaves on Kubernetes 1.37 (gap G1, accepted by decision, section 10) [A11] | Sandboxes are not created or cleaned up, with errors pointing at the Kubernetes API | A newer OpenSandbox release that raises its maximum, if one exists by then. Lowering Kubernetes to 1.34 would leave llm-d's documented range [A7] and would need a new owner decision |
 | R3 | vLLM cannot start inside a 20 GiB HAMi quota [D7] | CUDA out-of-memory at start, or HAMi metrics show the limit not applied | `--kv-cache-memory-bytes`; then one replica; then report that GPU sharing by HAMi does not work with this vLLM image |
 | R4 | The L40S plan cannot be deployed [J2] | Vultr rejects the order or lists no region | A40 48 GB or A100 80 GB plan; changes experiment 1's controlled variables; owner decision |
 | R5 | llm-d EPP and Agentgateway v1.7.0 do not interoperate [B11] | The Gateway does not consult the EPP, or `InferencePool` status reports errors | Agentgateway v1.5.0, the version llm-d's v1.0.0 release notes name; same documented Kubernetes and Gateway API ranges |
@@ -523,20 +524,24 @@ not have added evidence about GPU, Kata or KVM anyway.
    and how TCP 6443 on `cp-0` is restricted.
 4. **MCP path**: directly to OpenSandbox (this plan) or through Agentgateway, which can
    also front MCP.
-5. **Gap G1**: accept OpenSandbox on Kubernetes 1.37, outside its declared range, and
-   let real validation decide?
-6. **vLLM v0.31.0 instead of v0.34.0**, and **DeepSeek Harness 0.2.2-rc.1 instead of
+5. **vLLM v0.31.0 instead of v0.34.0**, and **DeepSeek Harness 0.2.2-rc.1 instead of
    0.2.3-alpha.2**: both follow the evidence rule; confirm, or accept untested newer
    versions.
-7. **PowerContext image**: building our own image with the `seekdb` extra is a deviation
+6. **PowerContext image**: building our own image with the `seekdb` extra is a deviation
    from "official artifacts only". Alternatives: SQLite (upstream default) or OceanBase
    with the upstream chart.
-8. **PowerContext models**: which generation model (the in-cluster Qwen3-4B through the
+7. **PowerContext models**: which generation model (the in-cluster Qwen3-4B through the
    gateway?) and which embedding model. The stack has no embedding model; without one
    there is no vector search.
-9. **`external-api`**: which provider and model, and whether it is one server or two.
-10. **kagent's PostgreSQL** for the `full` profile: where it runs.
-11. **Qwen3 thinking mode**: keep `--reasoning-parser=qwen3` with thinking on, or disable
+8. **`external-api`**: which provider and model, and whether it is one server or two.
+9. **kagent's PostgreSQL** for the `full` profile: where it runs.
+10. **Qwen3 thinking mode**: keep `--reasoning-parser=qwen3` with thinking on, or disable
     thinking for the demo.
-12. **GPU compute sharing**: no `gpucores` limit is planned. Acceptable for experiment 1?
-13. **kubeadm fallback pin**: keep v1.37.3 (latest patch) or align with K3s's v1.37.2.
+11. **GPU compute sharing**: no `gpucores` limit is planned. Acceptable for experiment 1?
+12. **kubeadm fallback pin**: keep v1.37.3 (latest patch) or align with K3s's v1.37.2.
+
+## 10. Recorded decisions
+
+| Date | Decided by | Decision |
+| --- | --- | --- |
+| 2026-11-27 | Owner | **Gap G1: stay on Kubernetes 1.37.** OpenSandbox 1.2.1 declares Kubernetes v1.34 as its maximum and llm-d v1.0.0 needs 1.35 or newer, so no version is inside both ranges. The gap is accepted; OpenSandbox on 1.37 is validated on real hardware later, as an early check in the roadmap's P0 phase. Until that test has run it stays **Unknown** [A11], and the virtual test keeps reporting the range check as SKIP. If the test fails, the fallbacks are R2 in section 8. |

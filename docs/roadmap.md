@@ -25,6 +25,24 @@ Prove that the base works together: Vultr servers, KVM, Kata Containers, Kuberne
 and HAMi. This phase decides between K3s and the kubeadm fallback (triggers: R1 in
 `design.md`). It needs the owner's decisions on the GPU plan and region first.
 
+**Early check: OpenSandbox on Kubernetes 1.37 (gap G1).** OpenSandbox 1.2.1 declares
+Kubernetes v1.34 as its maximum; the owner decided on 2026-11-27 to stay on 1.37 and
+test it for real. Run this as soon as K3s is up on the bare-metal server; it needs no
+GPU, so it does not wait for the GPU plan decision:
+
+1. Install OpenSandbox with the default runtime (no Kata), then create a sandbox, run a
+   command in it, delete it, and confirm the pod is gone. This isolates the Kubernetes
+   version question from Kata.
+2. Repeat with the Kata RuntimeClass once Kata is installed.
+
+Until step 1 has passed, OpenSandbox on 1.37 stays Unknown (`compatibility.md`, A11).
+If it fails with errors that point at the Kubernetes API, the options are, in order:
+
+- a newer OpenSandbox release that raises its declared maximum, if one exists by then;
+- report the failure upstream and wait for, or carry, a fix;
+- lower Kubernetes to 1.34, which leaves llm-d's documented range (1.35 to 1.37) and
+  therefore needs a new owner decision.
+
 ## P0: Inference path
 
 HAMi + vLLM + llm-d + Agentgateway: two vLLM replicas on one split GPU, routed by the

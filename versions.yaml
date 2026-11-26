@@ -215,8 +215,8 @@ declared_kubernetes_support:
     max: "1.34"
     source: https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/releases/1.2.1.yaml
     accepted_gap: >-
-      G1: OpenSandbox 1.2.1 (and 1.3.0-rc.3) declare Kubernetes v1.34 as their maximum, while
-      llm-d v1.0.0 needs 1.35 or newer. No Kubernetes version is inside both ranges.
+      G1, accepted by owner decision on 2026-11-27 (stay on 1.37, test on a real cluster):
+      OpenSandbox 1.2.1 and 1.3.0-rc.3 declare max v1.34, llm-d v1.0.0 needs 1.35+.
 
 # Cross-component API checks done against upstream source at the pinned tags.
 source_checks:

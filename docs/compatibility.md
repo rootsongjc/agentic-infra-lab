@@ -98,7 +98,7 @@ documents name v1.1.0, v1.4.1, v1.4.x and v1.5.0 in different places, never v1.7
 | A8 | Agentgateway 1.7.x supports Kubernetes 1.32 to 1.37 | [Version support table](https://agentgateway.dev/docs/kubernetes/latest/release-notes/versions/) | Verified by source |
 | A9 | The llm-d and Agentgateway charts render and validate against v1.37.2 (neither declares a `kubeVersion`) | virtual test `render`, `schema` for steps `agentgateway-crds`, `agentgateway`, `llm-d` | Verified by dry-run |
 | A10 | OpenSandbox 1.2.1 charts accept Kubernetes 1.37 by their `kubeVersion` (`>=1.21.1-0`), render, and use only APIs present in v1.37.2 | virtual test `kube-version`, `render`, `schema` for step `opensandbox` | Verified by dry-run |
-| A11 | **OpenSandbox 1.2.1 on Kubernetes 1.37 at runtime.** Its release BOM declares `maxVersion: v1.34` ([1.2.1.yaml](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/releases/1.2.1.yaml)); 1.3.0-rc.3 declares the same; upstream CI runs kind v1.30. 1.37 is outside the declared range. No Kubernetes version satisfies both this and A7 (gap **G1**) | virtual test reports `k8s-range` SKIP for it | Unknown |
+| A11 | **OpenSandbox 1.2.1 on Kubernetes 1.37 at runtime.** Its release BOM declares `maxVersion: v1.34` ([1.2.1.yaml](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/releases/1.2.1.yaml)); 1.3.0-rc.3 declares the same; upstream CI runs kind v1.30. 1.37 is outside the declared range. No Kubernetes version satisfies both this and A7 (gap **G1**). The owner accepted the gap on 2026-11-27: stay on 1.37 and test on a real cluster ([`design.md`](design.md), section 10). A decision is not evidence, so the status does not change | virtual test reports `k8s-range` SKIP for it | Unknown |
 | A12 | kagent 1.0.1 on Kubernetes 1.37: no documented range was found; the chart declares no `kubeVersion` | Built with `k8s.io/client-go v0.37.2` ([go.mod](https://github.com/kagent-dev/kagent/blob/v1.0.1/go/go.mod)), so it targets the 1.37 API | Inferred |
 | A13 | kagent charts render and validate against v1.37.2 | virtual test `render`, `schema` for steps `kagent-crds`, `kagent` | Verified by dry-run |
 | A14 | `kube-prometheus-stack` 93.11.1 accepts Kubernetes 1.37 (`>=1.25.0-0`, grafana subchart `^1.25.0-0`), renders and validates | virtual test `kube-version`, `render`, `schema` for step `monitoring` | Verified by dry-run |
@@ -237,7 +237,7 @@ are fallback triggers in [`design.md`](design.md).
 
 | ID | Unknown | Settled by |
 | --- | --- | --- |
-| A11 | OpenSandbox 1.2.1 at runtime on Kubernetes 1.37 (declared maximum 1.34; gap G1) | P0 execution path: create and delete a sandbox on the real cluster |
+| A11 | OpenSandbox 1.2.1 at runtime on Kubernetes 1.37 (declared maximum 1.34; gap G1, accepted by owner decision on 2026-11-27) | The early OpenSandbox check in P0 of [`roadmap.md`](roadmap.md): create, use and delete a sandbox on the real cluster |
 | C2 | vLLM v0.34.0 with llm-d v1.0.0 | Only matters if the pin is raised again |
 | D4 | HAMi 2.11.0 with an r580 driver | P0 infrastructure: HAMi device plugin registers the GPU |
 | D5 | HAMi 2.11.0 with NVIDIA Container Toolkit v1.20.2 | Same |
