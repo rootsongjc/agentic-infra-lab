@@ -1,0 +1,92 @@
+# Pinned upstream versions for Agentic Infra Lab.
+#
+# Status: planned. Nothing consumes this file yet.
+#
+# Each `version` is the tag of the latest upstream GitHub release, looked up
+# on 2026-11-26. These are source release tags only:
+#   - Helm chart versions and container image tags are not resolved yet.
+#   - Compatibility between these versions has not been tested.
+# An empty `version` means it could not be pinned; see the TODO next to it.
+
+infrastructure:
+  terraform:
+    layer: Provisioning
+    repo: https://github.com/hashicorp/terraform
+    version: "v1.17.2"
+  terraform-provider-vultr:
+    layer: Cloud (Vultr)
+    repo: https://github.com/vultr/terraform-provider-vultr
+    version: "v2.33.2"
+  k3s:
+    layer: Orchestration (preferred)
+    repo: https://github.com/k3s-io/k3s
+    version: "v1.37.2+k3s1"
+  kubernetes:
+    layer: Orchestration (kubeadm fallback)
+    repo: https://github.com/kubernetes/kubernetes
+    version: "v1.37.3"
+
+components:
+  kata-containers:
+    layer: Container Runtime
+    repo: https://github.com/kata-containers/kata-containers
+    version: "4.4.0"
+  hami:
+    layer: GPU Management
+    repo: https://github.com/Project-HAMi/HAMi
+    version: "v2.11.0"
+  vllm:
+    layer: Inference Engine
+    repo: https://github.com/vllm-project/vllm
+    version: "v0.34.0"
+  llm-d:
+    layer: Inference Orchestration
+    repo: https://github.com/llm-d/llm-d
+    version: "v1.0.0"
+  agentgateway:
+    layer: AI & Agent Gateway
+    repo: https://github.com/agentgateway/agentgateway
+    version: "v1.7.0"
+  powercontext:
+    layer: Context Runtime
+    repo: https://github.com/oceanbase/powercontext
+    version: "powercontext-v1.6.0"
+  seekdb:
+    layer: Database (preferred, embedded)
+    repo: https://github.com/oceanbase/seekdb
+    version: "v1.4.1"
+  oceanbase:
+    layer: Database (alternative to seekdb)
+    repo: https://github.com/oceanbase/oceanbase
+    version: "v4.6.0_CE_BP1"
+  opensandbox:
+    layer: Sandbox Management
+    repo: https://github.com/opensandbox-group/OpenSandbox
+    version: "release-1.2.1"
+  kagent:
+    layer: Agent Control Plane (optional)
+    repo: https://github.com/kagent-dev/kagent
+    version: "v1.0.1"
+  prometheus:
+    layer: Metrics
+    repo: https://github.com/prometheus/prometheus
+    version: "v3.16.0"
+  grafana:
+    layer: Metrics
+    repo: https://github.com/grafana/grafana
+    version: "v13.3.2"
+
+harness:
+  deepseek-harness:
+    layer: Agent Harness
+    repo: https://github.com/deepseek-ai/deepseek-harness
+    # TODO: upstream has no stable release, only pre-releases. The newest one
+    # on 2026-11-26 was dsh-v0.2.3-alpha.2. Decide whether to pin a pre-release.
+    version: ""
+
+model:
+  qwen3-4b:
+    layer: Model
+    repo: https://huggingface.co/Qwen/Qwen3-4B
+    # TODO: pin a Hugging Face revision (commit SHA) once the model is first pulled.
+    version: ""
