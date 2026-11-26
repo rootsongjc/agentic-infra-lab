@@ -23,7 +23,7 @@ Two Vultr servers in one region, joined by one Vultr VPC, forming one K3s cluste
 | Carries the GPU | No | **Yes** |
 | Runs Kata sandbox pods | **Yes** | No |
 | Other workloads | Monitoring, Agentgateway, OpenSandbox control plane, PowerContext, kagent (full) | The two vLLM replicas, the HAMi device plugin |
-| Node labels | `agentic-infra-lab/kata=true` | `gpu=on` (HAMi's default device-plugin selector [D10]) |
+| Node labels | `agentic-infra-lab/node=cp-0`, `agentic-infra-lab/kata=true` | `agentic-infra-lab/node=gpu-0`, `gpu=on` (HAMi's default device-plugin selector [D10]) |
 | Profiles | all three | `minimal`, `full` |
 
 Why this split:
@@ -38,7 +38,9 @@ Why this split:
   architecture document).
 
 Pods without a node constraint (Agentgateway, the llm-d EPP, monitoring) may land on
-either node. Nothing in the plan depends on where they land.
+either node. Nothing in the plan depends on where they land. Pods that do depend on a
+node are pinned: vLLM to `gpu=on`, Kata sandboxes through their RuntimeClass, and
+PowerContext to `cp-0`, the only node that holds its locally built image.
 
 ### Plans, prices and availability: to be confirmed
 
@@ -226,7 +228,7 @@ runtime. This is gap G1 and a fallback trigger (section 8).
 | Image | `powercontext-server:1.6.0-seekdb`, **not published anywhere**: built on `cp-0` at bootstrap from `docker/Dockerfile` at tag `powercontext-v1.6.0` with the `seekdb` extra added, then imported into K3s containerd (`imagePullPolicy: Never`) [G5] |
 | Database | seekdb embedded in the PowerContext process (`pylibseekdb` 1.4.1.post2 [G1, G2]); data on a 10 Gi `local-path` volume. No separate database pod |
 | Namespace | `powercontext` |
-| Manifest | [`components/powercontext/manifests/powercontext.yaml`](../components/powercontext/manifests/powercontext.yaml): StatefulSet with one replica (embedded seekdb is single-process [G4]), `DATABASE_KIND=seekdb`, access mode `enforced` with a bearer token from a Secret created at deploy time, Service on 8000, `ServiceMonitor` with bearer auth [G12] |
+| Manifest | [`components/powercontext/manifests/powercontext.yaml`](../components/powercontext/manifests/powercontext.yaml): StatefulSet with one replica (embedded seekdb is single-process [G4]), node selector `agentic-infra-lab/node=cp-0` (where the image is), `DATABASE_KIND=seekdb`, access mode `enforced` with a bearer token from a Secret created at deploy time, Service on 8000, `ServiceMonitor` with bearer auth [G12] |
 | Dependencies | Prometheus Operator CRDs; `local-path` storage (K3s default) |
 | MacBook side | The PowerContext DeepSeek Harness plugin, installed from a checkout of the same tag (`powercontext setup dsh --source ...`) because it is not on npm [G9] |
 | Resources | 500m / 2Gi (limit 6Gi): an assumption; seekdb's memory use in this mode is not known |

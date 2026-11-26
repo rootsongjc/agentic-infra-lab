@@ -45,6 +45,11 @@ spec:
       labels:
         app.kubernetes.io/name: powercontext
     spec:
+      # The image exists only in the containerd of the node it was built and imported on
+      # (cp-0), and is never pulled. Without this the pod could land on gpu-0 and stay in
+      # ErrImageNeverPull.
+      nodeSelector:
+        agentic-infra-lab/node: cp-0
       securityContext:
         runAsUser: 10001
         runAsGroup: 10001
