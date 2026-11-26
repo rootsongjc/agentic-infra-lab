@@ -71,8 +71,9 @@ GPU, so it does not wait for the GPU plan decision:
 
 The local probe ran this sequence with Kata on arm64 and it passed (`compatibility.md`,
 K10). That supports the decision but is not this check: it was not the Vultr server.
-Two things it found must be handled here as well: nothing creates the `opensandbox`
-namespace, and the chart cannot adopt a pre-created `opensandbox-system` (K11).
+Two things it found (nothing created the `opensandbox` namespace, and the chart cannot
+adopt a pre-created `opensandbox-system`, K11) are fixed in every profile by a
+`namespaces` step and a chart value; the fix is checked on paper only (F7).
 
 Until step 1 has passed, OpenSandbox on 1.37 stays Unknown (`compatibility.md`, A11).
 If it fails with errors that point at the Kubernetes API, the options are, in order:

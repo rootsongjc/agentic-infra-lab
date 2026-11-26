@@ -10,7 +10,7 @@ description: >-
 # Every image this profile renders must exist for this platform (virtual test: image-arch).
 platform: linux/arm64
 steps:
-  - {id: namespaces, target: bootstrap, manifests: [profiles/local/manifests/namespaces.yaml]}
+  - {id: namespaces, target: bootstrap, manifests: [components/namespaces/manifests/namespaces.yaml]}
   - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
   - {id: inference-extension-crds, target: bootstrap, crds: gateway-api-inference-extension}
   - {id: kata, target: bootstrap, component: kata-containers, release: kata-deploy, namespace: kube-system,
@@ -27,5 +27,6 @@ steps:
   - {id: llm-d, target: deploy, component: llm-d, release: sim, namespace: inference,
      values: [components/llm-d/values.yaml, profiles/local/llm-d-values.yaml]}
   - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,
+     runtime_namespaces: [opensandbox],
      values: [components/opensandbox/values.yaml, profiles/local/opensandbox-values.yaml]}
   - {id: powercontext, target: deploy, manifests: [components/powercontext/manifests/powercontext.yaml]}

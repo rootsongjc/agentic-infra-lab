@@ -3,15 +3,7 @@
 # Design rationale: docs/deployment-options.md. Evidence: docs/compatibility.md, section K.
 #
 # Layered on top of components/opensandbox/values.yaml for the local profile: smaller server
-# requests, and the chart does not create `opensandbox-system` itself. That namespace comes
-# from profiles/local/manifests/namespaces.yaml, so that the API-key Secret can be created
-# before the chart is installed; a namespace Helm did not create cannot be adopted by the
-# chart (seen in the local probe). The rest (every sandbox pod is a Kata pod) is unchanged.
-base:
-  fastSandbox:
-    namespaces:
-      createSystem: false
-
+# requests. The rest (every sandbox pod is a Kata pod) is unchanged.
 opensandbox-server:
   server:
     resources:

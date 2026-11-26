@@ -13,6 +13,10 @@ steps in order and checks, per step:
                 (kubeconform, strict); custom resources validate against the schemas of the
                 CRDs installed by this or an earlier step, never ignored
   crd-versions  every custom resource uses a group/version/kind served by one of those CRDs
+  namespace     every namespace a step uses (a chart's release namespace, and the namespace
+                of every rendered or hand-written resource) is created by a Namespace object
+                of an earlier step or of the step itself; and no chart renders a Namespace
+                that an earlier step already created (Helm refuses to adopt it)
 
 and once per run:
 
@@ -61,6 +65,11 @@ CRD_K8S_IO_GROUPS = {
     "gateway.networking.x-k8s.io", "inference.networking.x-k8s.io",
     "nfd.k8s-sigs.io", "leaderworkerset.x-k8s.io", "autoscaling.k8s.io",
 }
+
+
+# Namespaces every cluster has. Nothing else is assumed to exist: the profiles create every
+# namespace they use explicitly, and `make deploy` will not rely on `helm --create-namespace`.
+BUILTIN_NAMESPACES = {"default", "kube-system", "kube-public", "kube-node-lease"}
 
 
 class _Loader(yaml.SafeLoader):
@@ -559,6 +568,7 @@ def process_profile(profile: str, versions: dict, fetcher: Fetcher, out_dir: Pat
     shutil.rmtree(rendered_dir, ignore_errors=True)
     rendered_dir.mkdir(parents=True)
     crds = CRDIndex(out_dir / "crd-schemas" / profile)
+    namespaces: dict[str, str] = {}   # namespace -> id of the step that creates it
 
     for step in definition["steps"]:
         sid = step["id"]
@@ -636,6 +646,8 @@ def process_profile(profile: str, versions: dict, fetcher: Fetcher, out_dir: Pat
                                      out_dir / "cache" / "schemas")
         results.add("schema", subject, status, detail, profile)
 
+        check_namespaces(step, docs, namespaces, results, subject, profile)
+
         used, missing = {}, []
         for doc in docs:
             group, _, version = doc["apiVersion"].rpartition("/")
@@ -654,6 +666,52 @@ def process_profile(profile: str, versions: dict, fetcher: Fetcher, out_dir: Pat
         elif used:
             results.add("crd-versions", subject, PASS,
                         ", ".join(f"{k} <- {v}" for k, v in sorted(used.items()))[:260], profile)
+
+
+def check_namespaces(step: dict, docs: list[dict], known: dict[str, str], results: Results,
+                     subject: str, profile: str) -> None:
+    """Namespaces must exist before they are used, and a chart must not re-create one.
+
+    A namespace that only a running component uses (OpenSandbox creates sandbox pods in the
+    namespace named in its config file) is invisible in rendered manifests; the profile step
+    declares it as `runtime_namespaces` and it is checked like the others.
+
+    Limits: a resource without metadata.namespace in a hand-written manifest is not checked
+    (the test cannot tell a cluster-scoped kind from one that would land in `default`);
+    objects created at deploy time outside the profile (Secrets) are not seen at all; and an
+    undeclared runtime namespace cannot be discovered.
+    """
+    is_chart = "component" in step
+    created_here = {d["metadata"]["name"] for d in docs if d["kind"] == "Namespace" and d["apiVersion"] == "v1"}
+    problems = []
+    if is_chart:
+        for name in sorted(created_here & set(known)):
+            problems.append(f"chart renders Namespace '{name}', which step '{known[name]}' already created; "
+                            "Helm cannot adopt a namespace it did not create")
+    for name in created_here:
+        known.setdefault(name, step["id"])
+    needed: dict[str, int] = {}
+    if is_chart:
+        needed[step["namespace"]] = 0
+    for doc in docs:
+        ns = (doc.get("metadata") or {}).get("namespace") or (step["namespace"] if is_chart else None)
+        if ns and doc["kind"] not in ("Namespace", "CustomResourceDefinition"):
+            needed[ns] = needed.get(ns, 0) + 1
+    runtime = set(step.get("runtime_namespaces", []))
+    for ns in runtime:
+        needed.setdefault(ns, 0)
+    for ns in sorted(needed):
+        if ns not in known and ns not in BUILTIN_NAMESPACES:
+            what = (f"{needed[ns]} resource(s) in namespace" if needed[ns]
+                    else "runtime namespace" if ns in runtime else "release namespace")
+            problems.append(f"{what} '{ns}', which no step up to this one creates")
+    if problems:
+        results.add("namespace", subject, FAIL, "; ".join(problems)[:300], profile)
+    elif needed or created_here:
+        parts = [f"{ns} <- {known.get(ns, 'built in')}" for ns in sorted(needed)]
+        if created_here:
+            parts.append("creates " + ", ".join(sorted(created_here)))
+        results.add("namespace", subject, PASS, "; ".join(parts)[:260], profile)
 
 
 def check_declared_ranges(versions: dict, results: Results) -> None:

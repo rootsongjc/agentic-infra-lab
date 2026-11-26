@@ -3,6 +3,7 @@
 profile: minimal
 description: CPU + 1 GPU. Inference, execution and context paths. The default.
 steps:
+  - {id: namespaces, target: bootstrap, manifests: [components/namespaces/manifests/namespaces.yaml]}
   - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
   - {id: inference-extension-crds, target: bootstrap, crds: gateway-api-inference-extension}
   - {id: kata, target: bootstrap, component: kata-containers, release: kata-deploy, namespace: kube-system,
@@ -21,5 +22,6 @@ steps:
   - {id: llm-d, target: deploy, component: llm-d, release: qwen3-4b, namespace: inference,
      values: [components/llm-d/values.yaml]}
   - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,
+     runtime_namespaces: [opensandbox],
      values: [components/opensandbox/values.yaml]}
   - {id: powercontext, target: deploy, manifests: [components/powercontext/manifests/powercontext.yaml]}

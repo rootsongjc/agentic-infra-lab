@@ -204,7 +204,7 @@ docs/             Architecture, design, deployment options, demo, compatibility 
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
 | Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo). Plans, with open decisions for the owner |
-| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (149 claims: 68 verified by source, 17 by dry-run, 18 by a one-off local probe, 24 inferred, 22 unknown) |
+| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (150 claims: 68 verified by source, 18 by dry-run, 18 by a one-off local probe, 24 inferred, 22 unknown) |
 | Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
 | Local option | Feasibility probed once on a Mac Mini in a throwaway VM; PowerContext not tried; not validated as a whole |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |

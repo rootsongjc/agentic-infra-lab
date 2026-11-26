@@ -390,7 +390,7 @@ value by the stubs.
 
 Install order for `local` is in
 [`profiles/local/profile.yaml`](../profiles/local/profile.yaml). Differences from
-`minimal`: a `namespaces` step first; no `hami` and no `vllm`; `llm-d-sim` in place of
+`minimal`: no `hami` and no `vllm`; `llm-d-sim` in place of
 `vllm`; the gateway manifest with external backends and the second, simulated gateway.
 The single node carries the labels `agentic-infra-lab/kata=true` and
 `agentic-infra-lab/node=cp-0`: it plays `cp-0`'s role, which lets the shared PowerContext
@@ -413,7 +413,7 @@ stopped and OrbStack left stopped, as found.
 | 7 | Kata pod with the two overrides, then set through the chart | Runs; guest kernel differs from the node's | K8 |
 | 8 | Kata cold start, three pods | About 20 s; runc 0.6 s | K9 |
 | 9 | OpenSandbox 1.2.1 on Kubernetes 1.37 with Kata: create, exec, delete | Works | K10 |
-| 10 | OpenSandbox namespaces | Two problems found and worked around in the `local` profile | K11 |
+| 10 | OpenSandbox namespaces | Two problems found; since fixed in every profile | K11 |
 | 11 | llama.cpp on Metal, Qwen3-4B Q4_K_M: API, tool call, memory | Works; 3.42 GiB | K16, K17 |
 | 12 | Agentgateway v1.7.0 to the model on the Mac | Works | K12 |
 | 13 | llm-d EPP v1.0.0 behind Agentgateway v1.7.0 with two simulators | Works; 13/13 split | K13 |
@@ -427,8 +427,8 @@ few minutes, a restart of the VM with the stack in it.
 ### Findings that also concern the Cloud design
 
 These came out of the probe and touch files that belong to the Cloud design
-([`design.md`](design.md)). They are reported here and worked around only in the `local`
-profile; the Cloud profiles are unchanged.
+([`design.md`](design.md)). Findings 1 and 2 have since been fixed in all four profiles
+(`design.md`, section 4), and the virtual test now checks for that class of problem [F7].
 
 1. **Nothing creates the `opensandbox` namespace.** `components/opensandbox/values.yaml`
    tells the server to create sandboxes there, but the chart creates `opensandbox-system`
@@ -437,7 +437,7 @@ profile; the Cloud profiles are unchanged.
 2. **The API-key Secret cannot be created before the chart.** The chart creates
    `opensandbox-system` itself and refuses to adopt a namespace it did not create, so
    "Secret created at deploy time" needs either `base.fastSandbox.namespaces.createSystem:
-   false` (what `local` does) or creating the Secret after the install [K11].
+   false` (now set for every profile) or creating the Secret after the install [K11].
 3. **llm-d v1.0.0 works behind Agentgateway v1.7.0** in this probe, which is the pair
    `compatibility.md` row B11 infers and risk R5 worries about. The evidence is from
    arm64 with simulators, so B11 keeps its status for Cloud, with this as support [K13].

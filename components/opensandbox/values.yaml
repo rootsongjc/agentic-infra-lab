@@ -7,6 +7,13 @@
 
 base:
   enabled: true
+  fastSandbox:
+    namespaces:
+      # The chart would otherwise create `opensandbox-system` itself, and Helm cannot adopt a
+      # namespace that already exists. It has to exist first, because the API-key Secret
+      # below is created in it before the chart is installed. The namespace comes from
+      # components/namespaces/manifests/namespaces.yaml (docs/compatibility.md, row K11).
+      createSystem: false
 
 opensandbox-controller:
   controller:

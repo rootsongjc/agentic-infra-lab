@@ -16,7 +16,7 @@ All values and manifests referenced below exist in this repository and are label
 > demo makes to the Cloud GPU budget. The demo itself is now a live photo-editing web
 > application, described in [`demo.md`](demo.md); it **replaces** the terminal-driven
 > coding-agent task this document was written around. The parts that describe the harness
-> on the MacBook (sections 3.11 and 5, step 20 in section 4) are kept as the record of
+> on the MacBook (sections 3.11 and 5, the `demo` step in section 4) are kept as the record of
 > that earlier design and are marked where they are superseded. They have not been
 > rewritten, because where the agent loop runs is an open owner decision (`demo.md`,
 > section 2).
@@ -223,9 +223,9 @@ check, not something that has been run.
 | Install | Helm umbrella chart `opensandbox` `1.2.1` from the repository at tag `release-1.2.1` (`manifests/charts/opensandbox`); upstream does not publish it to a chart repository [F3] |
 | Images | `docker.io/opensandbox/{server,controller,execd,egress,image-committer}:release-1.2.1`, overriding the chart's Aliyun mirror defaults with the names in the upstream release BOM [F1] |
 | Namespaces | `opensandbox-system` (server, controller); `opensandbox` (sandbox pods) |
-| Values | [`components/opensandbox/values.yaml`](../components/opensandbox/values.yaml): API key from a Secret created at deploy time; `[secure_runtime] type = "kata"`, `k8s_runtime_class = "kata-qemu-runtime-rs"`, so every sandbox pod is a Kata pod [E8, E9]; ingress gateway, node agent and fast-sandbox off |
+| Values | [`components/opensandbox/values.yaml`](../components/opensandbox/values.yaml): API key from a Secret created at deploy time; `[secure_runtime] type = "kata"`, `k8s_runtime_class = "kata-qemu-runtime-rs"`, so every sandbox pod is a Kata pod [E8, E9]; ingress gateway, node agent and fast-sandbox off; the chart does not create `opensandbox-system` (the `namespaces` step does) [K11] |
 | CRDs it brings | `sandbox.opensandbox.io/v1alpha1` (and the `sandbox.fast.io` CRDs, unused) |
-| Dependencies | Kata RuntimeClass |
+| Dependencies | Kata RuntimeClass; the namespaces `opensandbox-system` and `opensandbox` from the `namespaces` step |
 | MacBook side | `opensandbox-mcp==1.2.1` (MCP server, stdio) and `opensandbox==1.2.1` [F1] |
 | Resources | Server 250m / 512Mi (limit 1 CPU / 2Gi), reduced from the chart's 1 CPU / 4Gi; controller 10m / 64Mi (chart default) |
 | Verified after install | `GET /health` on the server; create a sandbox, run `uname -r` in it, delete it; the pod had `runtimeClassName: kata-qemu-runtime-rs` and ran on `cp-0` |
@@ -280,7 +280,24 @@ PowerContext plugin [G8].
 ## 4. Install order
 
 An arrow means "must exist before". The order is enforced by the virtual test: a step
-that renders a custom resource before the step that installs its CRD fails.
+that renders a custom resource before the step that installs its CRD fails, and so does a
+step that uses a namespace no earlier step created.
+
+**Namespaces come first, and no step relies on `helm --create-namespace`.** One manifest
+([`components/namespaces/manifests/namespaces.yaml`](../components/namespaces/manifests/namespaces.yaml))
+creates `monitoring`, `agentgateway-system`, `inference`, `opensandbox-system`,
+`opensandbox` and `powercontext`; `full` adds `kagent`. Two reasons, both found in the
+local probe [K11]:
+
+- Secrets that are not in this repository (Grafana admin, OpenSandbox API key,
+  PowerContext token, provider keys) are created at deploy time *before* the charts that
+  read them, so their namespaces must already exist.
+- OpenSandbox creates sandbox pods in `opensandbox`, which no chart creates. And its chart
+  would create `opensandbox-system` itself and cannot adopt an existing one, so
+  `base.fastSandbox.namespaces.createSystem` is set to `false`.
+
+The earlier version of this plan had neither; hand-written manifests in `inference` and
+`powercontext` would also have been applied into namespaces that did not exist yet.
 
 ```mermaid
 flowchart TD
@@ -290,6 +307,7 @@ flowchart TD
   subgraph bootstrap
     NODE[Node prep: KVM check on cp-0; NVIDIA driver + toolkit on gpu-0]
     K3S[K3s server on cp-0, agent on gpu-0, node labels]
+    NS[Namespaces]
     GWAPI[Gateway API CRDs v1.6.3]
     GAIE[Inference Extension CRDs v1.6.2]
     KATA[kata-deploy 4.4.0]
@@ -308,8 +326,10 @@ flowchart TD
     KAGENT[kagent-crds, kagent 1.0.1]
   end
   TF --> NODE --> K3S
+  K3S --> NS
   K3S --> GWAPI & GAIE & KATA & HAMI
-  K3S --> MON --> SCRAPE
+  NS --> MON --> SCRAPE
+  NS --> AGWCRD & GW & VLLM & OSB & PC & KAGENT
   KATA --> SCRAPE
   HAMI --> SCRAPE
   GWAPI --> AGWCRD --> AGW
@@ -337,26 +357,27 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | 3 | Node prep on `cp-0` (KVM check) | `bootstrap` | yes | yes | yes |
 | 4 | Node prep on `gpu-0` (driver, toolkit) | `bootstrap` | no | yes | yes |
 | 5 | K3s server, agent, node labels, kubeconfig to the MacBook | `bootstrap` | server only | yes | yes |
-| 6 | `gateway-api-crds` | `bootstrap` | yes | yes | yes |
-| 7 | `inference-extension-crds` | `bootstrap` | no | yes | yes |
-| 8 | `kata` | `bootstrap` | yes | yes | yes |
-| 9 | `hami` | `bootstrap` | no | yes | yes |
-| 10 | `monitoring` | `deploy` | yes | yes | yes |
-| 11 | `scrape-bootstrap` | `deploy` | kata-monitor only | yes | yes |
-| 12 | `agentgateway-crds`, `agentgateway` | `deploy` | yes, Inference Extension support off | yes | yes |
-| 13 | `gateway` | `deploy` | Gateway plus an `AgentgatewayModel` for the external provider | yes | yes |
-| 14 | `vllm` | `deploy` | no | yes | yes |
-| 15 | `llm-d` | `deploy` | no | yes | yes |
-| 16 | `opensandbox` | `deploy` | yes | yes | yes |
-| 17 | `powercontext` (image build and import, then the manifest) | `deploy` | yes | yes | yes |
-| 18 | `kagent-crds`, `kagent` | `deploy` | no | no | yes |
-| 19 | Per-layer health checks ("verified after install" in section 3) | `verify` | yes | yes | yes |
-| 20 | The demo. Was: the five-step coding-agent task, replaced by the live photo-editing demo ([`demo.md`](demo.md)) | `demo` | yes | yes | yes |
-| 21 | Experiments | `benchmark` | 2 and 3 only (no GPU) | all three, at the profile's scope | all three |
-| 22 | `terraform destroy` | `destroy` | yes | yes | yes |
+| 6 | `namespaces`: every namespace the profile uses (`full` adds `kagent`) | `bootstrap` | yes | yes | yes |
+| 7 | `gateway-api-crds` | `bootstrap` | yes | yes | yes |
+| 8 | `inference-extension-crds` | `bootstrap` | no | yes | yes |
+| 9 | `kata` | `bootstrap` | yes | yes | yes |
+| 10 | `hami` | `bootstrap` | no | yes | yes |
+| 11 | `monitoring` | `deploy` | yes | yes | yes |
+| 12 | `scrape-bootstrap` | `deploy` | kata-monitor only | yes | yes |
+| 13 | `agentgateway-crds`, `agentgateway` | `deploy` | yes, Inference Extension support off | yes | yes |
+| 14 | `gateway` | `deploy` | Gateway plus an `AgentgatewayModel` for the external provider | yes | yes |
+| 15 | `vllm` | `deploy` | no | yes | yes |
+| 16 | `llm-d` | `deploy` | no | yes | yes |
+| 17 | `opensandbox` | `deploy` | yes | yes | yes |
+| 18 | `powercontext` (image build and import, then the manifest) | `deploy` | yes | yes | yes |
+| 19 | `kagent-crds`, `kagent` | `deploy` | no | no | yes |
+| 20 | Per-layer health checks ("verified after install" in section 3) | `verify` | yes | yes | yes |
+| 21 | The demo. Was: the five-step coding-agent task, replaced by the live photo-editing demo ([`demo.md`](demo.md)) | `demo` | yes | yes | yes |
+| 22 | Experiments | `benchmark` | 2 and 3 only (no GPU) | all three, at the profile's scope | all three |
+| 23 | `terraform destroy` | `destroy` | yes | yes | yes |
 
-`make virtual-test` is separate from this chain: it needs no servers and checks steps 6
-to 18 on paper for these three profiles, and the corresponding steps of the `local`
+`make virtual-test` is separate from this chain: it needs no servers and checks the
+steps from `namespaces` to `kagent` on paper for these three profiles, and the corresponding steps of the `local`
 profile ([`deployment-options.md`](deployment-options.md), section 8).
 
 Not yet in any profile: the image-editing model, speech to text and the demo application
@@ -517,6 +538,9 @@ it:
    checked structurally because no published schema exists for that kind);
 5. checks that every custom resource uses a group, version and kind some installed CRD
    serves, and that it comes after that CRD in the install order;
+   likewise that every namespace a step uses (its release namespace, the namespace of each
+   resource, and namespaces a step declares as used only at runtime) is created by an
+   earlier step, and that no chart renders a namespace an earlier step created;
 6. checks the documented Kubernetes ranges, and reads upstream `go.mod` files and guides
    at the pinned tags to confirm that the components agree on API versions;
 7. checks anonymously that every image tag referenced exists in its registry;
@@ -534,7 +558,7 @@ not have added evidence about GPU, Kata or KVM anyway.
 
 | # | Risk | Trigger | Fallback |
 | --- | --- | --- | --- |
-| R1 | HAMi or Kata does not work on K3s's embedded containerd [D3, E5] | With the documented configuration, the HAMi device plugin does not register `nvidia.com/gpu`, or a `kata-qemu-runtime-rs` pod does not start, and the cause is K3s's containerd layout | kubeadm with Kubernetes v1.37.3 and a standalone containerd 2.3 or newer. Everything from step 6 on is unchanged |
+| R1 | HAMi or Kata does not work on K3s's embedded containerd [D3, E5] | With the documented configuration, the HAMi device plugin does not register `nvidia.com/gpu`, or a `kata-qemu-runtime-rs` pod does not start, and the cause is K3s's containerd layout | kubeadm with Kubernetes v1.37.3 and a standalone containerd 2.3 or newer. Everything from the `namespaces` step on is unchanged |
 | R2 | OpenSandbox 1.2.1 misbehaves on Kubernetes 1.37 (gap G1, accepted by decision, section 10) [A11] | Sandboxes are not created or cleaned up, with errors pointing at the Kubernetes API | A newer OpenSandbox release that raises its maximum, if one exists by then. Lowering Kubernetes to 1.34 would leave llm-d's documented range [A7] and would need a new owner decision |
 | R3 | vLLM cannot start inside a 20 GiB HAMi quota [D7] | CUDA out-of-memory at start, or HAMi metrics show the limit not applied | `--kv-cache-memory-bytes`; then one replica; then report that GPU sharing by HAMi does not work with this vLLM image |
 | R4 | The L40S plan cannot be deployed [J2] | Vultr rejects the order or lists no region | A40 48 GB or A100 80 GB plan; changes experiment 1's controlled variables; owner decision |
