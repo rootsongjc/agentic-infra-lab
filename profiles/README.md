@@ -9,4 +9,4 @@ A profile selects which components are deployed. Choose one with
 | [minimal/](minimal/) | CPU + 1 GPU | Default meetup demo |
 | [full/](full/) | CPU + 1 GPU | `minimal` plus kagent and all experiments |
 
-Status: planned. The profiles are not defined in code yet.
+Status: each profile has a `profile.yaml` listing its install steps in order. `make virtual-test` renders and checks them; nothing deploys them yet, and none has run on real hardware.

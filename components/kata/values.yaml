@@ -1,0 +1,35 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
+# Chart: kata-deploy 4.4.0 (oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy),
+# namespace kube-system.
+
+# K3s keeps containerd config under /var/lib/rancher/k3s/agent/etc/containerd and its
+# socket at /run/k3s/containerd/containerd.sock; the chart derives both from this value.
+k8sDistribution: k3s
+
+# Only the bare-metal node has KVM. The GPU node is a VM and must not get Kata.
+nodeSelector:
+  agentic-infra-lab/kata: "true"
+
+# One shim only: QEMU with the Rust runtime (RuntimeClass "kata-qemu-runtime-rs"). It is the
+# chart default since Kata 4.0 and the shim upstream CI runs kata-deploy with on K3s. The Go
+# runtime ("kata-qemu") is deprecated upstream.
+shims:
+  disableAll: true
+  qemu-runtime-rs:
+    enabled: true
+
+defaultShim:
+  amd64: qemu-runtime-rs
+
+runtimeClasses:
+  enabled: true
+  createDefault: false
+
+# kata-monitor exposes the kata_shim_* metrics used by experiment 2.
+monitor:
+  enabled: true
+
+kubectlImage:
+  # Chart default is the floating tag "latest"; resolved to a digest at bootstrap.
+  tag: latest

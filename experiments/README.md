@@ -131,6 +131,10 @@ Notes:
 - OpenSandbox exports metrics over OTLP, not as a Prometheus scrape endpoint. Getting
   them into Prometheus needs an OTLP receiver or collector; that wiring is TODO, and so
   are the resulting Prometheus metric names.
+- The Kata overhead gauges were checked in the Go shim's source. The design now uses the
+  Rust runtime (`kata-qemu-runtime-rs`), where `kata_shim_pod_overhead_*` was not found;
+  whether `kata-monitor` exports them in that setup is unknown
+  ([`../docs/compatibility.md`](../docs/compatibility.md), row E11).
 - The Kata overhead gauges and the cAdvisor figures are not the same measurement.
   Whether cAdvisor accounts for the Kata VM is unverified, so the comparison method
   must be validated before any overhead number is reported.
@@ -194,7 +198,9 @@ Notes:
 
 ## Metric name sources
 
-Checked on 2026-11-26 at the tags pinned in `versions.yaml`.
+Checked on 2026-11-26 at the tags pinned in `versions.yaml`. The vLLM pin has since
+moved from v0.34.0 to v0.31.0; every vLLM metric name used above was re-checked in
+`vllm/v1/metrics/loggers.py` at v0.31.0 and is present.
 
 | Component | Where the names were checked |
 | --- | --- |

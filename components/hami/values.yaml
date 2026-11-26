@@ -1,0 +1,29 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
+# Chart: hami 2.11.0 (https://project-hami.github.io/HAMi/), namespace kube-system.
+
+devices:
+  nvidia:
+    # K3s ships a RuntimeClass named "nvidia" (manifests/runtimes.yaml) and registers the
+    # nvidia containerd runtime when nvidia-container-runtime is on the node.
+    runtimeClassName: nvidia
+    createRuntimeClass: false
+
+devicePlugin:
+  deviceListStrategy: envvar
+  # Driver and NVIDIA Container Toolkit are installed on the host, not by GPU Operator.
+  nvidiaDriverRoot: /
+  gpuOperatorToolkitReady:
+    enabled: false
+  nvidiaNodeSelector:
+    gpu: "on"
+  # Chart default is NodePort 31992. The minimal profile exposes nothing on node ports.
+  service:
+    type: ClusterIP
+
+scheduler:
+  kubeScheduler:
+    image:
+      # Chart default derives the tag from the live cluster version. Pinned so that the
+      # offline render and the cluster agree: Kubernetes version embedded in the pinned K3s.
+      tag: v1.37.2

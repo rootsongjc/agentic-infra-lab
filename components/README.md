@@ -15,4 +15,4 @@ for that component and nothing else, using official charts and integrations.
 | [kagent/](kagent/) | Agent Control Plane (optional) | kagent |
 | [monitoring/](monitoring/) | Metrics | Prometheus, Grafana |
 
-Status: planned. No component has any configuration yet.
+Status: configuration on paper. Each component has a values file or manifest that `make virtual-test` renders and schema-checks. All of it is **unvalidated on real hardware**; nothing has been deployed.

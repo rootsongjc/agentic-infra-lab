@@ -1,0 +1,715 @@
+#!/usr/bin/env python3
+"""Virtual test: paper compatibility checks for the versions pinned in versions.yaml.
+
+Runs without a cluster and without credentials; it needs network access only to fetch
+charts, official manifests, JSON schemas and registry metadata. For every profile it walks the install
+steps in order and checks, per step:
+
+  fetch         the pinned chart / official manifest can be fetched at the pinned version
+  kube-version  Chart.yaml kubeVersion constraints (chart and subcharts) accept the pinned
+                Kubernetes version
+  render        `helm template` succeeds with the profile's values files
+  schema        rendered manifests validate against Kubernetes schemas of the pinned version
+                (kubeconform, strict); custom resources validate against the schemas of the
+                CRDs installed by this or an earlier step, never ignored
+  crd-versions  every custom resource uses a group/version/kind served by one of those CRDs
+
+and once per run:
+
+  k8s-range     the pinned Kubernetes minor is inside each component's documented range
+  source        API versions agree across components, read from upstream source at the tags
+  image         every referenced image tag exists in its registry (anonymous lookup)
+
+It proves nothing about GPUs, drivers, KVM, Kata boot, scheduling or performance.
+Exit status is non-zero if any check fails.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+PROFILES = ["external-api", "minimal", "full"]
+PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
+
+# API groups served by Kubernetes itself. Anything else needs a CRD.
+BUILTIN_GROUP_SUFFIXES = (".k8s.io",)
+BUILTIN_GROUPS = {
+    "", "apps", "batch", "autoscaling", "policy", "extensions",
+}
+# *.k8s.io groups that are NOT built in (they come from CRDs).
+CRD_K8S_IO_GROUPS = {
+    "gateway.networking.k8s.io", "inference.networking.k8s.io",
+    "gateway.networking.x-k8s.io", "inference.networking.x-k8s.io",
+    "nfd.k8s-sigs.io", "leaderworkerset.x-k8s.io", "autoscaling.k8s.io",
+}
+
+
+class _Loader(yaml.SafeLoader):
+    """SafeLoader without the YAML 1.1 '=' value tag, which Kubernetes manifests use as a string."""
+
+
+_Loader.yaml_implicit_resolvers = {
+    key: [(tag, regexp) for tag, regexp in resolvers if tag != "tag:yaml.org,2002:value"]
+    for key, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+
+
+class Results:
+    """Check results. A check with the same outcome in several profiles is one row."""
+
+    def __init__(self) -> None:
+        self.rows: dict[tuple[str, str, str, str], dict] = {}
+        self.order: list[tuple[str, str, str, str]] = []
+
+    def add(self, check: str, subject: str, status: str, detail: str, profile: str = "-") -> None:
+        key = (check, subject, status, detail)
+        row = self.rows.get(key)
+        if row is None:
+            self.rows[key] = {"check": check, "subject": subject, "status": status,
+                              "detail": detail, "profiles": [profile]}
+            self.order.append(key)
+        elif profile not in row["profiles"]:
+            row["profiles"].append(profile)
+
+    def counts(self) -> dict[str, int]:
+        out = {PASS: 0, FAIL: 0, SKIP: 0}
+        for row in self.rows.values():
+            out[row["status"]] += 1
+        return out
+
+    def render(self) -> str:
+        header = ["#", "CHECK", "SUBJECT", "PROFILES", "RESULT", "DETAIL"]
+        table = [header]
+        for i, key in enumerate(self.order, 1):
+            r = self.rows[key]
+            profiles = "-" if r["profiles"] == ["-"] else (
+                "all" if set(r["profiles"]) == set(PROFILES) else ",".join(r["profiles"]))
+            table.append([str(i), r["check"], r["subject"], profiles, r["status"], r["detail"]])
+        widths = [max(len(row[c]) for row in table) for c in range(len(header) - 1)]
+        lines = []
+        for n, row in enumerate(table):
+            cells = [row[c].ljust(widths[c]) for c in range(len(widths))] + [row[-1]]
+            lines.append("  ".join(cells).rstrip())
+            if n == 0:
+                lines.append("  ".join("-" * w for w in widths) + "  " + "-" * 6)
+        return "\n".join(lines)
+
+
+def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def http_get(url: str, timeout: int = 60, retries: int = 3) -> bytes:
+    """GET with a hard overall deadline per attempt (a stalled transfer must not hang the run)."""
+    curl = shutil.which("curl")
+    last = ""
+    for attempt in range(retries):
+        if curl:
+            proc = subprocess.run([curl, "-fsSL", "--max-time", str(timeout), "-A",
+                                   "agentic-infra-lab-virtual-test", url], capture_output=True)
+            if proc.returncode == 0:
+                return proc.stdout
+            last = proc.stderr.decode(errors="replace").strip() or f"curl exit {proc.returncode}"
+            if "error: 404" in last:
+                break
+        else:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "agentic-infra-lab-virtual-test"})
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    return resp.read()
+            except Exception as exc:
+                last = str(exc)
+        time.sleep(2 * (attempt + 1))
+    raise RuntimeError(f"GET {url}: {last}")
+
+
+# --------------------------------------------------------------------------- versions
+
+def parse_version(text: str) -> tuple[int, int, int]:
+    m = re.match(r"v?(\d+)\.(\d+)(?:\.(\d+))?", text.strip())
+    if not m:
+        raise ValueError(f"not a version: {text!r}")
+    return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+
+
+def constraint_ok(constraint: str, version: str) -> bool:
+    """Evaluate a Helm kubeVersion constraint (Masterminds semver subset).
+
+    Supports ||, comma/space AND, and the operators = != > >= < <= ^ ~ on x.y.z versions.
+    Raises ValueError for anything else, so an unknown form is reported, not guessed.
+    """
+    ver = parse_version(version)
+    for alternative in constraint.split("||"):
+        terms = re.findall(r"(>=|<=|!=|>|<|=|\^|~)?\s*v?(\d+(?:\.\d+){0,2})(?:-[0-9A-Za-z.-]+)?",
+                           alternative)
+        leftover = re.sub(r"(>=|<=|!=|>|<|=|\^|~)?\s*v?\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?", "",
+                          alternative).replace(",", "").strip()
+        if not terms or leftover:
+            raise ValueError(f"unsupported constraint: {constraint!r}")
+        ok = True
+        for op, num in terms:
+            want = parse_version(num)
+            if op in ("", "="):
+                ok &= ver == want
+            elif op == "!=":
+                ok &= ver != want
+            elif op == ">":
+                ok &= ver > want
+            elif op == ">=":
+                ok &= ver >= want
+            elif op == "<":
+                ok &= ver < want
+            elif op == "<=":
+                ok &= ver <= want
+            elif op == "^":
+                upper = (want[0] + 1, 0, 0) if want[0] > 0 else (0, want[1] + 1, 0)
+                ok &= want <= ver < upper
+            elif op == "~":
+                ok &= want <= ver < (want[0], want[1] + 1, 0)
+        if ok:
+            return True
+    return False
+
+
+# --------------------------------------------------------------------------- fetching
+
+class Fetcher:
+    def __init__(self, cache: Path) -> None:
+        self.cache = cache
+        (cache / "charts").mkdir(parents=True, exist_ok=True)
+        (cache / "manifests").mkdir(parents=True, exist_ok=True)
+
+    def chart(self, spec: dict) -> Path:
+        """Return the directory of the unpacked chart described by a versions.yaml chart spec."""
+        version = str(spec["version"])
+        if "oci" in spec:
+            name = spec["oci"].rstrip("/").rsplit("/", 1)[-1]
+            dest = self.cache / "charts" / f"{name}-{version}"
+            if not (dest / name / "Chart.yaml").exists():
+                self._pull(["helm", "pull", spec["oci"], "--version", version], dest)
+            return dest / name
+        if "repo" in spec:
+            name = spec["name"]
+            dest = self.cache / "charts" / f"{name}-{version}"
+            if not (dest / name / "Chart.yaml").exists():
+                self._pull(["helm", "pull", name, "--repo", spec["repo"], "--version", version], dest)
+            return dest / name
+        if "git" in spec:
+            owner_repo = urllib.parse.urlparse(spec["git"]).path.strip("/")
+            key = hashlib.sha1(f"{spec['git']}@{spec['ref']}:{spec['path']}".encode()).hexdigest()[:10]
+            dest = self.cache / "charts" / f"git-{owner_repo.replace('/', '-')}-{key}"
+            chart_dir = dest / spec["path"]
+            if not (chart_dir / "Chart.yaml").exists():
+                shutil.rmtree(dest, ignore_errors=True)
+                dest.mkdir(parents=True)
+                url = f"https://codeload.github.com/{owner_repo}/tar.gz/refs/tags/{spec['ref']}"
+                data = http_get(url, timeout=300)
+                # Only the parent of the chart directory is needed (file:// sibling dependencies).
+                wanted = str(Path(spec["path"]).parent) + "/"
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+                    for member in tar.getmembers():
+                        rel = member.name.split("/", 1)[1] if "/" in member.name else ""
+                        if not rel.startswith(wanted) or not (member.isfile() or member.isdir()):
+                            continue
+                        member.name = rel
+                        tar.extract(member, dest, filter="data")
+                found = yaml.safe_load((chart_dir / "Chart.yaml").read_text())["version"]
+                if str(found) != version:
+                    raise RuntimeError(f"chart at {spec['ref']}:{spec['path']} is {found}, pinned {version}")
+                if yaml.safe_load((chart_dir / "Chart.yaml").read_text()).get("dependencies"):
+                    proc = run(["helm", "dependency", "build", str(chart_dir)])
+                    if proc.returncode != 0:
+                        raise RuntimeError("helm dependency build: " + proc.stderr.strip()[-300:])
+            return chart_dir
+        raise RuntimeError(f"unknown chart spec: {spec}")
+
+    @staticmethod
+    def _pull(cmd: list[str], dest: Path) -> None:
+        shutil.rmtree(dest, ignore_errors=True)
+        dest.mkdir(parents=True)
+        last = ""
+        for attempt in range(3):
+            try:
+                proc = run(cmd + ["--untar", "--untardir", str(dest)], timeout=300)
+            except subprocess.TimeoutExpired:
+                last = "helm pull timed out after 300s"
+                continue
+            if proc.returncode == 0:
+                return
+            last = proc.stderr.strip()
+            time.sleep(3 * (attempt + 1))
+        shutil.rmtree(dest, ignore_errors=True)
+        raise RuntimeError(last[-300:] or "helm pull failed")
+
+    def manifest(self, url: str) -> Path:
+        name = hashlib.sha1(url.encode()).hexdigest()[:10] + "-" + url.rsplit("/", 1)[-1]
+        dest = self.cache / "manifests" / name
+        if not dest.exists():
+            dest.write_bytes(http_get(url, timeout=120))
+        return dest
+
+
+def chart_kube_versions(chart_dir: Path) -> list[tuple[str, str]]:
+    """(chart name, kubeVersion) for the chart and every unpacked or packaged subchart."""
+    found: list[tuple[str, str]] = []
+
+    def visit_meta(meta: dict) -> None:
+        if meta and meta.get("kubeVersion"):
+            found.append((str(meta.get("name")), str(meta["kubeVersion"])))
+
+    visit_meta(yaml.safe_load((chart_dir / "Chart.yaml").read_text()))
+    sub = chart_dir / "charts"
+    if sub.is_dir():
+        for entry in sorted(sub.iterdir()):
+            if entry.is_dir() and (entry / "Chart.yaml").exists():
+                found.extend(chart_kube_versions(entry))
+            elif entry.suffix == ".tgz":
+                with tarfile.open(entry) as tar:
+                    for member in tar.getmembers():
+                        if member.name.endswith("/Chart.yaml"):
+                            visit_meta(yaml.safe_load(tar.extractfile(member).read()))
+    return found
+
+
+# --------------------------------------------------------------------------- CRDs
+
+def load_docs(text: str) -> list[dict]:
+    docs = []
+    for doc in yaml.load_all(text, Loader=_Loader):
+        if isinstance(doc, dict) and doc.get("kind") and doc.get("apiVersion"):
+            docs.append(doc)
+    return docs
+
+
+def strictify(schema):
+    """Make a CRD openAPIV3Schema usable by kubeconform in strict mode."""
+    if isinstance(schema, list):
+        return [strictify(s) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {k: strictify(v) for k, v in schema.items()}
+    if out.pop("x-kubernetes-int-or-string", False):
+        out.pop("type", None)
+        out.setdefault("oneOf", [{"type": "string"}, {"type": "integer"}])
+    if (out.get("type") == "object" and "properties" in out
+            and "additionalProperties" not in out
+            and not out.get("x-kubernetes-preserve-unknown-fields")):
+        out["additionalProperties"] = False
+    return out
+
+
+class CRDIndex:
+    """CRDs made available by the steps processed so far."""
+
+    def __init__(self, schema_dir: Path) -> None:
+        self.schema_dir = schema_dir
+        shutil.rmtree(schema_dir, ignore_errors=True)
+        schema_dir.mkdir(parents=True)
+        self.served: dict[tuple[str, str], set[str]] = {}   # (group, kind) -> versions
+        self.origin: dict[tuple[str, str], str] = {}
+
+    def add(self, docs: list[dict], origin: str) -> int:
+        n = 0
+        for doc in docs:
+            if doc.get("kind") != "CustomResourceDefinition":
+                continue
+            spec = doc.get("spec", {})
+            group, kind = spec.get("group"), spec.get("names", {}).get("kind")
+            for ver in spec.get("versions", []):
+                if not ver.get("served", True):
+                    continue
+                self.served.setdefault((group, kind), set()).add(ver["name"])
+                self.origin[(group, kind)] = origin
+                schema = strictify((ver.get("schema") or {}).get("openAPIV3Schema") or {"type": "object"})
+                # Top-level apiVersion/kind/metadata are implicit in CRD schemas.
+                props = schema.setdefault("properties", {})
+                props.setdefault("apiVersion", {"type": "string"})
+                props.setdefault("kind", {"type": "string"})
+                props["metadata"] = {"type": "object"}
+                # kubeconform's {{.ResourceKind}} is the lowercased kind; match it exactly so the
+                # lookup also works on case-sensitive filesystems.
+                target = self.schema_dir / group / f"{kind.lower()}_{ver['name']}.json"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(json.dumps(schema))
+                n += 1
+        return n
+
+    def api_versions(self) -> list[str]:
+        out = set()
+        for (group, kind), versions in self.served.items():
+            for v in versions:
+                out.add(f"{group}/{v}")
+                out.add(f"{group}/{v}/{kind}")
+        return sorted(out)
+
+
+def is_builtin_group(group: str) -> bool:
+    if group in CRD_K8S_IO_GROUPS:
+        return False
+    return group in BUILTIN_GROUPS or group.endswith(BUILTIN_GROUP_SUFFIXES)
+
+
+# --------------------------------------------------------------------------- images
+
+def collect_images(node, out: set[str]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "image" and isinstance(value, str) and value.strip():
+                out.add(value.strip())
+            else:
+                collect_images(value, out)
+    elif isinstance(node, list):
+        for item in node:
+            collect_images(item, out)
+
+
+def split_image(ref: str) -> tuple[str, str, str]:
+    digest = None
+    if "@" in ref:
+        ref, digest = ref.split("@", 1)
+    first, _, rest = ref.partition("/")
+    if rest and ("." in first or ":" in first or first == "localhost"):
+        registry, path = first, rest
+    else:
+        registry, path = "docker.io", ref
+    tag = "latest"
+    if ":" in path.rsplit("/", 1)[-1]:
+        path, tag = path.rsplit(":", 1)
+    if registry == "docker.io" and "/" not in path:
+        path = "library/" + path
+    return registry, path, digest or tag
+
+
+def image_exists(ref: str, _attempt: int = 1) -> tuple[str, str]:
+    registry, repo, reference = split_image(ref)
+    host = "registry-1.docker.io" if registry == "docker.io" else registry
+    url = f"https://{host}/v2/{repo}/manifests/{reference}"
+    accept = ", ".join([
+        "application/vnd.oci.image.index.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+        "application/vnd.oci.image.manifest.v1+json",
+        "application/vnd.docker.distribution.manifest.v2+json",
+    ])
+
+    def head(token: str | None):
+        headers = {"Accept": accept, "User-Agent": "agentic-infra-lab-virtual-test"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        req = urllib.request.Request(url, headers=headers, method="HEAD")
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return resp.status, resp.headers
+        except urllib.error.HTTPError as err:
+            return err.code, err.headers
+
+    try:
+        status, headers = head(None)
+        if status == 401:
+            challenge = headers.get("WWW-Authenticate", "")
+            params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+            if not challenge.lower().startswith("bearer") or "realm" not in params:
+                return SKIP, "registry requires authentication (no anonymous bearer flow)"
+            query = {k: params[k] for k in ("service", "scope") if k in params}
+            query.setdefault("scope", f"repository:{repo}:pull")
+            token_doc = json.loads(http_get(params["realm"] + "?" + urllib.parse.urlencode(query), timeout=30))
+            status, headers = head(token_doc.get("token") or token_doc.get("access_token"))
+    except Exception as exc:
+        if _attempt < 3:
+            time.sleep(3 * _attempt)
+            return image_exists(ref, _attempt + 1)
+        return SKIP, f"registry not reachable: {exc}"[:110]
+    if status == 200:
+        return PASS, f"found in {registry}"
+    if status == 404:
+        return FAIL, f"not found in {registry} (HTTP 404)"
+    if status in (401, 403):
+        return SKIP, f"not readable anonymously (HTTP {status})"
+    return SKIP, f"unexpected HTTP {status} from {registry}"
+
+
+# --------------------------------------------------------------------------- main checks
+
+def crd_problems(doc: dict) -> list[str]:
+    """Structural checks for a CustomResourceDefinition.
+
+    kubeconform cannot validate these: the kubernetes-json-schema project it reads from
+    ships no schema for the CustomResourceDefinition kind itself.
+    """
+    name = doc.get("metadata", {}).get("name", "?")
+    spec = doc.get("spec") or {}
+    names = spec.get("names") or {}
+    problems = []
+    if doc.get("apiVersion") != "apiextensions.k8s.io/v1":
+        problems.append(f"{name}: apiVersion {doc.get('apiVersion')} (only apiextensions.k8s.io/v1 is served)")
+    if not spec.get("group") or not names.get("kind") or not names.get("plural"):
+        problems.append(f"{name}: missing spec.group or spec.names.kind/plural")
+    elif name != f"{names['plural']}.{spec['group']}":
+        problems.append(f"{name}: metadata.name is not <plural>.<group>")
+    if spec.get("scope") not in ("Namespaced", "Cluster"):
+        problems.append(f"{name}: spec.scope is {spec.get('scope')!r}")
+    versions = spec.get("versions") or []
+    if sum(1 for v in versions if v.get("storage")) != 1:
+        problems.append(f"{name}: needs exactly one storage version")
+    for ver in versions:
+        if ver.get("served") and not (ver.get("schema") or {}).get("openAPIV3Schema"):
+            problems.append(f"{name}: served version {ver.get('name')} has no openAPIV3Schema")
+    return problems
+
+
+def kubeconform(binary: str, manifest: Path, docs: list[dict], kube_version: str, schema_dir: Path,
+                cache: Path) -> tuple[str, str]:
+    cache.mkdir(parents=True, exist_ok=True)
+    cmd = [binary, "-strict", "-output", "json", "-summary",
+           "-kubernetes-version", kube_version.lstrip("v"),
+           "-cache", str(cache),
+           "-skip", "CustomResourceDefinition",
+           "-schema-location", "default",
+           "-schema-location", str(schema_dir) + "/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json",
+           str(manifest)]
+    proc = run(cmd)
+    try:
+        doc = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return FAIL, (proc.stderr or proc.stdout).strip()[:160] or "kubeconform produced no output"
+    summary = doc.get("summary", {})
+    crd_docs = [d for d in docs if d["kind"] == "CustomResourceDefinition"]
+    problems = sorted(p for d in crd_docs for p in crd_problems(d))
+    bad = sorted((r for r in doc.get("resources", []) if r.get("status") in ("statusInvalid", "statusError")),
+                 key=lambda r: (r.get("kind", ""), r.get("name", "")))
+    if bad or summary.get("invalid") or summary.get("errors"):
+        first = "; ".join(f"{r.get('kind')}/{r.get('name')}: {' '.join(r.get('msg', '').split())}" for r in bad[:2])
+        return FAIL, f"{len(bad)} of {summary.get('valid', 0) + len(bad)} resources rejected: {first}"[:300]
+    if problems:
+        return FAIL, f"{len(problems)} CRD problem(s): " + "; ".join(problems[:2])[:260]
+    if summary.get("skipped", 0) != len(crd_docs):
+        return FAIL, f"{summary.get('skipped')} resources skipped by kubeconform, expected only {len(crd_docs)} CRDs"
+    parts = []
+    if summary.get("valid"):
+        parts.append(f"{summary['valid']} resources valid against Kubernetes {kube_version} + CRD schemas")
+    if crd_docs:
+        parts.append(f"{len(crd_docs)} CRDs structurally checked")
+    return PASS, "; ".join(parts) or "nothing to validate"
+
+
+def process_profile(profile: str, versions: dict, fetcher: Fetcher, out_dir: Path, tools: dict,
+                    results: Results, images: dict[str, set[str]]) -> None:
+    kube_version = versions["kubernetes_version"]
+    definition = yaml.safe_load((ROOT / "profiles" / profile / "profile.yaml").read_text())
+    rendered_dir = out_dir / "rendered" / profile
+    shutil.rmtree(rendered_dir, ignore_errors=True)
+    rendered_dir.mkdir(parents=True)
+    crds = CRDIndex(out_dir / "crd-schemas" / profile)
+
+    for step in definition["steps"]:
+        sid = step["id"]
+        rendered: str | None = None
+        subject = sid
+
+        if "crds" in step:
+            entry = versions["crds"][step["crds"]]
+            subject = f"{sid} ({step['crds']} {entry['version']})"
+            try:
+                rendered = "\n---\n".join(fetcher.manifest(u).read_text() for u in entry["manifests"])
+                results.add("fetch", subject, PASS, f"{len(entry['manifests'])} official manifest(s) downloaded", profile)
+            except Exception as exc:
+                results.add("fetch", subject, FAIL, str(exc)[:200], profile)
+                continue
+
+        elif "manifests" in step:
+            subject = f"{sid} (repo manifests)"
+            rendered = "\n---\n".join((ROOT / m).read_text() for m in step["manifests"])
+
+        else:
+            comp = versions["components"][step["component"]]
+            spec = comp["extra_charts"][step["chart"]] if step.get("chart") else comp["chart"]
+            chart_ref = spec.get("oci") or spec.get("name") or spec.get("path")
+            subject = f"{sid} ({chart_ref.rsplit('/', 1)[-1]} {spec['version']})"
+            try:
+                chart_dir = fetcher.chart(spec)
+                results.add("fetch", subject, PASS, "chart fetched at the pinned version", profile)
+            except Exception as exc:
+                results.add("fetch", subject, FAIL, str(exc)[:200], profile)
+                continue
+
+            constraints = chart_kube_versions(chart_dir)
+            if not constraints:
+                results.add("kube-version", subject, SKIP, "chart declares no kubeVersion constraint", profile)
+            else:
+                problems, shown = [], []
+                for name, constraint in constraints:
+                    shown.append(f"{name} '{constraint}'")
+                    try:
+                        if not constraint_ok(constraint, kube_version):
+                            problems.append(f"{name} '{constraint}' rejects {kube_version}")
+                    except ValueError as exc:
+                        problems.append(str(exc))
+                if problems:
+                    results.add("kube-version", subject, FAIL, "; ".join(problems)[:240], profile)
+                else:
+                    results.add("kube-version", subject, PASS,
+                                f"{kube_version} satisfies " + ", ".join(dict.fromkeys(shown)), profile)
+
+            cmd = ["helm", "template", step["release"], str(chart_dir), "--namespace", step["namespace"],
+                   "--kube-version", kube_version, "--include-crds"]
+            for api in crds.api_versions():
+                cmd += ["--api-versions", api]
+            for values in step.get("values", []):
+                cmd += ["-f", str(ROOT / values)]
+            proc = run(cmd)
+            if proc.returncode != 0:
+                results.add("render", subject, FAIL, proc.stderr.strip().splitlines()[-1][:240], profile)
+                continue
+            rendered = proc.stdout
+            results.add("render", subject, PASS,
+                        "helm template ok with " + (", ".join(step.get("values", [])) or "chart defaults"), profile)
+
+        docs = load_docs(rendered)
+        target = rendered_dir / f"{sid}.yaml"
+        target.write_text(rendered)
+        crds.add(docs, sid)
+        collect_images(docs, images.setdefault("rendered", set()))
+
+        status, detail = kubeconform(tools["kubeconform"], target, docs, kube_version, crds.schema_dir,
+                                     out_dir / "cache" / "schemas")
+        results.add("schema", subject, status, detail, profile)
+
+        used, missing = {}, []
+        for doc in docs:
+            group, _, version = doc["apiVersion"].rpartition("/")
+            if is_builtin_group(group) or doc["kind"] == "CustomResourceDefinition":
+                continue
+            key = (group, doc["kind"])
+            used[f"{doc['kind']}.{group}/{version}"] = crds.origin.get(key, "?")
+            served = crds.served.get(key)
+            if served is None:
+                missing.append(f"{doc['kind']}.{group}: no CRD installed by this or an earlier step")
+            elif version not in served:
+                missing.append(f"{doc['kind']}.{group}/{version}: CRD from step '{crds.origin[key]}' "
+                               f"serves {sorted(served)}")
+        if missing:
+            results.add("crd-versions", subject, FAIL, "; ".join(dict.fromkeys(missing))[:260], profile)
+        elif used:
+            results.add("crd-versions", subject, PASS,
+                        ", ".join(f"{k} <- {v}" for k, v in sorted(used.items()))[:260], profile)
+
+
+def check_declared_ranges(versions: dict, results: Results) -> None:
+    kube = parse_version(versions["kubernetes_version"])[:2]
+    for item in versions.get("declared_kubernetes_support", []):
+        lo = parse_version(item["min"])[:2] if item.get("min") else None
+        hi = parse_version(item["max"])[:2] if item.get("max") else None
+        declared = f"{item.get('min', '*')} - {item.get('max', '*')}"
+        subject = f"{item['component']} documents Kubernetes {declared}"
+        inside = (lo is None or kube >= lo) and (hi is None or kube <= hi)
+        if inside:
+            results.add("k8s-range", subject, PASS, f"{kube[0]}.{kube[1]} is inside the documented range")
+        elif item.get("accepted_gap"):
+            results.add("k8s-range", subject, SKIP,
+                        f"{kube[0]}.{kube[1]} is OUTSIDE the documented range; accepted gap, not proven: "
+                        + " ".join(str(item["accepted_gap"]).split())[:170])
+        else:
+            results.add("k8s-range", subject, FAIL, f"{kube[0]}.{kube[1]} is outside the documented range")
+
+
+def check_sources(versions: dict, results: Results) -> None:
+    for item in versions.get("source_checks", []):
+        subject = item["id"]
+        try:
+            text = http_get(item["url"]).decode()
+        except Exception as exc:
+            results.add("source", subject, FAIL, f"cannot read {item['url']}: {exc}"[:220])
+            continue
+        if "go_module" in item:
+            m = re.search(rf"^\s*{re.escape(item['go_module'])}\s+(\S+)", text, re.M)
+        else:
+            m = re.search(item["regex"], text, re.M)
+        found = m.group(1).strip('"') if m else None
+        if found == item["expect"]:
+            results.add("source", subject, PASS, f"{item['describe']}: {found}")
+        else:
+            results.add("source", subject, FAIL, f"{item['describe']}: expected {item['expect']}, found {found}")
+
+
+def check_images(versions: dict, images: dict[str, set[str]], results: Results, offline: bool) -> None:
+    listed, unpublished = set(), set()
+    for comp in versions["components"].values():
+        listed.update(comp.get("images", []))
+        unpublished.update(comp.get("images_unpublished", []))
+    for ref in sorted(listed | images.get("rendered", set())):
+        if ref in unpublished:
+            results.add("image", ref, SKIP, "not published upstream; built at bootstrap (see versions.yaml)")
+        elif offline:
+            results.add("image", ref, SKIP, "--skip-images given")
+        else:
+            status, detail = image_exists(ref)
+            results.add("image", ref, status, detail)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--profile", choices=PROFILES + ["all"], default="all")
+    parser.add_argument("--out", default=str(ROOT / ".out" / "virtual-test"))
+    parser.add_argument("--kubeconform", default=shutil.which("kubeconform") or "kubeconform")
+    parser.add_argument("--skip-images", action="store_true", help="do not query container registries")
+    parser.add_argument("--report", help="also write the result table to this file")
+    args = parser.parse_args()
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    versions = yaml.safe_load((ROOT / "versions.yaml").read_text())
+    for tool in ("helm", args.kubeconform):
+        if not shutil.which(tool):
+            print(f"error: required tool not found: {tool}", file=sys.stderr)
+            return 2
+    helm_version = run(["helm", "version", "--short"]).stdout.strip()
+    kc_version = run([args.kubeconform, "-v"]).stdout.strip()
+
+    results = Results()
+    images: dict[str, set[str]] = {}
+    fetcher = Fetcher(out_dir / "cache")
+    profiles = PROFILES if args.profile == "all" else [args.profile]
+    for profile in profiles:
+        process_profile(profile, versions, fetcher, out_dir, {"kubeconform": args.kubeconform}, results, images)
+    check_declared_ranges(versions, results)
+    check_sources(versions, results)
+    check_images(versions, images, results, args.skip_images)
+
+    counts = results.counts()
+    lines = [
+        "Agentic Infra Lab - virtual test (no cluster, no credentials; network only to fetch charts, schemas, registry metadata)",
+        f"Kubernetes {versions['kubernetes_version']} (K3s {versions['infrastructure']['k3s']['version']}); "
+        f"helm {helm_version}; kubeconform {kc_version}; profiles: {', '.join(profiles)}",
+        "",
+        results.render(),
+        "",
+        f"Summary: {counts[PASS]} passed, {counts[FAIL]} failed, {counts[SKIP]} skipped "
+        f"({len(results.rows)} checks)",
+        "Not covered by this test: GPU, NVIDIA driver, KVM, Kata boot, real scheduling, "
+        "runtime behaviour, performance.",
+    ]
+    text = "\n".join(lines)
+    print(text)
+    if args.report:
+        Path(args.report).write_text(text + "\n")
+    return 1 if counts[FAIL] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

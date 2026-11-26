@@ -1,13 +1,21 @@
 # Pinned upstream versions for Agentic Infra Lab.
 #
-# Status: planned. Nothing consumes this file yet.
+# Status: resolved on paper, not validated on hardware.
+#   - `version` is an upstream release tag. Chart versions and image tags were resolved on
+#     2026-11-26 from chart metadata, release notes and source at the pinned tags.
+#   - The set below is the newest one for which docs/compatibility.md has evidence. Three
+#     pins differ from "latest upstream tag"; each carries a `pin_reason`.
+#   - Nothing here has run on a GPU, under KVM, or on a real cluster. `make virtual-test`
+#     consumes this file (charts, manifests, images) and checks it offline.
 #
-# Each `version` is the tag of the latest upstream GitHub release, looked up
-# on 2026-11-26. These are source release tags only:
-#   - Helm chart versions and container image tags are not resolved yet.
-#   - Compatibility between these versions has not been tested.
-# An empty `version` means it could not be pinned; see the TODO next to it.
-# A pre-release pin is marked as such in a comment.
+# Schema used by hack/virtual_test.py:
+#   chart:      {oci: <ref>} | {repo: <url>, name: <chart>} | {git: <repo url>, ref: <tag>, path: <dir>}
+#               plus `version`. `extra_charts` lists further charts of the same component.
+#   manifests:  official manifest URLs applied as-is (CRDs).
+#   images:     images this lab references outside chart defaults; all images found in the
+#               rendered output are checked as well.
+
+kubernetes_version: "v1.37.2"   # Kubernetes embedded in the pinned K3s; schemas and --kube-version use this.
 
 infrastructure:
   terraform:
@@ -22,40 +30,117 @@ infrastructure:
     layer: Orchestration (preferred)
     repo: https://github.com/k3s-io/k3s
     version: "v1.37.2+k3s1"
+    # From the K3s release notes of this tag ("Embedded Component Versions").
+    embedded:
+      kubernetes: "v1.37.2"
+      containerd: "v2.3.7-k3s1"
+      runc: "v1.4.2"
+      gateway-api-crd-chart: "1.6.301"   # Gateway API v1.6.3; replaced by our own install, see gateway-api below
   kubernetes:
     layer: Orchestration (kubeadm fallback)
     repo: https://github.com/kubernetes/kubernetes
     version: "v1.37.3"
+
+node:
+  # Planned host baseline. None of it is installed anywhere yet.
+  os: "Ubuntu 24.04 LTS x64"            # Vultr OS id 2284 (read from the public API, 2026-11-26)
+  nvidia-driver:
+    # CUDA 13.x user space (bundled in the vLLM image) needs driver branch r580 or newer.
+    minimum: "580.65.06"
+    version: ""                          # TODO: pin the exact package version at first bootstrap
+  nvidia-container-toolkit:
+    repo: https://github.com/NVIDIA/nvidia-container-toolkit
+    version: "v1.20.2"
+
+crds:
+  gateway-api:
+    layer: Gateway API CRDs (standard channel)
+    repo: https://github.com/kubernetes-sigs/gateway-api
+    version: "v1.6.3"
+    pin_reason: >-
+      Not the latest (v1.7.0). Agentgateway 1.7.x documents Gateway API 1.4 - 1.6 as its
+      supported range, the llm-d router v1.0.0 is built against v1.6.3, and K3s v1.37.2+k3s1
+      bundles the same v1.6.3.
+    manifests:
+      - https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
+  gateway-api-inference-extension:
+    layer: Inference Extension CRDs (InferencePool v1)
+    repo: https://github.com/kubernetes-sigs/gateway-api-inference-extension
+    version: "v1.6.2"
+    manifests:
+      - https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v1.6.2/v1-manifests.yaml
 
 components:
   kata-containers:
     layer: Container Runtime
     repo: https://github.com/kata-containers/kata-containers
     version: "4.4.0"
+    chart:
+      oci: oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy
+      version: "4.4.0"
+    images:
+      # Referenced from the chart's per-node install Job template, not from a pod spec.
+      - quay.io/kata-containers/kata-deploy:4.4.0
   hami:
     layer: GPU Management
     repo: https://github.com/Project-HAMi/HAMi
     version: "v2.11.0"
+    chart:
+      repo: https://project-hami.github.io/HAMi/
+      name: hami
+      version: "2.11.0"
+    images:
+      - registry.k8s.io/kube-scheduler:v1.37.2
   vllm:
     layer: Inference Engine
     repo: https://github.com/vllm-project/vllm
-    version: "v0.34.0"
+    version: "v0.31.0"
+    latest_upstream: "v0.34.0"
+    pin_reason: >-
+      Not the latest. v0.31.0 is the vllm-openai image the llm-d v1.0.0 GPU guides ship, and
+      llm-d's release testing runs those guides. No source shows v0.34.0 working with llm-d
+      v1.0.0, and v0.34.0 changes the default KV-cache sizing on CUDA (extensible KV cache
+      through CUDA virtual memory), which is untested under a HAMi memory quota.
+    images:
+      - docker.io/vllm/vllm-openai:v0.31.0
   llm-d:
     layer: Inference Orchestration
     repo: https://github.com/llm-d/llm-d
     version: "v1.0.0"
+    chart:
+      oci: oci://ghcr.io/llm-d/charts/llm-d-router-gateway
+      version: "v1.0.0"
+    images:
+      - ghcr.io/llm-d/llm-d-router-endpoint-picker:v1.0.0
   agentgateway:
     layer: AI & Agent Gateway
     repo: https://github.com/agentgateway/agentgateway
     version: "v1.7.0"
+    chart:
+      oci: oci://cr.agentgateway.dev/charts/agentgateway
+      version: "v1.7.0"
+    extra_charts:
+      crds:
+        oci: oci://cr.agentgateway.dev/charts/agentgateway-crds
+        version: "v1.7.0"
+    images:
+      # The proxy image is not in the rendered chart: the controller creates the proxy
+      # Deployment at runtime from the Gateway resource.
+      - cr.agentgateway.dev/agentgateway:v1.7.0
   powercontext:
     layer: Context Runtime
     repo: https://github.com/oceanbase/powercontext
     version: "powercontext-v1.6.0"
+    # No chart: the upstream chart (0.1.0) supports external OceanBase only.
+    # No published image: built at bootstrap from docker/Dockerfile at this tag.
+    images_unpublished:
+      - powercontext-server:1.6.0-seekdb
   seekdb:
     layer: Database (preferred, embedded)
     repo: https://github.com/oceanbase/seekdb
     version: "v1.4.1"
+    # Embedded mode is the Python package, not a server image.
+    python_package: "pylibseekdb==1.4.1.post2"
   oceanbase:
     layer: Database (alternative to seekdb)
     repo: https://github.com/oceanbase/oceanbase
@@ -64,30 +149,125 @@ components:
     layer: Sandbox Management
     repo: https://github.com/opensandbox-group/OpenSandbox
     version: "release-1.2.1"
+    chart:
+      # Charts ship in-repo at the release tag; upstream does not publish them to a chart repo.
+      git: https://github.com/opensandbox-group/OpenSandbox
+      ref: release-1.2.1
+      path: manifests/charts/opensandbox
+      version: "1.2.1"
+    images:
+      - docker.io/opensandbox/execd:release-1.2.1
+      - docker.io/opensandbox/egress:release-1.2.1
+      - docker.io/opensandbox/image-committer:release-1.2.1
+    python_packages:
+      - "opensandbox==1.2.1"        # SDK
+      - "opensandbox-mcp==1.2.1"    # MCP server, runs on the MacBook
   kagent:
     layer: Agent Control Plane (optional)
     repo: https://github.com/kagent-dev/kagent
     version: "v1.0.1"
+    chart:
+      oci: oci://ghcr.io/kagent-dev/kagent/helm/kagent
+      version: "1.0.1"
+    extra_charts:
+      crds:
+        oci: oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds
+        version: "1.0.1"
+  monitoring:
+    layer: Metrics (chart)
+    repo: https://github.com/prometheus-community/helm-charts
+    version: "kube-prometheus-stack-93.11.1"
+    chart:
+      repo: https://prometheus-community.github.io/helm-charts
+      name: kube-prometheus-stack
+      version: "93.11.1"
   prometheus:
     layer: Metrics
     repo: https://github.com/prometheus/prometheus
-    version: "v3.16.0"
+    version: "v3.16.0"            # shipped by kube-prometheus-stack 93.11.1 as v3.16.0-distroless
   grafana:
     layer: Metrics
     repo: https://github.com/grafana/grafana
-    version: "v13.3.2"
+    version: "v13.3.2"            # shipped by kube-prometheus-stack 93.11.1 (grafana chart 14.6.1)
+
+# Documented support ranges for the pinned Kubernetes minor. Checked by the virtual test.
+# `accepted_gap` marks a range the pinned Kubernetes falls outside of and that cannot be
+# closed by choosing other versions; it is reported as SKIP and listed in
+# docs/compatibility.md as Unknown, to be settled by real validation.
+declared_kubernetes_support:
+  - component: hami
+    min: "1.23"
+    source: https://project-hami.io/docs/installation/prerequisites
+  - component: kata-containers
+    min: "1.22"
+    source: https://github.com/kata-containers/kata-containers/blob/4.4.0/docs/prerequisites.md
+  - component: agentgateway
+    min: "1.32"
+    max: "1.37"
+    source: https://agentgateway.dev/docs/kubernetes/latest/release-notes/versions/
+  - component: llm-d
+    # "one of the three most recent Kubernetes releases": 1.35 - 1.37 on 2026-11-26.
+    min: "1.35"
+    max: "1.37"
+    source: https://github.com/llm-d/llm-d/blob/v1.0.0/docs/infrastructure/gateway/agentgateway.md
+  - component: opensandbox
+    min: "1.21"
+    max: "1.34"
+    source: https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/releases/1.2.1.yaml
+    accepted_gap: >-
+      G1, accepted by owner decision on 2026-11-27 (stay on 1.37, test on a real cluster):
+      OpenSandbox 1.2.1 and 1.3.0-rc.3 declare max v1.34, llm-d v1.0.0 needs 1.35+.
+
+# Cross-component API checks done against upstream source at the pinned tags.
+source_checks:
+  - id: agentgateway-inference-extension-module
+    describe: Agentgateway v1.7.0 is built against the pinned Inference Extension API
+    url: https://raw.githubusercontent.com/agentgateway/agentgateway/v1.7.0/go.mod
+    go_module: sigs.k8s.io/gateway-api-inference-extension
+    expect: "v1.6.2"
+  - id: llm-d-router-inference-extension-module
+    describe: llm-d router (EPP) v1.0.0 is built against the pinned Inference Extension API
+    url: https://raw.githubusercontent.com/llm-d/llm-d-router/v1.0.0/go.mod
+    go_module: sigs.k8s.io/gateway-api-inference-extension
+    expect: "v1.6.2"
+  - id: llm-d-router-gateway-api-module
+    describe: llm-d router (EPP) v1.0.0 is built against the pinned Gateway API
+    url: https://raw.githubusercontent.com/llm-d/llm-d-router/v1.0.0/go.mod
+    go_module: sigs.k8s.io/gateway-api
+    expect: "v1.6.3"
+  - id: llm-d-guide-crd-pins
+    describe: llm-d v1.0.0 guides pin the same Inference Extension CRD release
+    url: https://raw.githubusercontent.com/llm-d/llm-d/v1.0.0/guides/env.sh
+    regex: "export GAIE_VERSION=(\\S+)"
+    expect: "v1.6.2"
+  - id: llm-d-guide-vllm-image
+    describe: llm-d v1.0.0 GPU vLLM recipe ships the pinned vLLM image tag
+    url: https://raw.githubusercontent.com/llm-d/llm-d/v1.0.0/guides/recipes/modelserver/components/images/gpu-vllm/release/kustomization.yaml
+    regex: "newTag: (\\S+)"
+    expect: "v0.31.0"
+  - id: k3s-embedded-kubernetes
+    describe: kubernetes_version matches the Kubernetes embedded in the pinned K3s tag
+    url: https://raw.githubusercontent.com/k3s-io/k3s/v1.37.2%2Bk3s1/go.mod
+    regex: "k8s.io/kubernetes => github.com/k3s-io/kubernetes (v[0-9.]+)-k3s"
+    expect: "v1.37.2"
 
 harness:
   deepseek-harness:
     layer: Agent Harness
     repo: https://github.com/deepseek-ai/deepseek-harness
-    # Pre-release. Upstream has published no stable release yet, so this pins the
-    # newest pre-release tag (checked 2026-11-26). Move to a stable tag once one exists.
-    version: "dsh-v0.2.3-alpha.2"
+    # Pre-release. Upstream has published no stable release yet.
+    version: "dsh-v0.2.2-rc.1"
+    latest_upstream: "dsh-v0.2.3-alpha.2"
+    pin_reason: >-
+      Not the newest pre-release. PowerContext v1.6.0 documents its DeepSeek Harness plugin
+      acceptance against 0.2.2-rc.1 only and says not to infer support for another DSH
+      release from that result.
+    npm_package: "@deepseek-ai/dsh@0.2.2-rc.1"
 
 model:
   qwen3-4b:
     layer: Model
     repo: https://huggingface.co/Qwen/Qwen3-4B
-    # TODO: pin a Hugging Face revision (commit SHA) once the model is first pulled.
-    version: ""
+    # Hugging Face commit of the `main` branch, read from the public API on 2026-11-26.
+    # The model has not been pulled anywhere yet.
+    version: "1cfa9a7208912126459214e8b04321603b3df60c"

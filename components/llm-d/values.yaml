@@ -1,0 +1,67 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
+# Chart: llm-d-router-gateway v1.0.0 (oci://ghcr.io/llm-d/charts/llm-d-router-gateway),
+# namespace inference. Layering follows llm-d v1.0.0 guides/recipes/router: this file plays
+# the role of base.values.yaml + optimized-baseline.values.yaml, with lab-sized resources.
+
+router:
+  epp:
+    replicas: 1
+    flags:
+      v: 2
+    # Upstream base asks for 4 CPU / 8Gi (chart default 8 CPU), sized for production QPS.
+    # Lab size for 2-4 concurrent agents; an assumption, not a measurement.
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        memory: 2Gi
+    # Same plugin set as the llm-d optimized-baseline guide: prefix-cache-aware routing.
+    # The filter's peakPrefillThroughput default is calibrated upstream for Qwen3-32B on
+    # H100; it is NOT calibrated for Qwen3-4B on a shared L40S (see docs/design.md, risks).
+    pluginsConfigFile: "ail-minimal-plugins.yaml"
+    pluginsCustomConfig:
+      ail-minimal-plugins.yaml: |
+        apiVersion: llm-d.ai/v1
+        kind: EndpointPickerConfig
+        plugins:
+        - type: approx-prefix-cache-producer
+        - type: inflight-load-producer
+        - type: prefix-cache-affinity-filter
+        - type: token-load-scorer
+        schedulingProfiles:
+        - name: default
+          plugins:
+          - pluginRef: prefix-cache-affinity-filter
+          - pluginRef: token-load-scorer
+
+  inferencePool:
+    create: true
+    failureMode: "FailOpen"
+
+  modelServers:
+    type: vllm
+    protocol: http
+    targetPorts:
+      - number: 8000
+    matchLabels:
+      llm-d.ai/guide: "ail-minimal"
+
+  monitoring:
+    interval: "10s"
+    prometheus:
+      enabled: true
+      # As in llm-d v1.0.0 guides/recipes/router/features/monitoring.values.yaml.
+      auth:
+        enabled: false
+      extraLabels:
+        release: monitoring
+
+provider:
+  name: agentgateway
+
+httpRoute:
+  create: true
+  inferenceGatewayName: inference-gateway
+  requestTimeout: "300s"

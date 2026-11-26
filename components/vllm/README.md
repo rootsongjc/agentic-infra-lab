@@ -9,4 +9,4 @@ tensor parallelism 1, Hermes tool-call parser, 20 GiB HAMi quota per replica on
 
 Not used in the `external-api` profile.
 
-Status: planned. No configuration yet.
+Status: configuration on paper. `manifests/vllm.yaml` (image `vllm/vllm-openai:v0.31.0`, two replicas). It is rendered and schema-checked by `make virtual-test` and is **unvalidated on real hardware**; nothing has been deployed. See [`../../docs/design.md`](../../docs/design.md).

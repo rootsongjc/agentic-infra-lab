@@ -6,4 +6,4 @@ single [Grafana](https://github.com/grafana/grafana) instance. Dashboards live i
 
 A full logging platform is out of scope.
 
-Status: planned. No configuration yet.
+Status: configuration on paper. `values.yaml` (chart `kube-prometheus-stack` 93.11.1) and `manifests/` with monitors for HAMi and kata-monitor. It is rendered and schema-checked by `make virtual-test` and is **unvalidated on real hardware**; nothing has been deployed. See [`../../docs/design.md`](../../docs/design.md).

@@ -1,0 +1,16 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
+# Charts: kagent-crds 1.0.1 and kagent 1.0.1 (oci://ghcr.io/kagent-dev/kagent/helm/...),
+# namespace kagent. Used by the full profile only.
+
+providers:
+  default: openAI
+  openAI:
+    provider: OpenAI
+    # Served by the in-cluster vLLM replicas behind Agentgateway, not by OpenAI.
+    model: "Qwen/Qwen3-4B"
+    # vLLM does not check the key; the Secret holds a placeholder, created at deploy time.
+    apiKeySecretRef: kagent-openai
+    apiKeySecretKey: OPENAI_API_KEY
+    config:
+      baseUrl: "http://inference-gateway.inference.svc.cluster.local/v1"

@@ -1,0 +1,129 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
+#
+# Why a plain manifest and not the upstream Helm chart: chart 0.1.0 at tag
+# powercontext-v1.6.0 supports external OceanBase only and states that SQLite and embedded
+# seekdb are unsupported by it. Embedded seekdb is a single-process ("all" role) backend,
+# so this is one replica with one volume.
+#
+# Image: upstream publishes no container image for powercontext-v1.6.0 (checked on Docker
+# Hub, 2026-11-26). The image below is built on the node at bootstrap from docker/Dockerfile
+# at the pinned tag, with the "seekdb" extra added, and imported into K3s containerd.
+# It is not pulled from any registry (imagePullPolicy: Never).
+apiVersion: v1
+kind: Service
+metadata:
+  name: powercontext
+  namespace: powercontext
+  labels:
+    app.kubernetes.io/name: powercontext
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: powercontext
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: powercontext
+  namespace: powercontext
+  labels:
+    app.kubernetes.io/name: powercontext
+spec:
+  serviceName: powercontext
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: powercontext
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: powercontext
+    spec:
+      # The image exists only in the containerd of the node it was built and imported on
+      # (cp-0), and is never pulled. Without this the pod could land on gpu-0 and stay in
+      # ErrImageNeverPull.
+      nodeSelector:
+        agentic-infra-lab/node: cp-0
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: server
+          image: powercontext-server:1.6.0-seekdb
+          imagePullPolicy: Never
+          args: ["server", "run"]
+          env:
+            - name: POWERCONTEXT_SERVER_DATABASE_KIND
+              value: seekdb
+            - name: POWERCONTEXT_SERVER_DATABASE_PATH
+              value: /data/seekdb
+            - name: POWERCONTEXT_SERVER_ACCESS_MODE
+              value: enforced
+            - name: POWERCONTEXT_SERVER_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  # Created at deploy time; not in this repo.
+                  name: powercontext
+                  key: bearer-token
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 500m
+              memory: 2Gi
+            limits:
+              memory: 6Gi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        storageClassName: local-path
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: powercontext
+  namespace: powercontext
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: powercontext
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      # In enforced access mode /metrics requires the bearer token.
+      authorization:
+        type: Bearer
+        credentials:
+          name: powercontext
+          key: bearer-token
