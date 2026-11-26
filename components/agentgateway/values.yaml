@@ -1,0 +1,20 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
+# Charts: agentgateway-crds v1.7.0 and agentgateway v1.7.0
+# (oci://cr.agentgateway.dev/charts/...), namespace agentgateway-system.
+
+# Required for InferencePool (Gateway API Inference Extension) backends, i.e. llm-d.
+inferenceExtension:
+  enabled: true
+
+# No Istio in this lab: drop the Istio RBAC.
+istio:
+  enabled: false
+
+monitoring:
+  # ServiceMonitor + PodMonitor for the controller and the proxy pods.
+  # Needs the Prometheus Operator CRDs (components/monitoring) installed first.
+  enabled: true
+  serviceMonitor:
+    extraLabels:
+      release: monitoring

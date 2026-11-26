@@ -1,6 +1,9 @@
 # Architecture
 
-Status: planned design. Nothing described here is deployed yet.
+Status: planned design. Nothing described here is deployed yet. This is the overview;
+the concrete plan (which server runs what, versions, ports, install order) is in
+[`design.md`](design.md), and the evidence for the pinned versions is in
+[`compatibility.md`](compatibility.md).
 
 ## Topology
 
@@ -10,8 +13,10 @@ Status: planned design. Nothing described here is deployed yet.
   Kata Containers or HAMi misbehave on K3s containerd. Vultr VKE is not used because
   it cannot take bare-metal workers.
 
-The control plane is a single replica and there is no high availability. Server plans
-and which workloads land on which server are not decided yet.
+The control plane is a single replica and there is no high availability. The proposed
+split (a bare-metal server for the control plane and the Kata sandboxes, a Cloud GPU
+instance for inference) is in [`design.md`](design.md); the plans themselves are still an
+owner decision.
 
 ## Layers
 
@@ -99,8 +104,13 @@ and a full logging platform.
 
 ## Open design questions
 
+The full list of open decisions is in [`design.md`](design.md), section 9. The ones that
+come from this document:
+
 - Whether MCP traffic to OpenSandbox transits Agentgateway or goes directly.
-- Server plans, and which node hosts the Kata sandbox pods (Kata needs KVM).
+- Server plans. [`design.md`](design.md) proposes that the bare-metal node hosts the Kata
+  sandbox pods (Kata needs KVM); the GPU plan and region are open because the L40S plan
+  was not listed as available when checked.
 - Whether `kubectl port-forward` is the path from the harness to in-cluster services
   (assumed above, not confirmed), and how the Kubernetes API port is made reachable
   from the MacBook.

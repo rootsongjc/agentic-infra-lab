@@ -1,0 +1,265 @@
+# Compatibility matrix
+
+Status: **paper check only.** Nothing in this document has run on a GPU, under KVM, or on
+a real cluster. It records what upstream sources and the offline virtual test say about
+the versions pinned in [`../versions.yaml`](../versions.yaml), looked up on 2026-11-26.
+
+## How to read it
+
+Every row is one claim about two or more pinned versions. Each carries its evidence and
+one of four statuses:
+
+| Status | Meaning |
+| --- | --- |
+| **Verified by source** | An upstream document, chart metadata, release note or source file at the pinned tag states it. Linked. |
+| **Verified by dry-run** | A check in `make virtual-test` executed and passed. The check name is given. This is rendering and schema validation, not a running system. |
+| **Inferred** | No source states it directly; it follows from sourced facts by reasoning. The reasoning is given. It may be wrong. |
+| **Unknown** | No evidence was found either way. Listed again under [Unknowns](#unknowns). |
+
+"Verified" never means "seen working". The virtual test cannot prove anything about the
+GPU, the NVIDIA driver, KVM, a Kata guest booting, real scheduling, runtime behaviour or
+performance.
+
+Tags used in links: K3s `v1.37.2+k3s1`, HAMi `v2.11.0`, Kata Containers `4.4.0`,
+vLLM `v0.31.0`, llm-d `v1.0.0`, llm-d-router `v1.0.0`, Agentgateway `v1.7.0`, OpenSandbox
+`release-1.2.1`, PowerContext `powercontext-v1.6.0`, kagent `v1.0.1`, DeepSeek Harness
+`dsh-v0.2.2-rc.1`.
+
+## Final version set
+
+| Item | Pin | Chart / artifact | Changed from previous pin |
+| --- | --- | --- | --- |
+| K3s | `v1.37.2+k3s1` | Kubernetes v1.37.2, containerd v2.3.7-k3s1, runc v1.4.2 | No |
+| Kubernetes (kubeadm fallback) | `v1.37.3` | - | No |
+| Gateway API CRDs | `v1.6.3` | `standard-install.yaml` | **New pin** (was unpinned) |
+| Gateway API Inference Extension CRDs | `v1.6.2` | `v1-manifests.yaml` | **New pin** (was unpinned) |
+| Kata Containers | `4.4.0` | chart `kata-deploy` 4.4.0 (OCI) | No |
+| HAMi | `v2.11.0` | chart `hami` 2.11.0 | No |
+| vLLM | `v0.31.0` | image `docker.io/vllm/vllm-openai:v0.31.0` | **Yes**, was `v0.34.0` |
+| llm-d | `v1.0.0` | chart `llm-d-router-gateway` v1.0.0 (OCI), EPP image v1.0.0 | No |
+| Agentgateway | `v1.7.0` | charts `agentgateway-crds`, `agentgateway` v1.7.0 (OCI) | No |
+| PowerContext | `powercontext-v1.6.0` | no chart used; image built from the tag | No |
+| seekdb | `v1.4.1` | embedded: `pylibseekdb==1.4.1.post2` | No |
+| OceanBase (alternative) | `v4.6.0_CE_BP1` | not used by any profile | No |
+| OpenSandbox | `release-1.2.1` | in-repo chart `opensandbox` 1.2.1; `opensandbox-mcp==1.2.1` | No |
+| kagent | `v1.0.1` | charts `kagent-crds`, `kagent` 1.0.1 (OCI) | No |
+| Monitoring chart | `kube-prometheus-stack` 93.11.1 | ships Prometheus v3.16.0, Grafana 13.3.2 | **New pin** (chart was unresolved) |
+| Prometheus / Grafana | `v3.16.0` / `v13.3.2` | via the chart above | No |
+| DeepSeek Harness | `dsh-v0.2.2-rc.1` | `@deepseek-ai/dsh@0.2.2-rc.1` | **Yes**, was `dsh-v0.2.3-alpha.2` |
+| Qwen3-4B | HF revision `1cfa9a72...` | - | **Resolved** (was empty) |
+| NVIDIA Container Toolkit | `v1.20.2` | host package | **New pin** |
+| NVIDIA driver | branch r580 or newer, exact version TODO | host package | **New constraint** |
+
+### Changes from the previous pins and why
+
+1. **vLLM `v0.34.0` to `v0.31.0`.** The llm-d v1.0.0 GPU recipe ships
+   `docker.io/vllm/vllm-openai:v0.31.0`
+   ([kustomization](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/recipes/modelserver/components/images/gpu-vllm/release/kustomization.yaml)),
+   and llm-d's release testing runs those guides on the release branch. No source shows
+   v0.34.0 with llm-d v1.0.0. In addition, v0.34.0 changes the default KV-cache sizing on
+   CUDA to an "extensible KV cache" that reserves address space through CUDA virtual
+   memory ([`vllm/config/cache.py` at v0.34.0](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/config/cache.py)),
+   which nobody has shown to work under a HAMi memory quota. This is the newest vLLM for
+   which there is evidence, not a proven conflict in v0.34.0.
+2. **DeepSeek Harness `dsh-v0.2.3-alpha.2` to `dsh-v0.2.2-rc.1`.** PowerContext v1.6.0
+   documents its DSH plugin acceptance against `0.2.2-rc.1` only and says: "Do not infer
+   support for another DSH release from this result"
+   ([dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md)).
+3. **Gateway API pinned at `v1.6.3`, not the latest `v1.7.0`.** Agentgateway 1.7.x
+   documents Gateway API 1.4 to 1.6 as supported
+   ([version table](https://agentgateway.dev/docs/kubernetes/latest/release-notes/versions/));
+   the llm-d router v1.0.0 is built against v1.6.3; K3s v1.37.2+k3s1 bundles v1.6.3.
+4. **Inference Extension pinned at `v1.6.2`**, the release llm-d v1.0.0 pins and both the
+   llm-d router and Agentgateway v1.7.0 are built against.
+5. **Monitoring chart resolved to `kube-prometheus-stack` 93.11.1**, which ships exactly
+   the pinned Prometheus v3.16.0 and Grafana 13.3.2 and provides the
+   ServiceMonitor/PodMonitor CRDs that the Agentgateway and llm-d charts emit.
+6. **Qwen3-4B revision** resolved to the current `main` commit on Hugging Face.
+7. **Kata shim**: not a version change, but the plan uses RuntimeClass
+   `kata-qemu-runtime-rs` (Rust runtime), not `kata-qemu` (Go runtime, deprecated upstream
+   since 4.0). See row E4.
+
+Pins that stayed at the latest tag did so because no conflict was found, not because
+they were shown to work together. Agentgateway is the clearest case: llm-d's own
+documents name v1.1.0, v1.4.1, v1.4.x and v1.5.0 in different places, never v1.7.0
+(row B8).
+
+## A. Kubernetes (K3s v1.37.2+k3s1) versus each component
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| A1 | K3s v1.37.2+k3s1 embeds Kubernetes v1.37.2, containerd v2.3.7-k3s1, runc v1.4.2 | [K3s release notes](https://github.com/k3s-io/k3s/releases/tag/v1.37.2%2Bk3s1), "Embedded Component Versions"; virtual test `source: k3s-embedded-kubernetes` | Verified by source |
+| A2 | HAMi 2.11.0 accepts Kubernetes 1.37 | Chart `kubeVersion: ">= 1.23.0-0"` ([Chart.yaml](https://github.com/Project-HAMi/HAMi/blob/v2.11.0/charts/hami/Chart.yaml)); docs: "Kubernetes 1.23 or later" ([prerequisites](https://project-hami.io/docs/installation/prerequisites)); built with `k8s.io/client-go v0.37.2` ([go.mod](https://github.com/Project-HAMi/HAMi/blob/v2.11.0/go.mod)) | Verified by source |
+| A3 | HAMi chart renders and validates against Kubernetes v1.37.2 schemas | virtual test `kube-version`, `render`, `schema` for step `hami` | Verified by dry-run |
+| A4 | Kata 4.4.0 has no upper Kubernetes bound and needs at least v1.22 | "at least version v1.22 is recommended" ([prerequisites.md](https://github.com/kata-containers/kata-containers/blob/4.4.0/docs/prerequisites.md)); the `kata-deploy` chart declares no `kubeVersion` | Verified by source |
+| A5 | Kata 4.4.0 accepts containerd v2.3.7 | `externals.containerd`: minimum v2.3, latest v2.4 ([versions.yaml](https://github.com/kata-containers/kata-containers/blob/4.4.0/versions.yaml)) | Verified by source |
+| A6 | `kata-deploy` 4.4.0 renders with `k8sDistribution: k3s` and validates | virtual test `render`, `schema` for step `kata` | Verified by dry-run |
+| A7 | llm-d v1.0.0 with Agentgateway expects one of the three most recent Kubernetes minors (1.35 to 1.37 on 2026-11-26) | [agentgateway.md](https://github.com/llm-d/llm-d/blob/v1.0.0/docs/infrastructure/gateway/agentgateway.md), prerequisites; router built with `k8s.io/client-go v0.37.1` ([go.mod](https://github.com/llm-d/llm-d-router/blob/v1.0.0/go.mod)) | Verified by source |
+| A8 | Agentgateway 1.7.x supports Kubernetes 1.32 to 1.37 | [Version support table](https://agentgateway.dev/docs/kubernetes/latest/release-notes/versions/) | Verified by source |
+| A9 | The llm-d and Agentgateway charts render and validate against v1.37.2 (neither declares a `kubeVersion`) | virtual test `render`, `schema` for steps `agentgateway-crds`, `agentgateway`, `llm-d` | Verified by dry-run |
+| A10 | OpenSandbox 1.2.1 charts accept Kubernetes 1.37 by their `kubeVersion` (`>=1.21.1-0`), render, and use only APIs present in v1.37.2 | virtual test `kube-version`, `render`, `schema` for step `opensandbox` | Verified by dry-run |
+| A11 | **OpenSandbox 1.2.1 on Kubernetes 1.37 at runtime.** Its release BOM declares `maxVersion: v1.34` ([1.2.1.yaml](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/releases/1.2.1.yaml)); 1.3.0-rc.3 declares the same; upstream CI runs kind v1.30. 1.37 is outside the declared range. No Kubernetes version satisfies both this and A7 (gap **G1**) | virtual test reports `k8s-range` SKIP for it | Unknown |
+| A12 | kagent 1.0.1 on Kubernetes 1.37: no documented range was found; the chart declares no `kubeVersion` | Built with `k8s.io/client-go v0.37.2` ([go.mod](https://github.com/kagent-dev/kagent/blob/v1.0.1/go/go.mod)), so it targets the 1.37 API | Inferred |
+| A13 | kagent charts render and validate against v1.37.2 | virtual test `render`, `schema` for steps `kagent-crds`, `kagent` | Verified by dry-run |
+| A14 | `kube-prometheus-stack` 93.11.1 accepts Kubernetes 1.37 (`>=1.25.0-0`, grafana subchart `^1.25.0-0`), renders and validates | virtual test `kube-version`, `render`, `schema` for step `monitoring` | Verified by dry-run |
+| A15 | On K3s the control-plane components run inside the `k3s` process, so the chart's etcd, controller-manager, scheduler and kube-proxy scrape jobs must be disabled | Known K3s architecture; not checked against this chart version on a cluster | Inferred |
+| A16 | The kubeadm fallback pin (v1.37.3) behaves like the K3s pin (v1.37.2) for these components | Same minor, different patch; the fallback path has no evidence of its own | Inferred |
+
+## B. Gateway API and Inference Extension: llm-d versus Agentgateway
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| B1 | llm-d v1.0.0 pins Gateway API CRDs v1.6.2 and Inference Extension CRDs v1.6.2 | [guides/env.sh](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/env.sh); [v1.0.0 release notes](https://github.com/llm-d/llm-d/releases/tag/v1.0.0), "Infrastructure Changes"; virtual test `source: llm-d-guide-crd-pins` | Verified by source |
+| B2 | The llm-d router (EPP) v1.0.0 is built against Gateway API v1.6.3 and Inference Extension v1.6.2 | [llm-d-router go.mod](https://github.com/llm-d/llm-d-router/blob/v1.0.0/go.mod); virtual test `source: llm-d-router-*-module` | Verified by source |
+| B3 | Agentgateway v1.7.0 is built against Inference Extension v1.6.2, the same release as B1 and B2 | [agentgateway go.mod](https://github.com/agentgateway/agentgateway/blob/v1.7.0/go.mod); virtual test `source: agentgateway-inference-extension-module` | Verified by source |
+| B4 | Agentgateway 1.7.x supports Gateway API 1.4 to 1.6; its install guide uses v1.6.3. Gateway API v1.7.0 is outside that range (its Go module is `v1.7.0-rc.3`, but the documented CRD range ends at 1.6) | [Version support table](https://agentgateway.dev/docs/kubernetes/latest/release-notes/versions/); [install guide](https://agentgateway.dev/docs/kubernetes/latest/documentation/quickstart/install/) | Verified by source |
+| B5 | Using Gateway API v1.6.3 where the llm-d guides say v1.6.2 is safe | Patch release of the same minor, and the router itself is built against v1.6.3 (B2). The llm-d guides were not run with v1.6.3 by us | Inferred |
+| B6 | K3s v1.37.2+k3s1 bundles Gateway API v1.6.3 CRDs as the `gateway-api-crd` chart (1.6.301) and lets it be disabled | [Release notes](https://github.com/k3s-io/k3s/releases/tag/v1.37.2%2Bk3s1); [`DisableItems`](https://github.com/k3s-io/k3s/blob/v1.37.2%2Bk3s1/pkg/cli/cmds/stage.go); chart content inspected (15 CRDs annotated `bundle-version: v1.6.3`) | Verified by source |
+| B7 | The `InferencePool` the llm-d chart creates (`inference.networking.k8s.io/v1`) is served by the Inference Extension v1.6.2 CRD and validates against its schema | virtual test `crd-versions`, `schema` for step `llm-d` | Verified by dry-run |
+| B8 | The `Gateway` and `HTTPRoute` objects (`gateway.networking.k8s.io/v1`) are served by Gateway API v1.6.3 and validate; `AgentgatewayParameters` validates against the v1.7.0 CRD | virtual test `crd-versions`, `schema` for steps `gateway`, `llm-d` | Verified by dry-run |
+| B9 | Agentgateway handles `InferencePool` backends only with `inferenceExtension.enabled=true` (default `false`), which is also what the llm-d guide sets | [chart values](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/install/helm/agentgateway/values.yaml) (read from the published v1.7.0 chart); [llm-d agentgateway.md](https://github.com/llm-d/llm-d/blob/v1.0.0/docs/infrastructure/gateway/agentgateway.md) | Verified by source |
+| B10 | The llm-d + Agentgateway integration is documented upstream, but for older Agentgateway versions: the guide installs `v1.1.0`, the CI script defaults to `v1.4.1`, `artifacts.md` says `v1.4.x`, the v1.0.0 release notes say `v1.5.0`. None names v1.7.0 | [agentgateway.md](https://github.com/llm-d/llm-d/blob/v1.0.0/docs/infrastructure/gateway/agentgateway.md); [install-agentgateway-crds.sh](https://github.com/llm-d/llm-d/blob/v1.0.0/.github/scripts/install-agentgateway-crds.sh); [artifacts.md](https://github.com/llm-d/llm-d/blob/v1.0.0/docs/api-reference/artifacts.md); [release notes](https://github.com/llm-d/llm-d/releases/tag/v1.0.0) | Verified by source |
+| B11 | **llm-d v1.0.0 works end to end behind Agentgateway v1.7.0.** Both sides are built against the same Inference Extension release (B2, B3), and v1.7.0 is in fact closer to llm-d's CRD pins than the v1.5.0 the release notes name (v1.5.0 is built against Inference Extension v1.5.0). No upstream test covers this pair | Reasoning from B2, B3, B10 | Inferred |
+| B12 | With `provider.name=agentgateway` the llm-d chart renders no provider-specific resources | [recipes/router/README.md](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/recipes/router/README.md); virtual test `render` for step `llm-d` | Verified by source |
+| B13 | A Gateway can be kept internal with `AgentgatewayParameters.spec.service.spec.type: ClusterIP` | [Agentgateway docs, "Internal-only ClusterIP service"](https://agentgateway.dev/docs/kubernetes/latest/documentation/setup/customize/configs/#clusterip-service). The CRD treats `service.spec` as a free-form overlay, so schema validation cannot confirm the field | Verified by source |
+
+## C. vLLM versus llm-d, the model, CUDA and the driver
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| C1 | llm-d v1.0.0 ships `docker.io/vllm/vllm-openai:v0.31.0` in its NVIDIA GPU recipe. (The release notes are inconsistent: the component summary says v0.31.0, the image table says v0.30.0.) | [kustomization.yaml](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/recipes/modelserver/components/images/gpu-vllm/release/kustomization.yaml); [release notes](https://github.com/llm-d/llm-d/releases/tag/v1.0.0); virtual test `source: llm-d-guide-vllm-image` | Verified by source |
+| C2 | vLLM v0.34.0 (the previous pin) with llm-d v1.0.0 | No source found. Reason for the downgrade, see above | Unknown |
+| C3 | Every vLLM metric the llm-d EPP v1.0.0 reads exists in vLLM v0.31.0: `vllm:num_requests_waiting`, `vllm:num_requests_running`, `vllm:kv_cache_usage_perc`, `vllm:lora_requests_info`, `vllm:cache_config_info` | Metric names in [llm-d-router](https://github.com/llm-d/llm-d-router/tree/v1.0.0) source; defined in [`vllm/v1/metrics/loggers.py`](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/v1/metrics/loggers.py) | Verified by source |
+| C4 | vLLM v0.31.0 has the `hermes` tool-call parser and the `qwen3` reasoning parser | [`vllm/tool_parsers/__init__.py`](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/tool_parsers/__init__.py); [`vllm/reasoning/__init__.py`](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/reasoning/__init__.py) | Verified by source |
+| C5 | llm-d v1.0.0 serves a Qwen3 model with `--enable-auto-tool-choice --tool-call-parser=hermes --reasoning-parser=qwen3` on this vLLM image | [optimized-baseline patch-vllm.yaml](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/optimized-baseline/modelserver/gpu/vllm/base/patch-vllm.yaml) (Qwen3-32B) | Verified by source |
+| C6 | Qwen3-4B is supported by vLLM v0.31.0 | Model card: "`vllm>=0.8.5`" ([Qwen/Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B)) | Verified by source |
+| C7 | Hermes tool calling works for **Qwen3-4B** specifically | C5 covers Qwen3-32B, the same model family and chat template. The 4B model was not tested by anyone we can cite | Inferred |
+| C8 | The other flags in our manifest (`--revision`, `--max-model-len`, `--gpu-memory-utilization`, `--shutdown-timeout`, `--disable-access-log-for-endpoints`) exist in v0.31.0 | Present in the v0.31.0 source tree ([`vllm/config/`](https://github.com/vllm-project/vllm/tree/v0.31.0/vllm/config), [`vllm/entrypoints/launchers/cli_args.py`](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/entrypoints/launchers/cli_args.py)); the last two are also used by C5 | Verified by source |
+| C9 | The vLLM v0.31.0 image is built on CUDA 13.0.3 with PyTorch 2.13.0 | [`docker/Dockerfile`](https://github.com/vllm-project/vllm/blob/v0.31.0/docker/Dockerfile) (`ARG CUDA_VERSION=13.0.3`); [`requirements/cuda.txt`](https://github.com/vllm-project/vllm/blob/v0.31.0/requirements/cuda.txt) | Verified by source |
+| C10 | CUDA 13.x needs NVIDIA Linux driver 580 or newer (580.65.06 for 13.0 GA) | [CUDA Toolkit 13.0 release notes](https://docs.nvidia.com/cuda/archive/13.0.0/cuda-toolkit-release-notes/) | Verified by source |
+| C11 | An r580-branch driver supports the L40S | Not looked up in an NVIDIA support list; assumed from the L40S being a current data-centre GPU | Inferred |
+| C12 | In v0.31.0 `--gpu-memory-utilization` defaults to 0.92 and is a per-instance fraction of the GPU memory the process sees | [`vllm/config/cache.py`](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/config/cache.py) | Verified by source |
+| C13 | The image `docker.io/vllm/vllm-openai:v0.31.0` exists | virtual test `image` | Verified by dry-run |
+
+## D. HAMi versus driver, toolkit, containerd on K3s, Kubernetes and Kata
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| D1 | HAMi's default `envvar` strategy needs the NVIDIA runtime as the default runtime or selected through a RuntimeClass (`devices.nvidia.runtimeClassName`); for K3s it points to K3s's own containerd configuration | [HAMi prerequisites](https://project-hami.io/docs/installation/prerequisites) | Verified by source |
+| D2 | K3s registers an `nvidia` containerd runtime when `nvidia-container-runtime` is on the node and ships a RuntimeClass named `nvidia` | [`runtimes.go`](https://github.com/k3s-io/k3s/blob/v1.37.2%2Bk3s1/pkg/agent/containerd/runtimes.go); [`manifests/runtimes.yaml`](https://github.com/k3s-io/k3s/blob/v1.37.2%2Bk3s1/manifests/runtimes.yaml) | Verified by source |
+| D3 | D1 and D2 together make HAMi work on K3s containerd 2.3.7 with a host-installed driver and toolkit | Each half is sourced; the combination has not run. This is the first fallback trigger in the design | Inferred |
+| D4 | HAMi 2.11.0 with an r580 driver | HAMi states no driver version: "a driver compatible with the GPU model and the workload's CUDA version". The changelog mentions fixes for "driver 570+" ([CHANGELOG.md](https://github.com/Project-HAMi/HAMi/blob/v2.11.0/CHANGELOG.md)), nothing about 580 | Unknown |
+| D5 | HAMi 2.11.0 with NVIDIA Container Toolkit v1.20.2 | HAMi requires the toolkit but states no version | Unknown |
+| D6 | HAMi-core (the in-container limiter, submodule commit `17212525`) intercepts the CUDA calls vLLM/PyTorch use to allocate and query memory, including `cuMemAlloc_v2`, `cuMemGetInfo_v2` and the VMM calls (`cuMemCreate`, `cuMemMap`) | [HAMi-core at 17212525](https://github.com/Project-HAMi/HAMi-core/tree/17212525d27ac156955ab940c5d51df33d9e0d09/src/cuda) | Verified by source |
+| D7 | HAMi-core works against the CUDA 13.0 user space inside the vLLM image | HAMi-core documents no CUDA 13 support; its README example shows driver 550 / CUDA 12.4 | Unknown |
+| D8 | Our vLLM manifest uses HAMi's default resource names: `nvidia.com/gpu` (count) and `nvidia.com/gpumem` (MiB) | [chart values.yaml](https://github.com/Project-HAMi/HAMi/blob/v2.11.0/charts/hami/values.yaml) | Verified by source |
+| D9 | The scheduler image HAMi needs for this cluster, `registry.k8s.io/kube-scheduler:v1.37.2`, exists | virtual test `image` | Verified by dry-run |
+| D10 | HAMi leaves pods without GPU resources alone (its webhook only acts when a HAMi resource is requested), and its device plugin runs only on nodes labelled `gpu=on` | [`pkg/scheduler/webhook.go`](https://github.com/Project-HAMi/HAMi/blob/v2.11.0/pkg/scheduler/webhook.go); `devicePlugin.nvidiaNodeSelector` in [values.yaml](https://github.com/Project-HAMi/HAMi/blob/v2.11.0/charts/hami/values.yaml) | Verified by source |
+| D11 | HAMi and Kata coexist in one cluster: different nodes (GPU VM versus bare metal) and different RuntimeClasses (`nvidia` versus `kata-qemu-runtime-rs`) | D10 plus the Kata `nodeSelector` and the rendered RuntimeClass names (virtual test output). No source describes the two together | Inferred |
+
+## E. Kata Containers versus kernel/KVM, containerd, K3s and OpenSandbox
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| E1 | Kata needs bare metal or nested virtualization, with Intel VT-x or AMD SVM | [install/README.md](https://github.com/kata-containers/kata-containers/blob/4.4.0/docs/install/README.md); [README hardware requirements](https://github.com/kata-containers/kata-containers/blob/4.4.0/README.md) | Verified by source |
+| E2 | A Vultr Bare Metal server exposes VT-x and `/dev/kvm` to the host OS | Vultr describes Bare Metal as "no virtualization layer" ([docs](https://docs.vultr.com/products/compute/bare-metal)); not checked on a server | Inferred |
+| E3 | A Vultr Cloud GPU instance (a VM) offers nested virtualization | No Vultr statement found | Unknown |
+| E4 | `kata-deploy` supports K3s (`k8sDistribution: k3s`), and upstream CI runs it on K3s with the `qemu-runtime-rs` shim, which is the chart default since 4.0 | [chart values.yaml](https://github.com/kata-containers/kata-containers/blob/4.4.0/tools/packaging/kata-deploy/helm-chart/kata-deploy/values.yaml); [helm-configuration.md](https://github.com/kata-containers/kata-containers/blob/4.4.0/docs/helm-configuration.md); [run-kata-deploy-tests.yaml](https://github.com/kata-containers/kata-containers/blob/4.4.0/.github/workflows/run-kata-deploy-tests.yaml) | Verified by source |
+| E5 | E4 holds for K3s **v1.37.2+k3s1** in particular | Upstream CI installs whatever `get.k3s.io` serves, unpinned. K3s with containerd 2.x reads drop-ins from `config-v3.toml.d` ([templates.go](https://github.com/k3s-io/k3s/blob/v1.37.2%2Bk3s1/pkg/agent/templates/templates.go)); kata-deploy says it auto-detects the K3s layout | Inferred |
+| E6 | The Kata guest kernel is v6.18.62 and ships with Kata; the host only needs KVM | [versions.yaml](https://github.com/kata-containers/kata-containers/blob/4.4.0/versions.yaml) (`assets.kernel`) | Verified by source |
+| E7 | Ubuntu 24.04's stock kernel on the bare-metal node is sufficient as a Kata host | Kata states no minimum host kernel beyond KVM | Inferred |
+| E8 | OpenSandbox puts sandbox pods on Kata through `[secure_runtime] type = "kata"` and `k8s_runtime_class = <RuntimeClass name>` | [secure-container.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/secure-container.md); [`config.py`](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/server/opensandbox_server/config.py) | Verified by source |
+| E9 | That works with `kata-qemu-runtime-rs`. OpenSandbox's examples use `kata-qemu` (Go runtime); the setting is a free-form RuntimeClass name | Reasoning from E8 and E4 | Inferred |
+| E10 | OpenSandbox's in-pod pieces (execd, the `dns+nft` egress sidecar) work inside a Kata guest | No source | Unknown |
+| E11 | Experiment 2's `kata_shim_pod_overhead_*` metrics exist with the Rust runtime. They were verified in the Go shim's source; the Rust runtime has a `kata_shim` metrics namespace but no `pod_overhead` metric was found in it | [Go shim_metrics.go](https://github.com/kata-containers/kata-containers/blob/4.4.0/src/runtime/pkg/containerd-shim-v2/shim_metrics.go); [Rust shim_metrics.rs](https://github.com/kata-containers/kata-containers/blob/4.4.0/src/runtime-rs/crates/runtimes/src/shim_metrics.rs) | Unknown |
+
+## F. OpenSandbox server, SDK and MCP server
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| F1 | Server, SDKs, MCP server, charts and images ship together at 1.2.1: `opensandbox-server==1.2.1`, `opensandbox==1.2.1`, `opensandbox-mcp==1.2.1`, images `docker.io/opensandbox/*:release-1.2.1` | [Release BOM 1.2.1.yaml](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/releases/1.2.1.yaml); [release notes](https://github.com/opensandbox-group/OpenSandbox/releases/tag/release-1.2.1); `opensandbox-mcp` 1.2.1 is on PyPI | Verified by source |
+| F2 | The five OpenSandbox images we reference exist on Docker Hub | virtual test `image` | Verified by dry-run |
+| F3 | The charts are not published to a chart repository; they are installed from the repository at the release tag | BOM comment: "Charts ship in-repo at the release tag"; [manifests/README.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/manifests/README.md) | Verified by source |
+| F4 | The MCP server speaks stdio (default) or Streamable HTTP, and DeepSeek Harness 0.2.2-rc.1 can use either | [MCP README](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/sdks/mcp/sandbox/python/README.md); [DSH mcp-memory.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/mcp-memory.md) | Verified by source |
+| F5 | DeepSeek Harness driving OpenSandbox through that MCP server works end to end | Neither project documents the other | Inferred |
+| F6 | Reaching sandboxes through the lifecycle server (`--use-server-proxy`) over a `kubectl port-forward` works. Upstream moved this data path to maintenance mode in 1.2.1 and recommends the ingress gateway | [release notes](https://github.com/opensandbox-group/OpenSandbox/releases/tag/release-1.2.1), "Server" | Inferred |
+
+## G. PowerContext, seekdb/OceanBase and the DeepSeek Harness plugin
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| G1 | PowerContext 1.6.0 embedded seekdb needs `pylibseekdb>=1.4.0.post2,<2`; 1.4.1.post2 is published | [pyproject.toml](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/pyproject.toml); [database-migrations.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/operate/database-migrations.md); PyPI | Verified by source |
+| G2 | `pylibseekdb` 1.4.1.post2 is the embedded build of seekdb `v1.4.1` | Same version number; no document states the mapping | Inferred |
+| G3 | The upstream Helm chart (0.1.0) cannot be used with embedded seekdb: it supports external OceanBase only and assumes no public image | [chart README](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/deploy/helm/powercontext/README.md) | Verified by source |
+| G4 | Embedded seekdb supports only the single-process `all` role, so one replica | [configuration.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/operate/configuration.md) | Verified by source |
+| G5 | There is no published PowerContext 1.6.0 container image, and the upstream Dockerfile does not install the `seekdb` extra | Docker Hub `oceanbase/powercontext` and `oceanbase/powercontext-server` return no tags (2026-11-26); [Dockerfile](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docker/Dockerfile) installs `cli`, `server`, `tracing-otlp` | Verified by source |
+| G6 | An image built from that Dockerfile with the `seekdb` extra added runs embedded seekdb in a container on the bare-metal node | Upstream documents embedded seekdb for Linux hosts, not for its container image | Unknown |
+| G7 | PowerContext 1.6.0 with OceanBase `v4.6.0_CE_BP1` (the alternative database). The docs mention behaviour on "OceanBase 4.6 or newer" and on CE 4.4.2.1 but state no supported range; Docker Hub `oceanbase/oceanbase-ce` has no 4.6 tag yet | [configuration.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/operate/configuration.md). Not used by any profile | Unknown |
+| G8 | The PowerContext DeepSeek Harness plugin was accepted against DSH `0.2.2-rc.1`, and upstream says not to infer support for other DSH releases | [dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md) | Verified by source |
+| G9 | The plugin (`powercontext-dsh`) at the 1.6.0 version is installable. It is not on npm (registry lookup returned nothing on 2026-11-26); the documented alternative is `powercontext setup dsh --source <checkout>` | [dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md); whether that path works at this tag was not tried | Inferred |
+| G10 | DeepSeek Harness 0.2.2-rc.1 can use a custom OpenAI-compatible endpoint (`api: openai-completions`, `baseURL`) | [providers.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/providers.md) | Verified by source |
+| G11 | DeepSeek Harness tool calling works against Qwen3-4B served by vLLM through Agentgateway | No source covers this chain | Inferred |
+| G12 | PowerContext exposes Prometheus metrics at `/metrics`; in `enforced` access mode the scrape must authenticate | [observability.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/operate/observability.md) | Verified by source |
+| G13 | Which generation and embedding models PowerContext should use in this lab. Vector search needs an embedding model, and the stack has none | [chart README](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/deploy/helm/powercontext/README.md), "Secrets and configuration" | Unknown |
+
+## H. kagent (full profile only)
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| H1 | kagent's default model provider is OpenAI, and a `ModelConfig` (`api.kagent.dev/v1alpha3`) can point it at another OpenAI-compatible base URL (`openAI.baseUrl`) | Published chart 1.0.1 `values.yaml` and `templates/modelconfig.yaml`; CRD schema in `kagent-crds` 1.0.1 | Verified by source |
+| H2 | Our kagent values (provider pointed at the in-cluster gateway) render, and the `ModelConfig` validates against the 1.0.1 CRD | virtual test `render`, `schema`, `crd-versions` for step `kagent` | Verified by dry-run |
+| H3 | kagent 1.0.1 needs an external PostgreSQL: the read/write connection-string Secret is "Required" | Published chart 1.0.1 `values.yaml`, `database.postgres` | Verified by source |
+| H4 | kagent's agents work acceptably with Qwen3-4B as the model | No source | Unknown |
+
+## I. Monitoring
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| I1 | `kube-prometheus-stack` 93.11.1 ships Prometheus `v3.16.0-distroless` and Grafana `13.3.2` (grafana chart 14.6.1), the versions pinned | Published chart 93.11.1 (`values.yaml`, `charts/grafana/Chart.yaml`) | Verified by source |
+| I2 | Every `ServiceMonitor`/`PodMonitor` in the stack (Agentgateway chart, llm-d chart, our vLLM, PowerContext, HAMi and kata-monitor manifests) uses `monitoring.coreos.com/v1`, is served by the operator CRDs of that chart, validates, and is applied after the CRDs exist | virtual test `crd-versions`, `schema` for steps `agentgateway`, `llm-d`, `vllm`, `powercontext`, `scrape-bootstrap` | Verified by dry-run |
+| I3 | All monitoring images exist at the tags the chart renders | virtual test `image` | Verified by dry-run |
+| I4 | OpenSandbox metrics reach Prometheus. It exports OTLP, not a scrape endpoint; no collector is planned yet | [telemetry.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/telemetry.md) | Unknown |
+
+## J. Infrastructure
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| J1 | Vultr lists a Cloud GPU plan with one L40S 48 GB: `vcg-l40s-16c-180g-48vram` (16 vCPU, 180 GB RAM, 1200 GB disk) | Vultr public API `GET /v2/plans`, read 2026-11-26 | Verified by source |
+| J2 | That plan can be deployed today. On 2026-11-26 the public API listed it in **no** region (`locations: []`, and absent from every `/v2/regions/{id}/availability`) | Same API, anonymous. Account-specific availability may differ | Unknown |
+| J3 | Vultr Cloud GPU and Bare Metal instances can both attach to a VPC network | [Cloud GPU docs](https://docs.vultr.com/products/compute/cloud-gpu); [Bare Metal docs](https://docs.vultr.com/products/compute/bare-metal) | Verified by source |
+| J4 | A bare-metal server and a Cloud GPU VM in the same region can reach each other over one VPC, well enough for a K3s server/agent pair | Follows from J3; not stated for this pairing | Inferred |
+| J5 | Terraform provider `vultr` v2.33.2 works with Terraform v1.17.2 | Provider README: "Terraform 0.12.x+" ([README](https://github.com/vultr/terraform-provider-vultr/blob/v2.33.2/README.md)) | Verified by source |
+
+## Unknowns
+
+Each of these needs a real run to settle. None blocks writing the automation; several
+are fallback triggers in [`design.md`](design.md).
+
+| ID | Unknown | Settled by |
+| --- | --- | --- |
+| A11 | OpenSandbox 1.2.1 at runtime on Kubernetes 1.37 (declared maximum 1.34; gap G1) | P0 execution path: create and delete a sandbox on the real cluster |
+| C2 | vLLM v0.34.0 with llm-d v1.0.0 | Only matters if the pin is raised again |
+| D4 | HAMi 2.11.0 with an r580 driver | P0 infrastructure: HAMi device plugin registers the GPU |
+| D5 | HAMi 2.11.0 with NVIDIA Container Toolkit v1.20.2 | Same |
+| D7 | HAMi-core against the CUDA 13.0 user space in the vLLM image | P0 inference: a vLLM replica starts under a 20 GiB quota and `hami_vgpu_memory_*` reports it |
+| E3 | Nested virtualization on a Vultr Cloud GPU VM | Only matters if Kata were moved to the GPU node; not planned |
+| E10 | OpenSandbox execd and egress sidecar inside a Kata guest | P0 execution path |
+| E11 | Kata overhead metrics under the Rust runtime | P1: read `kata-monitor` output on the node |
+| G6 | PowerContext with embedded seekdb inside a container | P0 context path |
+| G7 | PowerContext with OceanBase v4.6.0_CE_BP1 | Only if the owner picks OceanBase |
+| G13 | PowerContext generation and embedding models | Owner decision |
+| H4 | kagent quality with Qwen3-4B | P2 |
+| I4 | OpenSandbox OTLP metrics into Prometheus | P1 |
+| J2 | Availability of the L40S plan | Owner checks the Vultr console or API with the account |
+
+## Counts by status
+
+<!-- counted by: grep -cE '\| (Verified by source|Verified by dry-run|Inferred|Unknown) \|$' -->
+
+| Status | Rows |
+| --- | --- |
+| Verified by source | 49 |
+| Verified by dry-run | 14 |
+| Inferred | 19 |
+| Unknown | 14 |
+| **Total** | 96 |

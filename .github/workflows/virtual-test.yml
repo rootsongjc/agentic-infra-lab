@@ -1,0 +1,48 @@
+name: virtual-test
+
+# Offline compatibility check of versions.yaml and the values files. No cluster, no
+# credentials, no cloud resources. See hack/virtual_test.py for what it does and does not prove.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: virtual-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  virtual-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.0.1
+
+      - name: Install PyYAML
+        run: python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --user pyyaml
+
+      - name: Run virtual test
+        run: make virtual-test VIRTUAL_TEST_ARGS="--report virtual-test-report.txt"
+
+      - name: Publish result table
+        if: always()
+        run: |
+          if [ -f virtual-test-report.txt ]; then
+            { echo '```text'; cat virtual-test-report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: virtual-test-report
+          path: virtual-test-report.txt
+          if-no-files-found: ignore

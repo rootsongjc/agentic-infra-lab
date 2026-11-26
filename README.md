@@ -3,10 +3,13 @@
 A minimal, reproducible, modular reference implementation of Agentic AI infrastructure,
 in the spirit of "Kubernetes The Hard Way", but for agentic infra.
 
-> **Status: early scaffold. Nothing is deployable yet.**
-> This repository currently contains the directory layout, the planned command
-> interface and documentation. There are no manifests, Helm values or Terraform
-> code, and every `make` target except `help` fails with "not implemented yet".
+> **Status: designed and checked on paper. Nothing is deployable yet, and real validation has not started.**
+> This repository contains a concrete design ([`docs/design.md`](docs/design.md)), a
+> compatibility matrix for the pinned versions ([`docs/compatibility.md`](docs/compatibility.md)),
+> Helm values and manifests for every component, and `make virtual-test`, which renders and
+> schema-checks them without a cluster. None of it has run on a GPU, under KVM, or on a real
+> cluster. There is no Terraform code and no install automation; every other `make` target
+> fails with "not implemented yet".
 
 ## Positioning
 
@@ -44,7 +47,9 @@ destroyed repeatedly.
 | Metrics | [Prometheus](https://github.com/prometheus/prometheus) + [Grafana](https://github.com/grafana/grafana) | Short retention; single Grafana instance with preset dashboards |
 | Cloud | [Vultr](https://www.vultr.com/) | Vultr VKE is not used because it cannot take bare-metal workers |
 
-Pinned versions live in [`versions.yaml`](versions.yaml).
+Pinned versions, with chart versions and image tags, live in [`versions.yaml`](versions.yaml).
+The evidence that they fit together, and the list of what is still unknown, is in
+[`docs/compatibility.md`](docs/compatibility.md).
 
 **Out of scope for now:** Istio, Redis, Kafka, a separate vector database, Argo CD, KEDA,
 distributed storage, and a full logging platform.
@@ -67,7 +72,9 @@ public LoadBalancer or ingress. The harness uses three paths:
 - **Context**: Harness → PowerContext → seekdb.
 
 Prometheus scrapes the components and Grafana displays them. kagent is optional and
-sits beside these paths, not on them. See [`docs/architecture.md`](docs/architecture.md).
+sits beside these paths, not on them. See [`docs/architecture.md`](docs/architecture.md)
+for the overview and [`docs/design.md`](docs/design.md) for the concrete plan: which
+server runs what, ports and protocols, install order, and the GPU memory budget.
 
 ### Model plan (planned, not measured)
 
@@ -98,6 +105,7 @@ See [`profiles/`](profiles/).
 
 ```sh
 make help                      # list targets (default)
+make virtual-test              # offline compatibility check; works today
 make provision PROFILE=minimal # create the Vultr servers
 make bootstrap                 # install Kubernetes, Kata Containers and HAMi
 make deploy                    # deploy the components of the profile
@@ -107,8 +115,21 @@ make benchmark                 # run the experiments and collect metrics
 make destroy                   # tear everything down
 ```
 
-`PROFILE` defaults to `minimal`. Today only `make help` works; every other target
-prints that it is not implemented yet and exits non-zero.
+`PROFILE` defaults to `minimal`. Today `make help` and `make virtual-test` work; every
+other target prints that it is not implemented yet and exits non-zero.
+
+### The virtual test
+
+`make virtual-test` needs `helm`, `python3` with PyYAML and network access, but no
+cluster and no credentials. For each profile it fetches every pinned chart, checks its
+`kubeVersion` constraint against the pinned Kubernetes version, renders it with the
+values files in this repository, validates the result against Kubernetes and CRD
+schemas, checks that custom resources match the CRD versions installed before them, and
+checks that the referenced image tags exist. It prints a pass/fail/skip table and exits
+non-zero on any failure. It runs on every pull request.
+
+It is a paper check. It cannot show that the GPU, the NVIDIA driver, KVM or Kata work,
+that anything schedules or routes at runtime, or how anything performs.
 
 ## Demo task and experiments
 
@@ -126,15 +147,16 @@ Three experiments are planned (see [`experiments/`](experiments/)):
 
 ```text
 LICENSE           Apache License 2.0
-Makefile          Command interface (stubs)
-versions.yaml     Pinned upstream versions
+Makefile          Command interface (virtual-test works; the rest are stubs)
+versions.yaml     Pinned upstream versions, chart versions and image tags
+hack/             The virtual test
 infra/            Terraform for Vultr, Kubernetes bootstrap
-components/       One directory per in-cluster component
+components/       One directory per in-cluster component: values files and manifests
 harness/          Agent harness configuration (runs on the MacBook)
-profiles/         external-api, minimal, full
+profiles/         external-api, minimal, full: ordered install steps per profile
 experiments/      The three experiments
 dashboards/       Grafana dashboards
-docs/             Architecture and roadmap
+docs/             Architecture, design, compatibility matrix and roadmap
 ```
 
 ## Status
@@ -142,8 +164,11 @@ docs/             Architecture and roadmap
 | Area | Status |
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
-| Version pins | Latest upstream release tags recorded (DeepSeek Harness is a pre-release); compatibility untested |
-| Infrastructure, components, harness, profiles | Planned |
+| Design | Written: [`docs/design.md`](docs/design.md). A plan, with open decisions for the owner |
+| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (96 claims: 49 verified by source, 14 by dry-run, 19 inferred, 14 unknown) |
+| Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on real hardware |
+| Real validation (servers, GPU, KVM, a running cluster) | Not started |
+| Infrastructure automation (`provision` to `destroy`), harness configuration | Planned |
 | Demo, experiments, dashboards | Planned |
 
 The phases are described in [`docs/roadmap.md`](docs/roadmap.md).

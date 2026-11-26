@@ -1,0 +1,76 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
+# Chart: opensandbox 1.2.1 umbrella (in-repo at tag release-1.2.1, manifests/charts/opensandbox;
+# upstream does not publish it to a chart repository), namespace opensandbox-system.
+# Images are overridden from the Aliyun mirror defaults to the docker.io names listed in the
+# upstream release BOM (docs/releases/1.2.1.yaml).
+
+base:
+  enabled: true
+
+opensandbox-controller:
+  controller:
+    image:
+      repository: docker.io/opensandbox/controller
+      tag: release-1.2.1
+    snapshot:
+      imageCommitterImage: docker.io/opensandbox/image-committer:release-1.2.1
+
+opensandbox-server:
+  server:
+    replicaCount: 1
+    image:
+      repository: docker.io/opensandbox/server
+      tag: release-1.2.1
+    env:
+      # Secret "opensandbox-api-key" is created at deploy time; it is not in this repo.
+      - name: OPENSANDBOX_SERVER_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: opensandbox-api-key
+            key: api-key
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 2Gi
+  # Replaces the chart's complete default config. [secure_runtime] makes every sandbox pod
+  # this server creates use the kata-qemu-runtime-rs RuntimeClass (docs/guides/secure-container.md).
+  configToml: |
+    [server]
+    host = "0.0.0.0"
+    port = 80
+    api_key = ""
+
+    [log]
+    level = "INFO"
+
+    [runtime]
+    type = "kubernetes"
+    execd_image = "docker.io/opensandbox/execd:release-1.2.1"
+
+    [kubernetes]
+    kubeconfig_path = ""
+    namespace = "opensandbox"
+    informer_resync_seconds = 300
+    informer_watch_timeout_seconds = 60
+    workload_provider = "batchsandbox"
+    batchsandbox_template_file = "/etc/opensandbox/example.batchsandbox-template.yaml"
+
+    [egress]
+    image = "docker.io/opensandbox/egress:release-1.2.1"
+    mode = "dns+nft"
+
+    [secure_runtime]
+    type = "kata"
+    docker_runtime = "kata-runtime"
+    k8s_runtime_class = "kata-qemu-runtime-rs"
+
+ingress-gateway:
+  enabled: false
+opensandbox-node-agent:
+  enabled: false
+fast-sandbox:
+  enabled: false

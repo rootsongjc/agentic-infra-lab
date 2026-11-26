@@ -1,0 +1,19 @@
+# Profile definition consumed by hack/virtual_test.py (and, later, by make deploy).
+# UNVALIDATED ON REAL HARDWARE. Steps are in install order; see docs/design.md.
+profile: external-api
+description: CPU only. No GPU, HAMi, vLLM or llm-d; the model is an external API behind Agentgateway.
+steps:
+  - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
+  - {id: kata, target: bootstrap, component: kata-containers, release: kata-deploy, namespace: kube-system,
+     values: [components/kata/values.yaml]}
+  - {id: monitoring, target: deploy, component: monitoring, release: monitoring, namespace: monitoring,
+     values: [components/monitoring/values.yaml]}
+  - {id: scrape-bootstrap, target: deploy, manifests: [profiles/external-api/manifests/scrape-kata.yaml]}
+  - {id: agentgateway-crds, target: deploy, component: agentgateway, chart: crds, release: agentgateway-crds,
+     namespace: agentgateway-system}
+  - {id: agentgateway, target: deploy, component: agentgateway, release: agentgateway, namespace: agentgateway-system,
+     values: [components/agentgateway/values.yaml, profiles/external-api/agentgateway-values.yaml]}
+  - {id: gateway, target: deploy, manifests: [profiles/external-api/manifests/gateway.yaml]}
+  - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,
+     values: [components/opensandbox/values.yaml]}
+  - {id: powercontext, target: deploy, manifests: [components/powercontext/manifests/powercontext.yaml]}

@@ -3,4 +3,4 @@
 The default profile and the meetup demo: CPU + 1 GPU, with the inference, execution and
 context paths. kagent is not included.
 
-Status: planned. No profile definition yet.
+Status: defined on paper in [`profile.yaml`](profile.yaml), the ordered list of install steps that `make virtual-test` checks. **Unvalidated on real hardware**; `make deploy` does not exist yet.

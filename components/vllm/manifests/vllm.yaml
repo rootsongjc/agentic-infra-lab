@@ -1,0 +1,132 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
+# Derived from llm-d v1.0.0 guides/recipes/modelserver/base/single-host/default and
+# guides/optimized-baseline/modelserver/gpu/vllm (same labels, port, probes, tool-call and
+# reasoning flags), resized for Qwen3-4B x2 on one HAMi-shared L40S.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vllm
+  namespace: inference
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qwen3-4b-decode
+  namespace: inference
+  labels:
+    llm-d.ai/role: decode
+    llm-d.ai/model: Qwen3-4B
+    llm-d.ai/guide: ail-minimal
+spec:
+  replicas: 2
+  strategy:
+    # One GPU: a surge pod could never get a third 20 GiB slice.
+    type: Recreate
+  selector:
+    matchLabels:
+      llm-d.ai/role: decode
+      llm-d.ai/guide: ail-minimal
+  template:
+    metadata:
+      labels:
+        llm-d.ai/role: decode
+        llm-d.ai/model: Qwen3-4B
+        llm-d.ai/guide: ail-minimal
+        llm-d.ai/accelerator-variant: gpu
+        llm-d.ai/accelerator-vendor: nvidia
+    spec:
+      serviceAccountName: vllm
+      runtimeClassName: nvidia
+      nodeSelector:
+        gpu: "on"
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: modelserver
+          image: docker.io/vllm/vllm-openai:v0.31.0
+          command: ["vllm", "serve"]
+          args:
+            - "Qwen/Qwen3-4B"
+            - "--revision=1cfa9a7208912126459214e8b04321603b3df60c"
+            - "--port=8000"
+            - "--max-model-len=8192"
+            - "--tensor-parallel-size=1"
+            # Fraction of the GPU memory visible to this process. Under HAMi the process
+            # is expected to see its 20 GiB quota, not the 48 GB card (see design, GPU budget).
+            - "--gpu-memory-utilization=0.90"
+            - "--enable-auto-tool-choice"
+            - "--tool-call-parser=hermes"
+            - "--reasoning-parser=qwen3"
+            - "--disable-access-log-for-endpoints=/health,/metrics,/v1/models"
+            - "--shutdown-timeout=45"
+          env:
+            - name: HF_HOME
+              value: /models
+          ports:
+            - name: modelserver
+              containerPort: 8000
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "4"
+              memory: 16Gi
+            limits:
+              memory: 24Gi
+              nvidia.com/gpu: 1
+              # HAMi device memory quota in MiB: 20 GiB per replica.
+              nvidia.com/gpumem: 20480
+          startupProbe:
+            httpGet:
+              path: /v1/models
+              port: modelserver
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: modelserver
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /v1/models
+              port: modelserver
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+            - name: models
+              mountPath: /models
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 4Gi
+        - name: models
+          # Node-local cache shared by both replicas so the 8 GB of weights download once.
+          hostPath:
+            path: /var/lib/agentic-infra-lab/models
+            type: DirectoryOrCreate
+---
+# Same shape as llm-d v1.0.0 guides/recipes/modelserver/components/monitoring.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: qwen3-4b-decode
+  namespace: inference
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      llm-d.ai/role: decode
+      llm-d.ai/guide: ail-minimal
+  podMetricsEndpoints:
+    - port: modelserver
+      path: /metrics
+      interval: 15s

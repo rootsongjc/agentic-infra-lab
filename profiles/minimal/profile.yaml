@@ -1,0 +1,25 @@
+# Profile definition consumed by hack/virtual_test.py (and, later, by make deploy).
+# UNVALIDATED ON REAL HARDWARE. Steps are in install order; see docs/design.md.
+profile: minimal
+description: CPU + 1 GPU. Inference, execution and context paths. The default.
+steps:
+  - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
+  - {id: inference-extension-crds, target: bootstrap, crds: gateway-api-inference-extension}
+  - {id: kata, target: bootstrap, component: kata-containers, release: kata-deploy, namespace: kube-system,
+     values: [components/kata/values.yaml]}
+  - {id: hami, target: bootstrap, component: hami, release: hami, namespace: kube-system,
+     values: [components/hami/values.yaml]}
+  - {id: monitoring, target: deploy, component: monitoring, release: monitoring, namespace: monitoring,
+     values: [components/monitoring/values.yaml]}
+  - {id: scrape-bootstrap, target: deploy, manifests: [components/monitoring/manifests/scrape-bootstrap-components.yaml]}
+  - {id: agentgateway-crds, target: deploy, component: agentgateway, chart: crds, release: agentgateway-crds,
+     namespace: agentgateway-system}
+  - {id: agentgateway, target: deploy, component: agentgateway, release: agentgateway, namespace: agentgateway-system,
+     values: [components/agentgateway/values.yaml]}
+  - {id: gateway, target: deploy, manifests: [components/agentgateway/manifests/gateway.yaml]}
+  - {id: vllm, target: deploy, manifests: [components/vllm/manifests/vllm.yaml]}
+  - {id: llm-d, target: deploy, component: llm-d, release: qwen3-4b, namespace: inference,
+     values: [components/llm-d/values.yaml]}
+  - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,
+     values: [components/opensandbox/values.yaml]}
+  - {id: powercontext, target: deploy, manifests: [components/powercontext/manifests/powercontext.yaml]}

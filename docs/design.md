@@ -1,0 +1,540 @@
+# Design
+
+Status: **plan on paper.** Nothing described here is deployed, and no part of it has run
+on a GPU, under KVM, or on a real cluster. The pinned versions were checked against
+upstream sources and by an offline render (`make virtual-test`); see
+[`compatibility.md`](compatibility.md) for the evidence behind every version claim and
+for what is still unknown. Where this document states a fact about an upstream project,
+the row ID in brackets (for example [B3]) points to that evidence.
+
+All values and manifests referenced below exist in this repository and are labelled
+*unvalidated on real hardware*.
+
+## 1. Topology
+
+Two Vultr servers in one region, joined by one Vultr VPC, forming one K3s cluster.
+
+| | `cp-0` | `gpu-0` |
+| --- | --- | --- |
+| Vultr product | Bare Metal | Cloud GPU (a virtual machine with a passed-through GPU) |
+| Candidate plan | `vbm-6c-32gb`: Xeon E-2286G, 6 cores / 12 threads, 32 GB RAM, 2x 960 GB SSD | `vcg-l40s-16c-180g-48vram`: 16 vCPU, 180 GB RAM, 1200 GB disk, 1x NVIDIA L40S 48 GB |
+| Constraint that drives it | Must expose KVM for Kata Containers. A bare-metal server has no hypervisor underneath [E1, E2]; whether a Vultr VM offers nested virtualization is unknown [E3] | Exactly one L40S 48 GB, the GPU the model plan and experiment 1 are written for |
+| K3s role | server (control plane, datastore) and worker | agent (worker) |
+| Carries the GPU | No | **Yes** |
+| Runs Kata sandbox pods | **Yes** | No |
+| Other workloads | Monitoring, Agentgateway, OpenSandbox control plane, PowerContext, kagent (full) | The two vLLM replicas, the HAMi device plugin |
+| Node labels | `agentic-infra-lab/kata=true` | `gpu=on` (HAMi's default device-plugin selector [D10]) |
+| Profiles | all three | `minimal`, `full` |
+
+Why this split:
+
+- **Kata goes where KVM is.** The GPU instance is a VM; Kata needs VT-x/SVM on the host
+  [E1]. Putting sandboxes on bare metal also keeps agent-generated code off the node that
+  holds the GPU.
+- **The control plane goes on the cheaper, longer-lived node.** The GPU instance is the
+  expensive part and can be destroyed and recreated without losing cluster state. The
+  `external-api` profile then needs `cp-0` only.
+- **VKE is not used** because it cannot take bare-metal workers (unchanged from the
+  architecture document).
+
+Pods without a node constraint (Agentgateway, the llm-d EPP, monitoring) may land on
+either node. Nothing in the plan depends on where they land.
+
+### Plans, prices and availability: to be confirmed
+
+Read anonymously from the Vultr public API on 2026-11-26. Prices and availability change
+and may differ per account; **all of this is to be confirmed by the owner before
+`make provision` is written against it.**
+
+| Plan | Listed price | Availability on 2026-11-26 |
+| --- | --- | --- |
+| `vcg-l40s-16c-180g-48vram` (1x L40S 48 GB) | 1.671 USD/h, 1122.91 USD/month | **Listed in no region** [J2] |
+| `vcg-a40-24c-120g-48vram` (1x A40 48 GB), possible substitute | 1.712 USD/h, 1250 USD/month | `lax`, `lhr` |
+| `vcg-a100-12c-120g-80vram` (1x A100 80 GB), possible substitute | 2.397 USD/h, 1750 USD/month | `ewr` |
+| `vbm-6c-32gb` (bare metal) | 0.253 USD/h, 185 USD/month | 17 regions, including `lhr`, `ewr` |
+| `vbm-4c-32gb` (bare metal, E3-1270, 4 cores / 8 threads), cheaper option | 0.164 USD/h, 120 USD/month | `ams`, `lax`, `sgp`, `sjc` |
+
+The L40S plan not being listed anywhere is the first open decision (section 9). A
+substitute GPU changes a controlled variable of experiment 1.
+
+### Network
+
+- Both servers attach to one VPC; Vultr documents VPC support for both products [J3].
+  That the two reach each other well enough for K3s is inferred [J4].
+- K3s uses the VPC interface for node traffic (`--node-ip`, `--flannel-iface`); flannel
+  VXLAN (UDP 8472) and the kubelet (TCP 10250) stay on the VPC.
+- Nothing in the cluster is published: no LoadBalancer, no ingress, no NodePort. K3s
+  ServiceLB and Traefik are disabled, and the Gateway's Service is `ClusterIP` [B13].
+- The MacBook reaches the Kubernetes API on `cp-0`, TCP 6443. **Assumption:** a Vultr
+  firewall group allows 6443 and 22 from the owner's address only. Not confirmed.
+
+## 2. Node software baseline
+
+Planned. The exact kernel and driver package versions are recorded at first bootstrap.
+
+| Item | `cp-0` | `gpu-0` | Source |
+| --- | --- | --- | --- |
+| OS | Ubuntu 24.04 LTS x64 (Vultr OS id 2284) | same | Vultr public API |
+| Kernel | Ubuntu 24.04 stock kernel, with `kvm_intel` loaded and `/dev/kvm` present | Ubuntu 24.04 stock kernel | to be recorded; Kata host requirement is KVM only [E7] |
+| cgroup | v2 (unified hierarchy), the Ubuntu 24.04 default | same | to be confirmed on the node: `stat -fc %T /sys/fs/cgroup` prints `cgroup2fs` |
+| Kubernetes | K3s `v1.37.2+k3s1` = Kubernetes v1.37.2 | same | [A1] |
+| Container runtime | containerd `v2.3.7-k3s1`, runc `v1.4.2`, both embedded in K3s | same | [A1] |
+| NVIDIA driver | none | r580 branch or newer (at least 580.65.06), installed on the host | the vLLM image bundles CUDA 13.0.3 [C9], which needs driver 580+ [C10] |
+| NVIDIA Container Toolkit | none | `v1.20.2`, installed on the host | pinned; HAMi states no version [D5] |
+| Kata Containers | `4.4.0`, installed by `kata-deploy` | not installed | [E4] |
+
+The driver and toolkit are installed on the host rather than by the NVIDIA GPU Operator:
+one GPU node does not justify another operator, and HAMi documents the host-managed path
+[D1].
+
+K3s server flags that matter: `--disable=traefik`, `--disable=servicelb`,
+`--disable=gateway-api-crd` (K3s bundles Gateway API v1.6.3 CRDs [B6]; we install the
+same upstream release ourselves so that the K3s and kubeadm paths are identical),
+`--node-ip` and `--flannel-iface` on the VPC, `--tls-san` for the public address.
+
+### Runtime classes
+
+| RuntimeClass | Created by | Handler | Used by | Node |
+| --- | --- | --- | --- | --- |
+| (none: default) | - | runc | everything else | both |
+| `nvidia` | K3s (`manifests/runtimes.yaml`) [D2] | `nvidia`, registered by K3s when `nvidia-container-runtime` is installed | vLLM pods, HAMi device plugin | `gpu-0` |
+| `kata-qemu-runtime-rs` | `kata-deploy` chart | `kata-qemu-runtime-rs` (QEMU, Rust runtime) | OpenSandbox sandbox pods only | `cp-0` |
+
+`kata-qemu-runtime-rs` is the chart default since Kata 4.0 and the shim upstream CI runs
+on K3s; the Go runtime's `kata-qemu` is deprecated upstream [E4]. The rendered
+RuntimeClass carries a pod overhead of 250m CPU / 320Mi memory and a node selector on
+the labels `kata-deploy` puts on nodes it has installed.
+
+## 3. Components
+
+Common to every entry: the values file or manifest named is the complete configuration
+for the `minimal` profile, and "verified after install" is the planned `make verify`
+check, not something that has been run.
+
+### 3.1 Gateway API and Inference Extension CRDs
+
+| | |
+| --- | --- |
+| Install | Official manifests, `kubectl apply --server-side` |
+| Versions | Gateway API `v1.6.3` `standard-install.yaml`; Inference Extension `v1.6.2` `v1-manifests.yaml` (`InferencePool`, `inference.networking.k8s.io/v1`) |
+| Why these | Agentgateway 1.7.x supports Gateway API 1.4 to 1.6 [B4]; llm-d v1.0.0, its router and Agentgateway v1.7.0 all use Inference Extension v1.6.2 [B1, B2, B3] |
+| Needed by | Agentgateway, llm-d |
+| Profiles | Gateway API: all. Inference Extension: `minimal`, `full` |
+| Verified after install | `kubectl api-resources --api-group=gateway.networking.k8s.io` and `--api-group=inference.networking.k8s.io` list `gateways`, `httproutes`, `inferencepools` |
+
+### 3.2 Kata Containers
+
+| | |
+| --- | --- |
+| Install | Helm chart `kata-deploy` `4.4.0`, `oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy`, app version `4.4.0` |
+| Images | `quay.io/kata-containers/kata-deploy:4.4.0`, `quay.io/kata-containers/kata-monitor:4.4.0`, `ghcr.io/kata-containers/k8s-job-dispatcher:0.3.0`, `quay.io/kata-containers/kubectl:latest` (floating tag from the chart; resolve to a digest at bootstrap) |
+| Namespace | `kube-system` |
+| Values | [`components/kata/values.yaml`](../components/kata/values.yaml): `k8sDistribution: k3s`; node selector `agentic-infra-lab/kata=true`; only the `qemu-runtime-rs` shim; `monitor.enabled: true` |
+| Dependencies | KVM on `cp-0`; containerd 2.3 or newer [A5]. No CRDs |
+| Resources | `kata-monitor`: 200m CPU / 300Mi. Each sandbox pod adds the RuntimeClass overhead: 250m CPU / 320Mi |
+| Verified after install | `kubectl get runtimeclass kata-qemu-runtime-rs`; a test pod with that RuntimeClass on `cp-0` reports a kernel release different from the host's (`uname -r`) |
+
+### 3.3 HAMi
+
+| | |
+| --- | --- |
+| Install | Helm chart `hami` `2.11.0`, repo `https://project-hami.github.io/HAMi/`, app version `2.11.0` |
+| Images | `docker.io/projecthami/hami:v2.11.0`, `registry.k8s.io/kube-scheduler:v1.37.2`, `registry.k8s.io/ingress-nginx/kube-webhook-certgen:v1.6.9@sha256:01038e7d...` |
+| Namespace | `kube-system` |
+| Values | [`components/hami/values.yaml`](../components/hami/values.yaml): `devices.nvidia.runtimeClassName: nvidia`; `deviceListStrategy: envvar`; `nvidiaDriverRoot: /` and toolkit-ready check off (host-managed driver and toolkit); device-plugin Service `ClusterIP` instead of the default NodePort 31992; kube-scheduler tag pinned to `v1.37.2` |
+| Dependencies | NVIDIA driver and Container Toolkit on `gpu-0`; node label `gpu=on`; RuntimeClass `nvidia` from K3s. No CRDs |
+| Resources | Chart sets none |
+| Verified after install | Node `gpu-0` advertises `nvidia.com/gpu` (10 with the default `deviceSplitCount`); a test pod requesting `nvidia.com/gpu: 1`, `nvidia.com/gpumem: 2048` runs `nvidia-smi` and sees 2048 MiB total |
+
+### 3.4 Monitoring
+
+| | |
+| --- | --- |
+| Install | Helm chart `kube-prometheus-stack` `93.11.1`, repo `https://prometheus-community.github.io/helm-charts`, release name `monitoring` |
+| App versions | Prometheus Operator `v0.95.2`, Prometheus `v3.16.0-distroless`, Grafana `13.3.2` (grafana chart 14.6.1), kube-state-metrics `v2.20.0`, node-exporter `v1.13.1` [I1] |
+| Namespace | `monitoring` |
+| Values | [`components/monitoring/values.yaml`](../components/monitoring/values.yaml): etcd, controller-manager, scheduler and kube-proxy scrape jobs off (K3s [A15]); Alertmanager off; retention 24h / 8 GB; monitor selectors opened to all namespaces; 10 Gi volume on `local-path`; Grafana admin from a Secret created at deploy time |
+| CRDs | Brings the Prometheus Operator CRDs (`monitoring.coreos.com/v1`). **Must be installed before** Agentgateway, llm-d, vLLM and PowerContext, which create `ServiceMonitor`/`PodMonitor` objects |
+| Extra manifest | [`components/monitoring/manifests/scrape-bootstrap-components.yaml`](../components/monitoring/manifests/scrape-bootstrap-components.yaml): monitors for HAMi and kata-monitor, which are installed before these CRDs exist |
+| Resources | Prometheus 250m / 1Gi (limit 3Gi); Grafana 100m / 256Mi (limit 512Mi) |
+| Verified after install | Every expected target is `up` in Prometheus (`/api/v1/targets`) |
+
+### 3.5 Agentgateway
+
+| | |
+| --- | --- |
+| Install | Helm charts `agentgateway-crds` `v1.7.0` then `agentgateway` `v1.7.0`, `oci://cr.agentgateway.dev/charts/...`, app version `v1.7.0` |
+| Images | `cr.agentgateway.dev/controller:v1.7.0` (control plane), `cr.agentgateway.dev/agentgateway:v1.7.0` (proxy, created by the controller for each Gateway) |
+| Namespace | `agentgateway-system` (controller); the Gateway and its proxy live in `inference` |
+| Values | [`components/agentgateway/values.yaml`](../components/agentgateway/values.yaml): `inferenceExtension.enabled: true` (default is `false`) [B9]; Istio RBAC off; monitoring on |
+| Manifest | [`components/agentgateway/manifests/gateway.yaml`](../components/agentgateway/manifests/gateway.yaml): `Gateway` `inference-gateway`, class `agentgateway`, HTTP listener on port 80, and `AgentgatewayParameters` making its Service `ClusterIP` [B13] |
+| Dependencies | Gateway API CRDs v1.6.3; Inference Extension CRDs v1.6.2 (for `InferencePool` backends); Prometheus Operator CRDs (for its monitors) |
+| CRDs it brings | `agentgateway.dev/v1alpha1`: `AgentgatewayBackend`, `AgentgatewayModel`, `AgentgatewayParameters`, `AgentgatewayPolicy` |
+| Resources | Controller 100m / 128Mi (chart default). Proxy: chart default, not set here |
+| Verified after install | `kubectl get gatewayclass agentgateway` is `Accepted`; `kubectl get gateway inference-gateway -n inference` is `Programmed` |
+
+### 3.6 vLLM
+
+| | |
+| --- | --- |
+| Install | Plain manifest in this repository, shaped after the llm-d v1.0.0 model-server recipe (same labels, port, probes and tool-call flags) [C5] |
+| Image | `docker.io/vllm/vllm-openai:v0.31.0` [C1] |
+| Namespace | `inference` |
+| Manifest | [`components/vllm/manifests/vllm.yaml`](../components/vllm/manifests/vllm.yaml): Deployment `qwen3-4b-decode`, 2 replicas, `strategy: Recreate`, `runtimeClassName: nvidia`, node selector `gpu=on`, plus a `PodMonitor` |
+| Model | `Qwen/Qwen3-4B` at revision `1cfa9a7208912126459214e8b04321603b3df60c`, BF16 as published; not gated, so no Hugging Face token. Weights (about 8 GB) are cached on `gpu-0` in a hostPath shared by both replicas |
+| Flags | `--max-model-len=8192`, `--tensor-parallel-size=1`, `--gpu-memory-utilization=0.90`, `--enable-auto-tool-choice`, `--tool-call-parser=hermes`, `--reasoning-parser=qwen3` [C4, C5] |
+| Dependencies | HAMi (resources), RuntimeClass `nvidia`, Prometheus Operator CRDs |
+| Resources | Per replica: 4 CPU / 16Gi requested, 24Gi memory limit, `nvidia.com/gpu: 1`, `nvidia.com/gpumem: 20480` (MiB) [D8] |
+| Verified after install | Both pods `Ready`; `GET /v1/models` on each lists `Qwen/Qwen3-4B`; `hami_vgpu_memory_limit_bytes` shows 20 GiB for each |
+
+### 3.7 llm-d
+
+| | |
+| --- | --- |
+| Install | Helm chart `llm-d-router-gateway` `v1.0.0`, `oci://ghcr.io/llm-d/charts/llm-d-router-gateway`, release `qwen3-4b`. This is llm-d's "with Kubernetes Gateway API" mode; only the EPP and basic routing are used |
+| Image | `ghcr.io/llm-d/llm-d-router-endpoint-picker:v1.0.0` |
+| Namespace | `inference` |
+| Values | [`components/llm-d/values.yaml`](../components/llm-d/values.yaml): `provider.name: agentgateway` [B12]; `httpRoute.create: true` towards `inference-gateway`; `InferencePool` selecting pods labelled `llm-d.ai/guide: ail-minimal` on port 8000; the optimized-baseline plugin set (prefix-cache-aware); EPP resources reduced from the upstream 4 CPU / 8Gi |
+| Creates | `InferencePool` `qwen3-4b` (`inference.networking.k8s.io/v1`), `HTTPRoute` `qwen3-4b` (`gateway.networking.k8s.io/v1`), EPP Deployment and Service, `ServiceMonitor` [B7, B8] |
+| Dependencies | Both CRD sets; the Gateway from 3.5; Prometheus Operator CRDs |
+| Resources | EPP 500m / 1Gi (limit 2Gi): a lab-sized assumption |
+| Verified after install | `HTTPRoute` `Accepted` with `ResolvedRefs`; a chat completion through the Gateway returns 200; `llm_d_epp_scheduler_attempts_total` increases |
+
+### 3.8 OpenSandbox
+
+| | |
+| --- | --- |
+| Install | Helm umbrella chart `opensandbox` `1.2.1` from the repository at tag `release-1.2.1` (`manifests/charts/opensandbox`); upstream does not publish it to a chart repository [F3] |
+| Images | `docker.io/opensandbox/{server,controller,execd,egress,image-committer}:release-1.2.1`, overriding the chart's Aliyun mirror defaults with the names in the upstream release BOM [F1] |
+| Namespaces | `opensandbox-system` (server, controller); `opensandbox` (sandbox pods) |
+| Values | [`components/opensandbox/values.yaml`](../components/opensandbox/values.yaml): API key from a Secret created at deploy time; `[secure_runtime] type = "kata"`, `k8s_runtime_class = "kata-qemu-runtime-rs"`, so every sandbox pod is a Kata pod [E8, E9]; ingress gateway, node agent and fast-sandbox off |
+| CRDs it brings | `sandbox.opensandbox.io/v1alpha1` (and the `sandbox.fast.io` CRDs, unused) |
+| Dependencies | Kata RuntimeClass |
+| MacBook side | `opensandbox-mcp==1.2.1` (MCP server, stdio) and `opensandbox==1.2.1` [F1] |
+| Resources | Server 250m / 512Mi (limit 1 CPU / 2Gi), reduced from the chart's 1 CPU / 4Gi; controller 10m / 64Mi (chart default) |
+| Verified after install | `GET /health` on the server; create a sandbox, run `uname -r` in it, delete it; the pod had `runtimeClassName: kata-qemu-runtime-rs` and ran on `cp-0` |
+
+Kubernetes 1.37 is outside the range OpenSandbox 1.2.1 declares (maximum v1.34) [A11].
+The charts render and validate for 1.37, but that says nothing about the controller at
+runtime. This is gap G1 and a fallback trigger (section 8).
+
+### 3.9 PowerContext and seekdb
+
+| | |
+| --- | --- |
+| Install | Plain manifest in this repository. The upstream Helm chart (0.1.0) supports external OceanBase only and says embedded seekdb is unsupported by it [G3] |
+| Image | `powercontext-server:1.6.0-seekdb`, **not published anywhere**: built on `cp-0` at bootstrap from `docker/Dockerfile` at tag `powercontext-v1.6.0` with the `seekdb` extra added, then imported into K3s containerd (`imagePullPolicy: Never`) [G5] |
+| Database | seekdb embedded in the PowerContext process (`pylibseekdb` 1.4.1.post2 [G1, G2]); data on a 10 Gi `local-path` volume. No separate database pod |
+| Namespace | `powercontext` |
+| Manifest | [`components/powercontext/manifests/powercontext.yaml`](../components/powercontext/manifests/powercontext.yaml): StatefulSet with one replica (embedded seekdb is single-process [G4]), `DATABASE_KIND=seekdb`, access mode `enforced` with a bearer token from a Secret created at deploy time, Service on 8000, `ServiceMonitor` with bearer auth [G12] |
+| Dependencies | Prometheus Operator CRDs; `local-path` storage (K3s default) |
+| MacBook side | The PowerContext DeepSeek Harness plugin, installed from a checkout of the same tag (`powercontext setup dsh --source ...`) because it is not on npm [G9] |
+| Resources | 500m / 2Gi (limit 6Gi): an assumption; seekdb's memory use in this mode is not known |
+| Verified after install | `GET /health/ready` returns ready; write a memory and read it back; `/pc doctor` in a harness session |
+
+Open: which generation and embedding models PowerContext uses [G13], and whether the
+custom image build is acceptable (section 9).
+
+### 3.10 kagent (`full` profile only)
+
+| | |
+| --- | --- |
+| Install | Helm charts `kagent-crds` `1.0.1` then `kagent` `1.0.1`, `oci://ghcr.io/kagent-dev/kagent/helm/...` |
+| Images | `ghcr.io/kagent-dev/kagent/controller:1.0.1`, `ghcr.io/kagent-dev/kagent/ui:1.0.1`, `ghcr.io/kagent-dev/kagent/tools:0.3.0` |
+| Namespace | `kagent` |
+| Values | [`components/kagent/values.yaml`](../components/kagent/values.yaml): default provider `OpenAI` pointed at the in-cluster gateway (`openAI.baseUrl`), model `Qwen/Qwen3-4B` [H1, H2] |
+| Model-provider requirement | An OpenAI-compatible endpoint and an API-key Secret (a placeholder; vLLM does not check it) |
+| Dependencies | **An external PostgreSQL** [H3], which is not part of this lab's stack; the inference path |
+| Resources | Chart defaults |
+| Verified after install | Controller and UI `Ready`; the default `ModelConfig` is accepted |
+
+### 3.11 DeepSeek Harness (MacBook)
+
+Not in the cluster. `@deepseek-ai/dsh@0.2.2-rc.1` (needs Node 24.9 or newer), configured
+with a custom model API of protocol `openai-completions` whose base URL is the
+port-forwarded gateway [G10], the OpenSandbox MCP server over stdio [F4], and the
+PowerContext plugin [G8].
+
+## 4. Install order
+
+An arrow means "must exist before". The order is enforced by the virtual test: a step
+that renders a custom resource before the step that installs its CRD fails.
+
+```mermaid
+flowchart TD
+  subgraph provision
+    TF[Vultr VPC, firewall, cp-0, gpu-0]
+  end
+  subgraph bootstrap
+    NODE[Node prep: KVM check on cp-0; NVIDIA driver + toolkit on gpu-0]
+    K3S[K3s server on cp-0, agent on gpu-0, node labels]
+    GWAPI[Gateway API CRDs v1.6.3]
+    GAIE[Inference Extension CRDs v1.6.2]
+    KATA[kata-deploy 4.4.0]
+    HAMI[HAMi 2.11.0]
+  end
+  subgraph deploy
+    MON[kube-prometheus-stack 93.11.1]
+    SCRAPE[Monitors for HAMi and kata-monitor]
+    AGWCRD[agentgateway-crds v1.7.0]
+    AGW[agentgateway v1.7.0]
+    GW[Gateway inference-gateway]
+    VLLM[vLLM x2]
+    LLMD[llm-d router: EPP, InferencePool, HTTPRoute]
+    OSB[OpenSandbox 1.2.1]
+    PC[PowerContext + embedded seekdb]
+    KAGENT[kagent-crds, kagent 1.0.1]
+  end
+  TF --> NODE --> K3S
+  K3S --> GWAPI & GAIE & KATA & HAMI
+  K3S --> MON --> SCRAPE
+  KATA --> SCRAPE
+  HAMI --> SCRAPE
+  GWAPI --> AGWCRD --> AGW
+  GAIE --> AGW
+  MON --> AGW --> GW
+  HAMI --> VLLM
+  MON --> VLLM
+  GW --> LLMD
+  GAIE --> LLMD
+  MON --> LLMD
+  VLLM -.pods selected by InferencePool.-> LLMD
+  KATA --> OSB
+  MON --> PC
+  LLMD --> KAGENT
+```
+
+### Steps, Makefile targets and profiles
+
+The step IDs are the ones in `profiles/<profile>/profile.yaml`.
+
+| # | Step | `make` target | `external-api` | `minimal` | `full` |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Terraform: VPC, firewall group, `cp-0` | `provision` | yes | yes | yes |
+| 2 | Terraform: `gpu-0` | `provision` | no | yes | yes |
+| 3 | Node prep on `cp-0` (KVM check) | `bootstrap` | yes | yes | yes |
+| 4 | Node prep on `gpu-0` (driver, toolkit) | `bootstrap` | no | yes | yes |
+| 5 | K3s server, agent, node labels, kubeconfig to the MacBook | `bootstrap` | server only | yes | yes |
+| 6 | `gateway-api-crds` | `bootstrap` | yes | yes | yes |
+| 7 | `inference-extension-crds` | `bootstrap` | no | yes | yes |
+| 8 | `kata` | `bootstrap` | yes | yes | yes |
+| 9 | `hami` | `bootstrap` | no | yes | yes |
+| 10 | `monitoring` | `deploy` | yes | yes | yes |
+| 11 | `scrape-bootstrap` | `deploy` | kata-monitor only | yes | yes |
+| 12 | `agentgateway-crds`, `agentgateway` | `deploy` | yes, Inference Extension support off | yes | yes |
+| 13 | `gateway` | `deploy` | Gateway plus an `AgentgatewayModel` for the external provider | yes | yes |
+| 14 | `vllm` | `deploy` | no | yes | yes |
+| 15 | `llm-d` | `deploy` | no | yes | yes |
+| 16 | `opensandbox` | `deploy` | yes | yes | yes |
+| 17 | `powercontext` (image build and import, then the manifest) | `deploy` | yes | yes | yes |
+| 18 | `kagent-crds`, `kagent` | `deploy` | no | no | yes |
+| 19 | Per-layer health checks ("verified after install" in section 3) | `verify` | yes | yes | yes |
+| 20 | The five-step agent task | `demo` | yes | yes | yes |
+| 21 | Experiments | `benchmark` | 2 and 3 only (no GPU) | all three, at the profile's scope | all three |
+| 22 | `terraform destroy` | `destroy` | yes | yes | yes |
+
+`make virtual-test` is separate from this chain: it needs no servers and checks steps 6
+to 18 on paper for all three profiles.
+
+## 5. Request paths
+
+"pf" is a `kubectl port-forward` from the MacBook. **Port-forward remains an assumption**,
+as recorded in the architecture document: it is not confirmed by the owner and not
+tested, in particular for long streaming responses and for several concurrent agents.
+The local ports are examples.
+
+### Inference
+
+```text
+DeepSeek Harness (MacBook)
+  -> http://localhost:8080/v1            HTTP, OpenAI-compatible; pf to svc/inference-gateway.inference:80
+  -> Agentgateway proxy pod              HTTP :80 (Gateway listener)
+       -> llm-d EPP                      gRPC ext-proc, svc/qwen3-4b-epp.inference:9002: "which replica?"
+  -> vLLM replica chosen by the EPP      HTTP, pod IP :8000
+  -> GPU slice                           HAMi quota, 20 GiB per replica
+```
+
+The Gateway routes by an `HTTPRoute` whose backend is the `InferencePool`; the pool names
+the EPP as its endpoint picker on port 9002 and selects the vLLM pods on port 8000. The
+EPP reads each replica's `/metrics` on port 8000 to score them [C3].
+
+In `external-api` the path ends at Agentgateway, which calls the external provider over
+HTTPS using a key held in a Secret.
+
+### Execution
+
+```text
+DeepSeek Harness (MacBook)
+  -> opensandbox-mcp (MacBook)           MCP over stdio
+  -> http://localhost:8090               HTTP + API key; pf to svc/opensandbox-server.opensandbox-system:80
+  -> OpenSandbox lifecycle server        creates a BatchSandbox (sandbox.opensandbox.io/v1alpha1)
+  -> OpenSandbox controller              creates the pod in namespace opensandbox
+  -> sandbox pod on cp-0                 runtimeClassName kata-qemu-runtime-rs: a QEMU guest under KVM
+```
+
+Commands and file operations go the same way, through the lifecycle server's proxy
+(`--use-server-proxy`), because only that Service is port-forwarded. Upstream has put the
+server-proxied data path in maintenance mode and recommends its ingress gateway [F6]; the
+port `execd` listens on inside the pod was not looked up. MCP traffic does not go through
+Agentgateway in this plan (open decision, section 9).
+
+### Context
+
+```text
+DeepSeek Harness (MacBook), PowerContext plugin
+  -> http://localhost:8000               HTTP + bearer token; pf to svc/powercontext.powercontext:8000
+  -> PowerContext                        single process
+  -> seekdb                              in-process library; files under /data/seekdb on the pod's volume
+```
+
+There is no network hop between PowerContext and seekdb.
+
+### Kubernetes API
+
+```text
+kubectl (MacBook) -> https://<cp-0 public address>:6443   TLS, client certificate from the K3s kubeconfig
+```
+
+### Metrics scraping
+
+All pulls originate from the Prometheus pod in namespace `monitoring`.
+
+| Target | Endpoint | Discovered by |
+| --- | --- | --- |
+| vLLM replicas | pod `:8000/metrics` | `PodMonitor` in `components/vllm/manifests/vllm.yaml` |
+| llm-d EPP | `svc/qwen3-4b-epp:9090/metrics` | `ServiceMonitor` from the llm-d chart |
+| Agentgateway controller | `svc/agentgateway.agentgateway-system:9092/metrics` | `ServiceMonitor` from the Agentgateway chart |
+| Agentgateway proxy | proxy pod metrics port (15020 according to the chart's comments) | `PodMonitor` from the Agentgateway chart |
+| HAMi scheduler | `svc/hami-scheduler.kube-system:31993` to container 9395 | `ServiceMonitor` in `scrape-bootstrap-components.yaml` |
+| HAMi device plugin (vGPU monitor) | `svc/hami-device-plugin-monitor.kube-system:31992` to container 9394 | same |
+| kata-monitor | pod `:8090/metrics` on `cp-0` | `PodMonitor` in the same file |
+| PowerContext | `svc/powercontext:8000/metrics`, bearer token | `ServiceMonitor` in the PowerContext manifest |
+| kubelet and cAdvisor, node-exporter, kube-state-metrics | chart defaults | `kube-prometheus-stack` |
+| OpenSandbox | **not scraped**: it exports OTLP only, and no collector is planned yet [I4] | - |
+
+Grafana is reached by port-forward to its `ClusterIP` Service.
+
+## 6. GPU memory budget
+
+**A plan, not a measurement.** No number below has been observed on a GPU.
+
+### The quota
+
+- One L40S, 48 GB nominal. What NVML reports as usable has not been read; if "48 GB" is
+  decimal it is about 44.7 GiB, if binary 48 GiB.
+- HAMi gives each vLLM pod `nvidia.com/gpumem: 20480`, that is 20 GiB [D8]. Two replicas:
+  40 GiB. That leaves roughly 4.7 to 8 GiB of the card unallocated, deliberately.
+- No `nvidia.com/gpucores` limit is set: the two replicas share compute time freely. HAMi
+  limits memory here, not throughput.
+
+### What one replica needs inside its 20 GiB
+
+| Item | Size | Basis |
+| --- | --- | --- |
+| Weights, BF16 | about 7.5 GiB | Sum of the three safetensors files on Hugging Face: 8,044,982,000 bytes |
+| KV cache per token | 147,456 bytes | 2 (K and V) x 36 layers x 8 KV heads x 128 head dim x 2 bytes, from the model's `config.json` |
+| KV cache for one full 8192-token context | about 1.13 GiB | 8192 x 147,456 bytes |
+| KV cache for 4 concurrent full contexts | about 4.5 GiB | upper bound for the planned 2 to 4 agents if all landed on one replica |
+| CUDA context, graphs, activations | unknown; 1 to 2 GiB assumed | not measured |
+
+So a replica needs on the order of 13 to 14 GiB in the worst planned case; 20 GiB leaves
+margin.
+
+### How vLLM's preallocation meets the HAMi limit
+
+vLLM does not allocate KV cache on demand. At start it takes a fixed share of the GPU
+memory it can see and gives whatever is left after loading the weights to the KV cache.
+The share is set by **`--gpu-memory-utilization`**: a per-instance fraction, default 0.92
+in v0.31.0 [C12]. The manifest sets `0.90`.
+
+The fraction is of the memory *the process sees*. Under HAMi, the in-container library
+(HAMi-core) intercepts the CUDA and NVML calls that report and allocate device memory
+[D6], so the process is expected to see a 20 GiB device:
+
+- Expected: vLLM sees 20 GiB, plans for 0.90 x 20 = 18 GiB, loads 7.5 GiB of weights and
+  preallocates roughly 8.5 to 9.5 GiB of KV cache (seven to eight full contexts). 2 GiB
+  stay free inside the quota for allocations vLLM does not account for.
+- Failure signature: if vLLM saw the whole card, 0.90 would mean about 43 GiB. HAMi
+  refuses allocations beyond 20 GiB, so the replica would fail at start with a CUDA
+  out-of-memory error while building the KV cache. Whether HAMi-core's interception works
+  against the CUDA 13.0 libraries in this image is unknown [D7].
+- Second control: `--kv-cache-memory-bytes` sets the KV cache size explicitly and makes
+  vLLM ignore `--gpu-memory-utilization`. If the fraction misbehaves under HAMi, set this
+  (for example 8 GiB) so the allocation no longer depends on what the process believes
+  the device size is.
+
+vLLM v0.34.0 changes this default mechanism (it sizes the cache from measured free memory
+through CUDA virtual-memory reservations). That is one of the two reasons the pin is
+v0.31.0; see [`compatibility.md`](compatibility.md).
+
+## 7. What the virtual test covers
+
+`make virtual-test` (script: [`hack/virtual_test.py`](../hack/virtual_test.py)) needs no
+cluster and no credentials. For all three profiles it:
+
+1. fetches every pinned chart and official CRD manifest at the pinned version;
+2. checks each chart's and subchart's `kubeVersion` constraint against Kubernetes v1.37.2;
+3. renders each chart with `helm template` and the values files in this repository;
+4. validates all rendered and hand-written manifests with kubeconform in strict mode,
+   against the Kubernetes v1.37.2 schemas and, for custom resources, against schemas
+   extracted from the CRDs that an earlier step of the same profile installs (a missing
+   CRD is a failure, never ignored; `CustomResourceDefinition` objects themselves are
+   checked structurally because no published schema exists for that kind);
+5. checks that every custom resource uses a group, version and kind some installed CRD
+   serves, and that it comes after that CRD in the install order;
+6. checks the documented Kubernetes ranges, and reads upstream `go.mod` files and guides
+   at the pinned tags to confirm that the components agree on API versions;
+7. checks anonymously that every image tag referenced exists in its registry.
+
+It **cannot** prove: that the GPU is detected, that the driver and toolkit work with
+HAMi, that KVM is available, that a Kata guest boots, that HAMi schedules or limits
+anything, that any controller behaves correctly at runtime, that requests flow, or any
+performance figure. A local kind or k3d cluster was not used for a server-side dry-run:
+Docker was not running on the machine where this was prepared, and such a cluster would
+not have added evidence about GPU, Kata or KVM anyway.
+
+## 8. Risks and fallback triggers
+
+| # | Risk | Trigger | Fallback |
+| --- | --- | --- | --- |
+| R1 | HAMi or Kata does not work on K3s's embedded containerd [D3, E5] | With the documented configuration, the HAMi device plugin does not register `nvidia.com/gpu`, or a `kata-qemu-runtime-rs` pod does not start, and the cause is K3s's containerd layout | kubeadm with Kubernetes v1.37.3 and a standalone containerd 2.3 or newer. Everything from step 6 on is unchanged |
+| R2 | OpenSandbox 1.2.1 misbehaves on Kubernetes 1.37 (gap G1) [A11] | Sandboxes are not created or cleaned up, with errors pointing at the Kubernetes API | A newer OpenSandbox release that raises its maximum, if one exists by then. Lowering Kubernetes to 1.34 would leave llm-d's documented range [A7] and is an owner decision |
+| R3 | vLLM cannot start inside a 20 GiB HAMi quota [D7] | CUDA out-of-memory at start, or HAMi metrics show the limit not applied | `--kv-cache-memory-bytes`; then one replica; then report that GPU sharing by HAMi does not work with this vLLM image |
+| R4 | The L40S plan cannot be deployed [J2] | Vultr rejects the order or lists no region | A40 48 GB or A100 80 GB plan; changes experiment 1's controlled variables; owner decision |
+| R5 | llm-d EPP and Agentgateway v1.7.0 do not interoperate [B11] | The Gateway does not consult the EPP, or `InferencePool` status reports errors | Agentgateway v1.5.0, the version llm-d's v1.0.0 release notes name; same documented Kubernetes and Gateway API ranges |
+| R6 | Embedded seekdb does not run in the PowerContext container [G6] | The server does not become ready with `DATABASE_KIND=seekdb` | PowerContext's default SQLite backend in the same manifest; or external OceanBase with the upstream chart |
+| R7 | Port-forward is not good enough for streaming or concurrency | Streams cut off; errors under 2 to 4 agents | NodePort restricted by the Vultr firewall to the owner's address, an SSH tunnel, or a WireGuard link. Owner decision |
+| R8 | The `kata-qemu-runtime-rs` class does not suit OpenSandbox [E9, E10] | Sandbox pods fail in ways specific to the Rust runtime | Enable the Go `qemu` shim as well and point OpenSandbox at `kata-qemu` |
+| R9 | Routing parameters are uncalibrated | - | The prefix-cache filter's default throughput constant was calibrated upstream for Qwen3-32B on H100; llm-d ships a calibration tool. Affects experiment 1's routing comparison, not correctness |
+| R10 | Upper layers move fast | New DeepSeek Harness or PowerContext releases | Pins change only with new evidence in `compatibility.md` |
+| R11 | Experiment 2's Kata overhead metric may not exist under the Rust runtime [E11] | `kata-monitor` does not export it | Measure the overhead another way, or use the Go shim for that experiment |
+| R12 | A floating image tag in the Kata chart (`quay.io/kata-containers/kubectl:latest`) | - | Resolve to a digest at bootstrap and record it |
+| R13 | First start downloads about 8 GB of weights from Hugging Face | Slow or failed start | Pre-pull into the node cache during `bootstrap` |
+
+## 9. Open decisions for the owner
+
+1. **GPU plan and region.** The L40S plan was listed in no region on 2026-11-26. Wait,
+   ask Vultr, or substitute (A40 48 GB in `lax`/`lhr`, A100 80 GB in `ewr`)? The region
+   must offer the bare-metal plan as well.
+2. **Bare-metal plan**: `vbm-6c-32gb` (proposed) or the cheaper 4-core `vbm-4c-32gb`.
+3. **Access from the MacBook**: confirm port-forward as the path (still an assumption),
+   and how TCP 6443 on `cp-0` is restricted.
+4. **MCP path**: directly to OpenSandbox (this plan) or through Agentgateway, which can
+   also front MCP.
+5. **Gap G1**: accept OpenSandbox on Kubernetes 1.37, outside its declared range, and
+   let real validation decide?
+6. **vLLM v0.31.0 instead of v0.34.0**, and **DeepSeek Harness 0.2.2-rc.1 instead of
+   0.2.3-alpha.2**: both follow the evidence rule; confirm, or accept untested newer
+   versions.
+7. **PowerContext image**: building our own image with the `seekdb` extra is a deviation
+   from "official artifacts only". Alternatives: SQLite (upstream default) or OceanBase
+   with the upstream chart.
+8. **PowerContext models**: which generation model (the in-cluster Qwen3-4B through the
+   gateway?) and which embedding model. The stack has no embedding model; without one
+   there is no vector search.
+9. **`external-api`**: which provider and model, and whether it is one server or two.
+10. **kagent's PostgreSQL** for the `full` profile: where it runs.
+11. **Qwen3 thinking mode**: keep `--reasoning-parser=qwen3` with thinking on, or disable
+    thinking for the demo.
+12. **GPU compute sharing**: no `gpucores` limit is planned. Acceptable for experiment 1?
+13. **kubeadm fallback pin**: keep v1.37.3 (latest patch) or align with K3s's v1.37.2.

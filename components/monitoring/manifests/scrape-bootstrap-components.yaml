@@ -1,0 +1,56 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
+#
+# Scrape targets for components installed during bootstrap, before the Prometheus Operator
+# CRDs exist: HAMi (scheduler and device-plugin monitor) and kata-monitor. Their own charts
+# cannot create these objects at that point, so they are applied here, after monitoring.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: hami-scheduler
+  namespace: kube-system
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hami
+      app.kubernetes.io/component: hami-scheduler
+  endpoints:
+    - port: monitor
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: hami-device-plugin
+  namespace: kube-system
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hami
+      app.kubernetes.io/component: hami-device-plugin
+  endpoints:
+    - port: monitorport
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kata-monitor
+  namespace: kube-system
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kata-monitor
+  podMetricsEndpoints:
+    # The kata-monitor container port (8090) has no name in the chart.
+    - portNumber: 8090
+      path: /metrics
+      interval: 15s

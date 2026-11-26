@@ -1,0 +1,6 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
+# Layered on top of components/agentgateway/values.yaml for the external-api profile:
+# no local inference, so no InferencePool support is needed.
+inferenceExtension:
+  enabled: false

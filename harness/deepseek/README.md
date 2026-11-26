@@ -4,7 +4,9 @@ Configuration for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-har
 the model endpoint (Agentgateway), the MCP server for sandboxed execution
 (OpenSandbox), the PowerContext plugin, and the demo task prompt.
 
-Upstream has only pre-releases so far, so `versions.yaml` pins the newest pre-release.
+Upstream has only pre-releases so far. `versions.yaml` pins `dsh-v0.2.2-rc.1`, which is not
+the newest one: it is the release PowerContext v1.6.0 documents its plugin acceptance
+against (see [`../../docs/compatibility.md`](../../docs/compatibility.md), row G8).
 
 ## Reaching the cluster
 
