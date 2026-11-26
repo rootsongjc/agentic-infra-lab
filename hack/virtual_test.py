@@ -343,7 +343,9 @@ class CRDIndex:
                 props.setdefault("apiVersion", {"type": "string"})
                 props.setdefault("kind", {"type": "string"})
                 props["metadata"] = {"type": "object"}
-                target = self.schema_dir / group / f"{kind}_{ver['name']}.json"
+                # kubeconform's {{.ResourceKind}} is the lowercased kind; match it exactly so the
+                # lookup also works on case-sensitive filesystems.
+                target = self.schema_dir / group / f"{kind.lower()}_{ver['name']}.json"
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(json.dumps(schema))
                 n += 1
