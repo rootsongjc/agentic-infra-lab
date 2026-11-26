@@ -1,0 +1,53 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+*.tfplan
+
+# Kubeconfigs
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+.kube/
+k3s.yaml
+
+# Secrets and credentials
+*.pem
+*.key
+*.crt
+*.p12
+id_rsa*
+id_ed25519*
+secrets/
+*.secret
+*.secret.yaml
+*-secret.yaml
+*-secrets.yaml
+
+# Env files
+.env
+.env.*
+!.env.example
+.envrc
+
+# Local output
+.out/
+results/
+*.log
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
