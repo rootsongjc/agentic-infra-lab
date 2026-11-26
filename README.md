@@ -58,7 +58,9 @@ they are settled. Expect the upper layers to change more often than the lower on
 
 ## Architecture summary
 
-The harness runs on the developer's MacBook and reaches the cluster over three paths:
+The harness runs on the developer's MacBook. The MacBook reaches the cluster with
+`kubectl`, using a kubeconfig fetched from the K3s server; the `minimal` profile has no
+public LoadBalancer or ingress. The harness uses three paths:
 
 - **Inference**: Harness → Agentgateway → llm-d EPP → vLLM replica → GPU slice (HAMi).
 - **Execution**: Harness → MCP → OpenSandbox → sandbox pod on Kata Containers.
@@ -123,6 +125,7 @@ Three experiments are planned (see [`experiments/`](experiments/)):
 ## Repository layout
 
 ```text
+LICENSE           Apache License 2.0
 Makefile          Command interface (stubs)
 versions.yaml     Pinned upstream versions
 infra/            Terraform for Vultr, Kubernetes bootstrap
@@ -139,8 +142,14 @@ docs/             Architecture and roadmap
 | Area | Status |
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
-| Version pins | Latest upstream release tags recorded; compatibility untested |
+| Version pins | Latest upstream release tags recorded (DeepSeek Harness is a pre-release); compatibility untested |
 | Infrastructure, components, harness, profiles | Planned |
 | Demo, experiments, dashboards | Planned |
 
 The phases are described in [`docs/roadmap.md`](docs/roadmap.md).
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
+
+The upstream projects this lab composes are distributed under their own licenses.

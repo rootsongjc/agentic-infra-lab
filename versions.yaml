@@ -7,6 +7,7 @@
 #   - Helm chart versions and container image tags are not resolved yet.
 #   - Compatibility between these versions has not been tested.
 # An empty `version` means it could not be pinned; see the TODO next to it.
+# A pre-release pin is marked as such in a comment.
 
 infrastructure:
   terraform:
@@ -80,9 +81,9 @@ harness:
   deepseek-harness:
     layer: Agent Harness
     repo: https://github.com/deepseek-ai/deepseek-harness
-    # TODO: upstream has no stable release, only pre-releases. The newest one
-    # on 2026-11-26 was dsh-v0.2.3-alpha.2. Decide whether to pin a pre-release.
-    version: ""
+    # Pre-release. Upstream has published no stable release yet, so this pins the
+    # newest pre-release tag (checked 2026-11-26). Move to a stable tag once one exists.
+    version: "dsh-v0.2.3-alpha.2"
 
 model:
   qwen3-4b:

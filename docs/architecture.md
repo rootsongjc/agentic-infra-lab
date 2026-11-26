@@ -33,6 +33,23 @@ and which workloads land on which server are not decided yet.
 
 ## Request paths
 
+### Access from the MacBook
+
+The MacBook reaches the cluster with `kubectl`. The kubeconfig is fetched from the K3s
+server (K3s writes it to `/etc/rancher/k3s/k3s.yaml`) and pointed at the server's
+address. All management goes through the Kubernetes API. The `minimal` profile has no
+public LoadBalancer and no ingress.
+
+> **Assumption, not a confirmed decision.** The harness has to reach three in-cluster
+> services: Agentgateway, PowerContext and the OpenSandbox API. The owner has confirmed
+> `kubectl` access only. From that we assume `kubectl port-forward` to each Service as
+> the default path, so that the harness talks to `localhost` ports on the MacBook. This
+> has not been confirmed or tested, including whether port-forward holds up for
+> long-lived streaming responses and concurrent agents.
+
+In the request paths below, every hop from the harness into the cluster goes through
+such a port-forward under this assumption.
+
 ### Inference
 
 ```text
@@ -82,6 +99,8 @@ and a full logging platform.
 
 ## Open design questions
 
-- Whether MCP traffic to OpenSandbox goes through Agentgateway or directly.
-- How the MacBook reaches the cluster endpoints (public address, VPN or tunnel).
-- Which server hosts the Kata sandbox pods (Kata needs KVM).
+- Whether MCP traffic to OpenSandbox transits Agentgateway or goes directly.
+- Server plans, and which node hosts the Kata sandbox pods (Kata needs KVM).
+- Whether `kubectl port-forward` is the path from the harness to in-cluster services
+  (assumed above, not confirmed), and how the Kubernetes API port is made reachable
+  from the MacBook.
