@@ -11,7 +11,10 @@ Every feasibility claim below has such a row with its evidence and one of five s
 Verified by source, Verified by dry-run, Verified by local probe, Inferred, Unknown.
 
 This document covers where the stack runs. What runs on it is the live photo-editing demo
-in [`demo.md`](demo.md).
+in [`demo.md`](demo.md), since 2026-11-27 a show in three acts. What that second iteration
+changes here: a tracing component that Local can switch off (sections 2, 3 and 8), a
+camera on stage (section 2), which acts run on the Mac Mini and how (section 2), the
+memory budget (section 3), and a third local probe (section 9).
 
 ## 1. The two options
 
@@ -50,6 +53,9 @@ two options; see section 8.
 | Speech to text | Whisper on vLLM, in a 3 GiB slice | Typed or dictated text by default; optional native or external STT (section 6) | **Substituted** |
 | Context runtime and database | PowerContext 1.6.0 + embedded seekdb | The same manifest; the arm64 image build is untried [K20] | **Real, unverified** |
 | Metrics | kube-prometheus-stack 93.11.1 | The same chart, trimmed (section 3) | **Real, trimmed** |
+| Tracing (new) | Jaeger v2.23.0, always on; spans from Agentgateway, the llm-d EPP, vLLM and PowerContext | The same Jaeger with a smaller store [N27]; spans from Agentgateway and PowerContext only. **Can be switched off** (`TRACING=off`) | **Real, optional** |
+| Tool calls (MCP) | Through Agentgateway: key, per-tool rule, three tools | The same [N6, N8, N9] | **Real** |
+| Stage camera (new) | The camera tool on a machine on stage, reached through an outbound tunnel; untried [N11] | The camera tool as a native process on the Mac Mini, which is on stage; probed with a stand-in [N9] | **Real**, by a different path in each option |
 | Agent harness | DeepSeek Harness, through its SDK, in the demo application's pod | The same; the SDK bundles an arm64 Linux runtime [L30] | **Real** (untried in both; see `demo.md` section 2) |
 | Agent control plane | kagent (`full` only) | Not deployed | **Absent** |
 | Cloud provisioning | Terraform on Vultr | An OrbStack machine on the Mac | **Substituted** |
@@ -69,6 +75,20 @@ two options; see section 8.
 | Experiment 2 (secure execution) | Yes: runc, gVisor and Kata | runc and gVisor in OrbStack; Kata only under Lima, with timings that are for nested virtualization only [K9] |
 | Experiment 3 (context continuity) | Yes | Yes, once PowerContext runs on arm64 [K20] |
 | Cost | Vultr hourly prices (`design.md`) | No cloud spend; the image API is pay-per-use (section 6) |
+
+### The three acts in each option
+
+The show is described in [`demo.md`](demo.md), sections 1 and 9.
+
+| | Cloud | Local, tracing on (default) | Local, `TRACING=off` |
+| --- | --- | --- | --- |
+| Act 1, the group photo | Yes. The camera path through a tunnel is the least tried hop [N11] | Yes. The camera is on the Mac; the edit is done by the external provider | The same |
+| Act 2, the audience takes over | Yes, 4 jobs at a time | Yes, 2 jobs at a time; expect 10 to 20 images in the act, not 40 to 75 (estimates) | The same |
+| Act 2, the infrastructure panels | Replica choice, GPU split, sandboxes | Sandboxes; replica choice for the simulated pool, labelled; **no GPU panel** | The same |
+| Act 3 (a), the rate limit | Yes | Yes; the gateway and its limit are the same [N18, N19] | The same: the counter comes from Prometheus, not from traces |
+| Act 3 (b), the blocked egress | Yes | Yes; the policy, the runtime and the tool path are the same [M7, N22] | The same |
+| Act 3 (c), the trace | The gateway, the EPP, vLLM, PowerContext; nothing from inside the image model or the sandbox | The gateway's spans, and PowerContext's if it traces: every hop has a bar, none has an inside. The model is a single bar [N46] | **No trace.** The view shows the demo application's own stage timings, labelled as that |
+| The close, memory | Yes | Yes, once PowerContext runs on arm64 [K20] | The same |
 
 ## 3. Local: Kubernetes on the Mac
 
@@ -135,7 +155,9 @@ probe [M4].
 | OrbStack machine (K3s node) | 6.5 GiB | Requests below: 5.0 GiB. Set as OrbStack's memory ceiling; **inferred**, not tried [M23] |
 | llama-server with Qwen3-4B Q4_K_M | 3.5 GiB | **Verified by local probe**: 3.42 GiB resident with an 8192-token context in two slots [K17] |
 | Native speech to text | 0 | Not run by default (section 6). whisper.cpp with the quantized turbo model would add roughly 1 GiB (estimate) |
-| **Total** | **15.5 GiB of 16** | 0.5 GiB unassigned |
+| Camera tool (three-act demo) | 0.1 GiB, from the macOS share | **Estimate.** A native Python process with a capture library; not written |
+| **Total, tracing off** | **15.5 GiB of 16** | 0.5 GiB unassigned |
+| **Total, tracing on (the default)** | **15.75 GiB of 16** | The machine's ceiling raised to 6.75 GiB (see below); 0.25 GiB unassigned |
 
 Inside the machine, by Kubernetes memory request:
 
@@ -150,7 +172,27 @@ Inside the machine, by Kubernetes memory request:
 | PowerContext + embedded seekdb | 2048 Mi | **not run** | Unknown [K20] |
 | Demo app (not written yet) | 256 Mi | - | A placeholder. It also hosts the harness SDK runtime, whose memory is unknown [L32] |
 | Two concurrent gVisor sandboxes | 1024 Mi | About 60 MiB of gVisor processes per sandbox on top of the workload | 512 Mi limit each; the gVisor `RuntimeClass` declares no overhead. Verified by local probe, three idle pods [M4] |
-| **Total requests** | **5084 Mi** | | Leaves about 1.5 GiB of the machine for K3s beyond what requests cover |
+| **Total requests, first iteration of the demo** | **5084 Mi** | | Left about 1.5 GiB of the machine for K3s beyond what requests cover |
+| OpenSandbox MCP server (three-act demo) | 128 Mi | 66 Mi | A placeholder request; the observation is from the third probe, idle after a few calls [N52] |
+| **Total requests, tracing off** | **5212 Mi** | | Leaves 1.4 GiB of a 6.5 GiB machine beyond requests |
+| Jaeger (tracing on) | 128 Mi | 30 to 48 Mi | Request from `profiles/local/jaeger-values.yaml`; observed in the third probe with its store empty and full [N27] |
+| **Total requests, tracing on** | **5340 Mi** | | Leaves 1.3 GiB of a 6.5 GiB machine, 1.5 GiB of a 6.75 GiB one |
+
+**What the three-act demo and tracing do to the budget.** Two pods are new: the
+OpenSandbox MCP server, which the demo needs either way, and Jaeger, which only tracing
+needs. Together they request 256 Mi; in the probe they used about 100 Mi [N27, N52]. The
+K3s processes themselves took 1.4 GiB under Lima [K21], which is all of what a 6.5 GiB
+machine has left beyond requests once both are in. So, on paper:
+
+- **Tracing off:** the earlier budget holds, with 0.1 GiB less slack.
+- **Tracing on:** raise the machine's ceiling to 6.75 GiB, taken from the unassigned
+  half gibibyte. The margin on the Mac drops to 0.25 GiB.
+
+Requests are an upper estimate of use for most of these pods and an unknown for
+PowerContext. That is why the switch exists: if the first real run of the whole `local`
+profile is short of memory, `TRACING=off` gives back Jaeger's share before anything that
+the demo cannot do without. The gateway proxy's memory did not visibly change with
+tracing on in the probe (25 to 35 Mi), which is one observation.
 
 What the runtime change did to the budget: kata-monitor's 300 Mi request and 640 Mi of
 Kata RuntimeClass overhead for two sandboxes are gone (6024 Mi before, 5084 Mi now), and
@@ -169,6 +211,10 @@ a little wider than with Kata and still thin.** What Local drops or trims compar
   charts create `ServiceMonitor` and `PodMonitor` objects, so the operator CRDs are needed
   anyway, and a second monitoring project would break "one layer, one project".
 - **Trimmed requests** for the EPP and the OpenSandbox server.
+- **Tracing can be left out.** `make <target> PROFILE=local TRACING=off` installs neither
+  Jaeger nor the gateway's tracing policy, and no component is then told to trace. The
+  llm-d EPP of the simulated gateway never traces in Local. The virtual test renders the
+  profile both ways [N47].
 - **Two concurrent sandboxes budgeted.** The demo queue enforces it. gVisor sandboxes are
   small enough that more would fit if the workload's own memory allows; with the Kata
   opt-in two is the limit.
@@ -458,7 +504,14 @@ Risks of putting the image model on the shared card (`design.md`, R15 to R17):
 | `full` | Cloud | as `minimal` | As `minimal`, plus kagent |
 | `external-api` | neither | Vultr, CPU only | A `namespaces` step first; otherwise unchanged. Still useful for trying the execution and context paths in the cloud without a GPU; whether to keep it now that `local` exists is an owner decision |
 
-`make` selects them the same way as before: `PROFILE=<name>`, default `minimal`.
+Since the second iteration of the demo every profile also has the steps `tracing`,
+`tracing-wiring`, `mcp` and `demo-entry` (`design.md`, section 4). In `minimal`, `full`
+and `external-api` tracing is always installed; in `local` the two tracing steps carry a
+switch.
+
+`make` selects them the same way as before: `PROFILE=<name>`, default `minimal`. For
+`local`, `TRACING=off` leaves tracing out; `TRACING=on` is the default. The stub targets
+reject `TRACING=off` with any other profile.
 
 | Target | `minimal`, `full` (Cloud) | `local` |
 | --- | --- | --- |
@@ -467,7 +520,7 @@ Risks of putting the image model on the shared card (`design.md`, R15 to R17):
 | `deploy` | Steps of the profile | Steps of the profile |
 | `verify`, `demo`, `benchmark` | As designed | Same targets; `benchmark` skips what Local cannot measure and labels simulated results |
 | `destroy` | `terraform destroy` | Delete the VM, stop `llama-server` |
-| `virtual-test` | Checks all profiles, including `local` | |
+| `virtual-test` | Checks all profiles, including `local`, and `local` once more with tracing off | |
 
 All targets except `virtual-test` are still stubs. `local` is accepted as a `PROFILE`
 value by the stubs.
@@ -475,7 +528,10 @@ value by the stubs.
 Install order for `local` is in
 [`profiles/local/profile.yaml`](../profiles/local/profile.yaml). Differences from
 `minimal`: no `hami` and no `vllm`; `llm-d-sim` in place of
-`vllm`; the gateway manifest with external backends and the second, simulated gateway.
+`vllm`; the gateway manifest with external backends and the second, simulated gateway;
+its own MCP manifest, in which the camera target is the Mac
+([`profiles/local/manifests/mcp.yaml`](../profiles/local/manifests/mcp.yaml)); a smaller
+Jaeger; and the tracing switch.
 The single node carries the labels `agentic-infra-lab/gvisor=true`
 (`agentic-infra-lab/kata=true` for the Kata opt-in) and
 `agentic-infra-lab/node=cp-0`: it plays `cp-0`'s role, which lets the shared PowerContext
@@ -483,7 +539,8 @@ manifest be used unchanged.
 
 ## 9. What the local probes did
 
-Two probes on 2026-11-27, on the Mac Mini. This table is the first, in a Lima VM with
+Three probes on 2026-11-27, on the Mac Mini. The third, for the three-act demo, is
+described at the end of this section. This table is the first, in a Lima VM with
 Kata, in this order. The second, in an OrbStack machine with gVisor (now the default
 route), is listed in [`sandbox-options.md`](sandbox-options.md) and rows M3 to M8, M15
 and M22 of `compatibility.md`; it did not repeat rows 11 to 14 below. Everything was run from temporary
@@ -511,6 +568,33 @@ stopped and OrbStack left stopped, as found.
 Not exercised: PowerContext (its image was not built), monitoring targets actually being
 scraped, the OpenSandbox egress sidecar, anything under load, anything for longer than a
 few minutes, a restart of the VM with the stack in it.
+
+### The third probe: tool calls through the gateway, the rate limit, tracing
+
+In a throwaway OrbStack machine with K3s `v1.37.2+k3s1`, deleted afterwards; a stand-in
+for the camera tool ran as a native process on the Mac from a temporary directory and was
+stopped. Nothing was installed system-wide. What stood in for unwritten code, and what
+was not in the probe (no model, no EPP, no gVisor, no PowerContext), is stated at the top
+of section N of `compatibility.md`.
+
+| # | Check | Result | Row |
+| --- | --- | --- | --- |
+| 1 | K3s with the Mac's proxy setting in its service environment | Does not start; starts with the containerd proxy variables only | N53 |
+| 2 | The Gateway with two listeners; the committed MCP manifest (local variant), public routes, rate limits and tracing policy | All accepted and attached | N6, N23, N33 |
+| 3 | `/mcp` without a key; with the `agent` key; with the `operator` key | 401; three tools of 25; one tool | N6 |
+| 4 | A tool outside the rule | Hidden from the list; a call is refused | N6 |
+| 5 | A custom MCP server on the Mac, behind the gateway | Works, through `host.orb.internal` | N9 |
+| 6 | `opensandbox-mcp` 1.2.1 over Streamable HTTP behind the gateway, command in a sandbox | Works (runc) | N8 |
+| 7 | An upload attempt from the sandbox, by name and by address | Fails; the tool result carries exit codes 28 and 7 | N22 |
+| 8 | Two of three tool servers down | The third keeps working; a silent server costs 10 s per session start | N10 |
+| 9 | 120 requests at once on the limited route | 40 passed, 80 answered 429 with rate-limit headers; counted by the gateway with `reason="RateLimit"` | N18, N19 |
+| 10 | Model and tool paths on the public listener; public paths on the internal one | 404 both ways. The stand-in's own MCP path was reachable publicly, which led to a second port | N23, N24 |
+| 11 | Jaeger with the repository's values: spans from the gateway, a supplied trace continued, trace context at the tool servers, sampling by path | Works | N27, N28, N33, N34 |
+| 12 | Connections to the MCP server and the application from another namespace | Refused | N14 |
+| 13 | Memory: Jaeger, the MCP server, the gateway proxy | 30 to 48 Mi, 66 Mi, 25 to 35 Mi | N27, N52 |
+
+Not exercised: the harness, any model, the EPP's and vLLM's spans, PowerContext, gVisor
+together with the MCP path, the camera itself, a tunnel, anything under sustained load.
 
 ### Findings that also concern the Cloud design
 
@@ -555,3 +639,11 @@ These came out of the probe and touch files that belong to the Cloud design
 7. **Keep or retire the `external-api` profile.**
 8. **Simulator fidelity in Local:** approximate tokenizer (current) or add the render
    sidecar and its memory.
+9. **Tracing in Local: on by default, with `TRACING=off` as the switch.** The owner
+   decided that it can be switched off; which way it defaults is open. Recommendation:
+   on, because the third act's trace is part of the show; off when memory is short.
+   With it on, the machine's ceiling goes to 6.75 GiB (section 3).
+10. **Where the show runs.** The three-act demo's camera is simplest in Local, where the
+    Mac is on stage, and least tried in Cloud, where it needs a tunnel from a stage
+    machine [N11]. Cloud is the only option that shows the GPU split and real replica
+    routing. See [`demo.md`](demo.md), section 8, item 17.
