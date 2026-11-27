@@ -54,6 +54,7 @@ mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama
 | Monitoring chart | `kube-prometheus-stack` 93.11.1 | ships Prometheus v3.16.0, Grafana 13.3.2 | **New pin** (chart was unresolved) |
 | Prometheus / Grafana | `v3.16.0` / `v13.3.2` | via the chart above | No |
 | DeepSeek Harness | `dsh-v0.2.2-rc.1` | `@deepseek-ai/dsh@0.2.2-rc.1` | **Yes**, was `dsh-v0.2.3-alpha.2` |
+| DeepSeek Harness SDK (how the harness runs since 2026-11-27) | `0.2.2rc2` | `deepseek-harness-sdk==0.2.2rc2`, bundling `deepseek-harness-runtime-bin==0.2.2rc2` | **New pin** (2026-11-27); not the same release as the CLI pin, see L30 |
 | Qwen3-4B | HF revision `1cfa9a72...` | - | **Resolved** (was empty) |
 | NVIDIA Container Toolkit | `v1.20.2` | host package | **New pin** |
 | NVIDIA driver | branch r580 or newer, exact version TODO | host package | **New constraint** |
@@ -307,7 +308,7 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 | L14 | How long a FLUX.2 [klein] 4B edit takes on an L40S, alone or beside the LLM replicas | No source for this GPU; the card's "sub-second" names no hardware | Unknown |
 | L15 | Prices and latencies of the external image-editing API candidates | Only third-party comparison pages were read; no provider price list was checked, no account created, no call made | Unknown |
 | L16 | DeepSeek Harness 0.2.2-rc.1 has a headless mode and an SDK mode over stdio JSON-RPC, and a Python SDK that bundles the runtime for Linux x64 and arm64 | [cli-help.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/cli-help.md) (`dsh headless`, `dsh --profile sdk`); [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md) | Verified by source |
-| L17 | The harness SDK works for this use at the pinned version, with the PowerContext plugin. The SDK on PyPI is `0.2.2rc2`, the pin is `0.2.2-rc.1`, and the plugin's acceptance (row G8) was against the CLI | PyPI `deepseek-harness-sdk`; G8 | Unknown |
+| L17 | The harness SDK `0.2.2rc2` works for this use with the PowerContext plugin (decided placement, owner, 2026-11-27). The pinned CLI is `0.2.2-rc.1`, the plugin's acceptance (row G8) was against that CLI only, and the SDK's minimal profile omits parts of the base profile | PyPI `deepseek-harness-sdk`; G8; [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md). Never run | Unknown |
 | L18 | The harness loop with Qwen3-4B plans this task reliably: the right two tools, in order, with usable prompts | One correct single tool call was seen (K16). No run of the loop | Unknown |
 | L19 | PowerContext 1.6.0 has an HTTP API for scopes, sources, artifacts and prepared context | [http-api.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/develop/http-api.md); [interfaces.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/develop/interfaces.md) (`POST /v1/context/prepare`) | Verified by source |
 | L20 | How the CNCF keynote photo demo the owner refers to was built | No public description found (searched 2026-11-27). The design follows the owner's description | Unknown |
@@ -320,6 +321,10 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 | L27 | Inside an 11 GiB quota a Qwen3-4B replica has about 0.4 to 1.4 GiB of KV cache, against 1.13 GiB for one 8192-token context; so with L26 it may not start at `--max-model-len=8192` | 0.90 x 11 GiB, minus 7.5 GiB of weights, minus the 1 to 2 GiB `design.md` assumes for CUDA context and activations. The assumed overhead decides the outcome and was never measured | Inferred |
 | L28 | The `vllm-openai:v0.31.0` image contains the audio dependencies Whisper serving needs | The Dockerfile at v0.31.0 was searched for an audio extra and none was found; what the published image contains was not inspected | Unknown |
 | L29 | The Cloud profiles render with the decided quotas: `nvidia.com/gpumem` 11264 x 2, 18432 and 3072 MiB, with exact-path routes for `/v1/images/edits` and `/v1/audio/transcriptions` on the Gateway | virtual test `schema`, `crd-versions`, `namespace` for steps `vllm`, `image-model`, `speech` in `minimal` and `full`. A rendered quota says nothing about whether the workload fits in it | Verified by dry-run |
+| L30 | `deepseek-harness-sdk` `0.2.2rc2` exists, requires `deepseek-harness-runtime-bin==0.2.2rc2`, and that runtime is published for `manylinux_2_28` x86_64 and aarch64 (and macOS, Windows). No SDK release `0.2.2rc1` exists: PyPI lists `0.2.1rc2`, then `0.2.2rc2` | PyPI JSON metadata of both packages, read 2026-11-27 | Verified by source |
+| L31 | The runtime `0.2.2rc2` is the build of the upstream tag `dsh-v0.2.2-rc.2` | The tag exists and the version numbers match; no document states the mapping | Inferred |
+| L32 | Startup time and resident memory of the harness SDK runtime, alone and with several concurrent sessions | The runtime wheel is about 95 MiB; nothing else is known | Unknown |
+| L33 | The harness SDK's minimal profile can be run without its local execution tool. Upstream: the profile contains "local execution", "pins `danger-full-access`, so the platform-selected persistent shell can modify any path visible to the runtime; use a disposable checkout or container" | [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md). Whether a profile patch can remove it was not looked up | Unknown |
 
 ## Unknowns
 
@@ -348,7 +353,9 @@ are fallback triggers in [`design.md`](design.md).
 | L28 | Audio dependencies for Whisper in the `vllm-openai` image | P0 inference: start `whisper-turbo` and transcribe a clip |
 | L14 | Image-edit latency on the L40S | Same |
 | L15 | External image API prices and latency | Owner reads the chosen provider's price list; a first paid call |
-| L17 | Harness SDK at the pinned version with the PowerContext plugin | First run of the demo app's agent loop |
+| L17 | Harness SDK `0.2.2rc2` with the PowerContext plugin | First run of the demo app's agent loop |
+| L32 | Startup time and memory of the harness SDK runtime | Same, measured at 1 and at 4 concurrent sessions |
+| L33 | Removing the shell tool from the harness SDK profile | Read the bundle reference at the runtime's tag; try a profile patch |
 | L18 | Reliability of the harness loop with Qwen3-4B | Same, over a fixed set of instructions |
 | L20 | Implementation of the keynote demo the owner refers to | Owner, if a reference exists |
 
@@ -358,9 +365,9 @@ are fallback triggers in [`design.md`](design.md).
 
 | Status | Rows A to J | Rows K and L | All |
 | --- | --- | --- | --- |
-| Verified by source | 49 | 20 | 69 |
+| Verified by source | 49 | 21 | 70 |
 | Verified by dry-run | 15 | 4 | 19 |
 | Verified by local probe | 0 | 18 | 18 |
-| Inferred | 19 | 6 | 25 |
-| Unknown | 14 | 9 | 23 |
-| **Total** | 97 | 57 | 154 |
+| Inferred | 19 | 7 | 26 |
+| Unknown | 14 | 11 | 25 |
+| **Total** | 97 | 61 | 158 |

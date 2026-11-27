@@ -37,7 +37,7 @@ flowchart LR
   subgraph cluster
     GW[Agentgateway]
     APP[Demo app<br/>the one new piece of code]
-    DSH[DeepSeek Harness<br/>agent loop, driven through its SDK]
+    DSH[DeepSeek Harness<br/>agent loop, SDK runtime<br/>in the demo app's pod]
     PC[PowerContext + seekdb]
     OSB[OpenSandbox]
     SB[Sandbox pod<br/>Kata Containers]
@@ -105,31 +105,47 @@ One page, opened by the presenter with a token in the URL.
 
 ### Where the harness sits now
 
-The DeepSeek Harness was designed in as a terminal program on the developer's MacBook.
-**That placement no longer fits:** the entry point is a web application, and no person
-sits at a terminal in the request path.
+**Decided by the owner on 2026-11-27: the DeepSeek Harness is the agent loop, embedded
+through its SDK and running in the cluster** ([`design.md`](design.md), section 10).
 
-The harness itself still fits. It ships a headless mode and an SDK mode ("serve SDK
-clients over stdio JSON-RPC"), and a Python SDK that bundles the runtime for Linux x64 and
-arm64 [L16]. The proposal:
+The harness was designed in as a terminal program on the developer's MacBook. That
+placement no longer fits: the entry point is a web application, and no person sits at a
+terminal in the request path. The harness itself still fits. It ships an SDK mode ("serve
+SDK clients over stdio JSON-RPC") and a Python SDK that bundles the runtime for Linux x64
+and arm64 [L16, L30].
 
-**The harness stays the agent loop and moves into the cluster.** The demo app starts it
-through the SDK, one harness session per audience session, and passes it the instruction.
-The harness calls the model through Agentgateway, calls tools through MCP, and uses
-PowerContext for memory, as before.
+How it is used:
 
-| Option | Agent loop | For | Against |
-| --- | --- | --- | --- |
-| **A (proposed)** | DeepSeek Harness, embedded through its SDK | Keeps "one layer, one project" and the layer table unchanged. Tool loop, sessions and the PowerContext plugin come from upstream | The SDK on PyPI is `0.2.2rc2`, the pin is the CLI `0.2.2-rc.1`; the PowerContext plugin was accepted against the CLI only [L17]. A coding harness is heavier than this task needs. Startup time and memory per session are unknown |
-| B | kagent, promoted from optional to the required path | An in-cluster agent runtime is the natural fit for a web entry point | Changes the layer table: the harness layer goes away or becomes dev-only. kagent needs PostgreSQL (`compatibility.md`, H3). Not evaluated here |
-| C | A tool-calling loop written in the demo app | Smallest and fastest; about a hundred lines | Removes the Agent Harness layer from the demo. The project would no longer compose that layer; it would write it |
+- The demo app imports the SDK (`deepseek-harness-sdk`). The SDK starts the bundled `dsh`
+  runtime as a child process of the demo app, in the demo app's pod, and keeps it for
+  reuse. There is no separate harness Deployment.
+- One harness session per audience session; the session id is what makes a follow-up
+  continue.
+- The harness calls the model through Agentgateway, calls its two tools through MCP, and
+  uses PowerContext for memory, as in the earlier design. Only its location and its
+  driver changed.
+- It is to be configured for an unattended, multi-tenant setting: no shell or file tools
+  of its own (only the two tools in section 3; see the caveat below), its own harness home on the pod's volume, and
+  the default upload of session-log events to DeepSeek switched off [L25].
 
-This is an **owner decision**: it touches the "one layer, one project" choice. Until it is
-made, the rest of this document assumes A.
+**Known caveats, to be checked on real hardware** (also risks R18 to R21 in `design.md`):
 
-Under A the harness must be configured for an unattended, multi-tenant setting: no shell
-or file tools of its own (only the two tools in section 3), a separate harness home per
-deployment, and the default upload of session-log events to DeepSeek switched off [L25].
+| Caveat | What is known | Checked by |
+| --- | --- | --- |
+| SDK version against the pinned CLI | The pin is the CLI `0.2.2-rc.1`. No SDK was published for that release; the nearest is `deepseek-harness-sdk==0.2.2rc2`, which bundles runtime `0.2.2rc2` [L30]. The runtime in the request path is therefore one release candidate past the pin | First run of the agent loop [L17] |
+| PowerContext plugin | PowerContext 1.6.0 documents acceptance of its plugin against the CLI `0.2.2-rc.1` only and says not to infer support for other releases (`compatibility.md`, G8). Nothing covers the SDK runtime or the SDK's minimal profile, which leaves out parts of the base profile [L17] | Install the plugin into the SDK's harness home; `/pc doctor` or its equivalent; write and read one memory |
+| Startup time and memory | Unknown. The runtime wheel is about 95 MiB; nothing is known about its resident memory, its start time, or how either grows with concurrent sessions in one runtime [L32] | Measure in the Local option first: start, first response, memory at 1 and at 4 concurrent sessions |
+| Its own shell tool | The SDK's minimal profile contains local execution and pins full access; upstream says to run it in a disposable checkout or container [L33]. The design wants the agent to have only the two tools of section 3. Whether the profile can be patched to drop local execution was not checked. Until it is, the harness's shell runs in the demo application's pod, next to the application's credentials | Read the bundle reference at the runtime's tag; try a profile patch. If it cannot be removed, run the runtime in its own locked-down container |
+| Fit for the task | A coding harness is heavier than "plan an image edit with two tools". Whether its loop with Qwen3-4B picks the right tools in order is unknown [L18] | A fixed set of instructions through the loop |
+
+**Fallbacks if those checks fail**, kept from the options the decision was made among:
+
+| Fallback | Agent loop | Cost |
+| --- | --- | --- |
+| B | kagent, promoted from optional to the required path | Changes the layer table: the harness layer goes away or becomes dev-only. kagent needs PostgreSQL (`compatibility.md`, H3). Not evaluated here |
+| C | A tool-calling loop written in the demo app | Removes the Agent Harness layer from the demo: the project would write that layer instead of composing it. About a hundred lines |
+
+Either would need a new owner decision.
 
 ## 3. Request sequence
 
@@ -309,7 +325,8 @@ queue"; it must stay thin enough to read in one sitting.
 - `POST /api/jobs`, job status, the gallery, one WebSocket channel.
 - A bounded in-memory job queue and the per-session limits.
 - Calling speech to text and image editing through Agentgateway.
-- Starting and driving the harness through its SDK; the `edit_image` MCP tool.
+- Starting and driving the harness through its SDK, as a child process in the app's own
+  pod; the `edit_image` MCP tool.
 - Creating, filling, emptying and deleting sandboxes through the OpenSandbox SDK,
   including the small warm pool.
 - The infrastructure panels: a fixed list of Prometheus queries, passed through to the
@@ -344,6 +361,7 @@ decision; the PowerContext image already sets the precedent of building on the n
 | **Content safety of outputs** | **Hold-for-approval is on by default**: no image reaches the wall until the presenter taps approve. Automatic output filtering is not relied on: whether vLLM-Omni applies the filters shipped with FLUX.2 klein is unknown, and no moderation model is in the stack |
 | **Privacy of audience faces** | See below |
 | **Abuse**: floods, oversized or malformed uploads, prompt injection | Rate limits and caps (section 4); body size limit; uploads are parsed only inside a sandbox with no egress; the agent has two tools and no credentials; the presenter can pause intake and rotate the event code |
+| **The harness runtime** is slow to start, heavy, or its PowerContext plugin does not load under the SDK | Start the runtime when the demo app starts, not on the first job. Measure memory before choosing the concurrency limit. If the plugin does not load, read and write the turn records through PowerContext's HTTP API from the demo app [L19]. Fallbacks B and C in section 2 |
 | **A component fails on stage** | Rehearse a ladder: image model down in Cloud, switch the `image-edit` route to the external API; harness fails, show the recorded run |
 | **Recorded fallback** | Record one complete run in rehearsal: the phone, the wall and the infrastructure view. The big-screen page has a replay mode that shows stored results and their recorded events, **labelled "recorded"**. Never present the replay as live |
 
@@ -375,8 +393,11 @@ here is legal advice.
 
 ## 8. Open decisions for the owner
 
-1. **Agent loop:** the harness embedded through its SDK (A, proposed), kagent (B), or a
-   loop in the demo app (C). Section 2.
+1. **Decided 2026-11-27: the agent loop is the DeepSeek Harness through its SDK, in the
+   cluster** (section 2). Opened by it: **which harness release to standardise on.** The
+   SDK that exists (`0.2.2rc2`) is not the CLI release the PowerContext plugin was
+   accepted against (`0.2.2-rc.1`); accept the mismatch and test it, or wait for a
+   matching pair.
 2. **Public entry:** tunnel or public listener, and for Cloud the change to "nothing is
    published" in `design.md`. Section 4.
 3. **Hold-for-approval by default**, and who approves on stage.

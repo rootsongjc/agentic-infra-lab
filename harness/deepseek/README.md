@@ -8,14 +8,29 @@ Upstream has only pre-releases so far. `versions.yaml` pins `dsh-v0.2.2-rc.1`, w
 the newest one: it is the release PowerContext v1.6.0 documents its plugin acceptance
 against (see [`../../docs/compatibility.md`](../../docs/compatibility.md), row G8).
 
-## Placement: superseded, decision open
+## Placement: in the cluster, through the SDK
+
+Decided by the owner on 2026-11-27. The demo application imports the Python SDK
+(`deepseek-harness-sdk==0.2.2rc2`), which starts the bundled `dsh` runtime as a child
+process in the application's pod and drives it over stdio JSON-RPC. What will live in
+this directory: the SDK profile patch (model endpoint at Agentgateway, the two MCP tools,
+no shell or file tools, session-log upload off), the PowerContext plugin setup, and the
+agent's system prompt.
+
+Caveats recorded with the decision, to be checked on real hardware
+([`../../docs/demo.md`](../../docs/demo.md), section 2;
+[`../../docs/design.md`](../../docs/design.md), risks R18 to R21):
+
+- The SDK's runtime is `0.2.2rc2`; the pin above is the CLI `0.2.2-rc.1`, and no SDK was
+  published for that release (`compatibility.md`, L30).
+- The PowerContext plugin was accepted against the CLI `0.2.2-rc.1` only (G8); nothing
+  covers the SDK runtime (L17).
+- Startup time and memory of the runtime are unknown (L32).
+- The SDK's minimal profile includes a shell tool with full access; whether it can be
+  removed is unknown (L33).
 
 The section below describes the earlier design, in which a person drove the harness from
-a terminal on the MacBook. With the live photo-editing demo the entry point is a web
-page, and the proposal is to run the harness in the cluster through its SDK
-(`dsh --profile sdk`, or the `deepseek-harness-sdk` Python package). See
-[`../../docs/demo.md`](../../docs/demo.md), section 2, for the options and what is
-unknown about them (`compatibility.md`, L16 to L18).
+a terminal on the MacBook. It is kept as the record of that design.
 
 ## Reaching the cluster
 

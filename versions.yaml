@@ -311,6 +311,20 @@ harness:
       acceptance against 0.2.2-rc.1 only and says not to infer support for another DSH
       release from that result.
     npm_package: "@deepseek-ai/dsh@0.2.2-rc.1"
+    # How the harness is actually run since the owner's decision of 2026-11-27: embedded in
+    # the demo application through the Python SDK, in the cluster (docs/demo.md, section 2).
+    sdk:
+      python_package: "deepseek-harness-sdk==0.2.2rc2"
+      bundles: "deepseek-harness-runtime-bin==0.2.2rc2"   # dsh runtime; wheels for manylinux_2_28 x86_64 and aarch64
+      pin_reason: >-
+        The SDK release nearest to the pinned CLI. No SDK was published for 0.2.2-rc.1 (PyPI
+        has 0.2.1rc2, then 0.2.2rc2), so the runtime in the request path is one release
+        candidate past the CLI pin above.
+      evidence:
+        exists_with_linux_runtime: "Verified by source (PyPI metadata, 2026-11-27); compatibility.md L30"
+        works_with_powercontext_plugin: "Unknown; the plugin was accepted against the CLI 0.2.2-rc.1 only; compatibility.md L17"
+        startup_time_and_memory: "Unknown; compatibility.md L32"
+        can_run_without_its_shell_tool: "Unknown; compatibility.md L33"
 
 # Cloud GPU budget, decided by the owner on 2026-11-27 (docs/design.md, section 6). A paper
 # budget: nothing was measured. Quotas are HAMi `nvidia.com/gpumem`, in MiB, as set in the

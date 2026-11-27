@@ -19,8 +19,9 @@ as the record of the earlier shape with the changes marked:
 ## Topology
 
 - **Developer MacBook**: ran the agent harness (DeepSeek Harness) in the earlier design.
-  With the web demo, the harness is proposed to run in the cluster instead (open
-  decision, [`demo.md`](demo.md) section 2); the MacBook remains the operator's machine.
+  By owner decision of 2026-11-27 the harness runs in the cluster, embedded in the demo
+  application through its SDK ([`demo.md`](demo.md) section 2); the MacBook remains the
+  operator's machine.
 - **Two Vultr servers** forming one Kubernetes cluster, with one GPU (1x L40S 48 GB)
   between them. K3s with Traefik disabled is preferred; kubeadm is the fallback if
   Kata Containers or HAMi misbehave on K3s containerd. Vultr VKE is not used because
@@ -35,7 +36,7 @@ owner decision.
 
 | Layer | Project | Role in the lab |
 | --- | --- | --- |
-| Agent Harness | DeepSeek Harness | The agent loop. Was: drives the task from the MacBook. Proposed: driven by the demo app through its SDK, in the cluster |
+| Agent Harness | DeepSeek Harness | The agent loop, embedded through its SDK and running in the cluster as part of the demo application's pod. Was: a terminal program on the MacBook |
 | Agent Control Plane | kagent | Optional module (`full` profile); not on the harness's required path |
 | AI & Agent Gateway | Agentgateway | Single entry point for model traffic; calls the llm-d EPP |
 | Context Runtime | PowerContext | Memory and session context; the harness talks to it directly |
@@ -137,8 +138,10 @@ and a full logging platform.
 The full list of open decisions is in [`design.md`](design.md), section 9. The ones that
 come from this document:
 
-- Where the agent loop runs now that the entry point is a web application
-  ([`demo.md`](demo.md), section 2), and how audience phones reach the demo.
+- How audience phones reach the demo ([`demo.md`](demo.md), section 4).
+- Whether the harness SDK release that exists works with the PowerContext plugin, which
+  was accepted against another release ([`demo.md`](demo.md), section 2). Where the
+  agent loop runs was decided on 2026-11-27.
 - Whether an 11 GiB slice is enough for an LLM replica with an 8192-token context. The
   GPU split itself was decided on 2026-11-27 ([`design.md`](design.md), section 6).
 - Whether MCP traffic to OpenSandbox transits Agentgateway or goes directly.

@@ -50,7 +50,7 @@ What is real, simulated, substituted or absent in each, layer by layer, is in
 
 | Layer | Project | Notes |
 | --- | --- | --- |
-| Agent Harness | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | The agent loop. Was planned on the developer's MacBook; with the web demo it is proposed to run in the cluster through its SDK (open decision) |
+| Agent Harness | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | The agent loop, embedded through its SDK and running in the cluster with the demo application. Was planned as a terminal program on the developer's MacBook |
 | Agent Control Plane | [kagent](https://github.com/kagent-dev/kagent) | Optional module, not on the harness's required path |
 | AI & Agent Gateway | [Agentgateway](https://github.com/agentgateway/agentgateway) | Single gateway, single replica; calls the llm-d EPP |
 | Context Runtime | [PowerContext](https://github.com/oceanbase/powercontext) | Single instance, accessed directly by the harness |
@@ -95,8 +95,8 @@ application hands each request to the agent loop, which uses three paths:
 
 This replaces the earlier arrangement, in which a person drove the harness from a
 terminal on the developer's MacBook; the three paths inside the cluster are the same.
-Where the agent loop runs, and how phones reach the page, are open decisions
-([`docs/demo.md`](docs/demo.md)). The operator still reaches the cluster with `kubectl`,
+The agent loop is the DeepSeek Harness, run in the cluster through its SDK. How phones
+reach the page is an open decision ([`docs/demo.md`](docs/demo.md)). The operator still reaches the cluster with `kubectl`,
 using a kubeconfig fetched from the K3s server.
 
 Prometheus scrapes the components and Grafana displays them. kagent is optional and
@@ -195,7 +195,7 @@ versions.yaml     Pinned upstream versions, chart versions and image tags
 hack/             The virtual test
 infra/            Terraform for Vultr, Kubernetes bootstrap
 components/       One directory per in-cluster component: values files and manifests
-harness/          Agent harness configuration (placement under review, see docs/demo.md)
+harness/          Agent harness configuration (runs in the cluster through its SDK, see docs/demo.md)
 profiles/         local, minimal, full, external-api: ordered install steps per profile
 experiments/      The three experiments
 dashboards/       Grafana dashboards
@@ -208,7 +208,7 @@ docs/             Architecture, design, deployment options, demo, compatibility 
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
 | Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo). Plans, with open decisions for the owner |
-| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (154 claims: 69 verified by source, 19 by dry-run, 18 by a one-off local probe, 25 inferred, 23 unknown) |
+| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (158 claims: 70 verified by source, 19 by dry-run, 18 by a one-off local probe, 26 inferred, 25 unknown) |
 | Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
 | Local option | Feasibility probed once on a Mac Mini in a throwaway VM; PowerContext not tried; not validated as a whole |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |

@@ -50,7 +50,7 @@ two options; see section 8.
 | Speech to text | Whisper on vLLM, in a 3 GiB slice | Typed or dictated text by default; optional native or external STT (section 6) | **Substituted** |
 | Context runtime and database | PowerContext 1.6.0 + embedded seekdb | The same manifest; the arm64 image build is untried [K20] | **Real, unverified** |
 | Metrics | kube-prometheus-stack 93.11.1 | The same chart, trimmed (section 3) | **Real, trimmed** |
-| Agent harness | DeepSeek Harness | The same | **Real** (its place in the request path changes for both options, see `demo.md`) |
+| Agent harness | DeepSeek Harness, through its SDK, in the demo application's pod | The same; the SDK bundles an arm64 Linux runtime [L30] | **Real** (untried in both; see `demo.md` section 2) |
 | Agent control plane | kagent (`full` only) | Not deployed | **Absent** |
 | Cloud provisioning | Terraform on Vultr | Lima on the Mac | **Substituted** |
 
@@ -128,7 +128,7 @@ Inside the 7 GiB VM, by Kubernetes memory request:
 | of which EPP | 256 Mi | 56 Mi | Trimmed from 1 Gi |
 | of which OpenSandbox server | 256 Mi | 187 Mi | Trimmed from 512 Mi |
 | PowerContext + embedded seekdb | 2048 Mi | **not run** | Request from the shared manifest; real use unknown [K20] |
-| Demo app (not written yet) | 256 Mi | - | Planned |
+| Demo app (not written yet) | 256 Mi | - | Planned. It now also hosts the harness SDK runtime, whose memory is unknown [L32]; this row is a placeholder |
 | Two concurrent Kata sandboxes | 1664 Mi | VM "used" rose by 0.8 GiB; each QEMU process 0.36 GiB resident | 512 Mi limit plus 320 Mi RuntimeClass overhead each |
 | **Total requests** | **6024 Mi** | | Leaves about 0.9 GiB of the VM for K3s beyond what requests cover |
 

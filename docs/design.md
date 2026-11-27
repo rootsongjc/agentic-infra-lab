@@ -17,9 +17,10 @@ All values and manifests referenced below exist in this repository and are label
 > application, described in [`demo.md`](demo.md); it **replaces** the terminal-driven
 > coding-agent task this document was written around. The parts that describe the harness
 > on the MacBook (sections 3.11 and 5, the `demo` step in section 4) are kept as the record of
-> that earlier design and are marked where they are superseded. They have not been
-> rewritten, because where the agent loop runs is an open owner decision (`demo.md`,
-> section 2).
+> that earlier design and are marked where they are superseded. Since the owner's
+> decision that the harness runs in the cluster through its SDK (section 10), section
+> 3.11 leads with the new placement; the request paths in section 5 still start from the
+> MacBook and are to be redrawn when the demo application exists.
 
 ## 1. Topology
 
@@ -297,14 +298,29 @@ custom image build is acceptable (section 9).
 | Resources | Chart defaults |
 | Verified after install | Controller and UI `Ready`; the default `ModelConfig` is accepted |
 
-### 3.11 DeepSeek Harness (MacBook)
+### 3.11 DeepSeek Harness (in the cluster, through its SDK)
 
-> Superseded placement. With a web application as the entry point, nobody sits at a
-> terminal in the request path. The proposal in [`demo.md`](demo.md), section 2, keeps the
-> harness as the agent loop but runs it in the cluster, driven through its SDK; that is an
-> open owner decision. The text below describes the earlier design.
+Decided by the owner on 2026-11-27 (section 10): the harness is the agent loop of the
+demo, embedded through its SDK and running in the cluster. Details and caveats:
+[`demo.md`](demo.md), section 2.
 
-Not in the cluster. `@deepseek-ai/dsh@0.2.2-rc.1` (needs Node 24.9 or newer), configured
+| | |
+| --- | --- |
+| Install | Python package `deepseek-harness-sdk==0.2.2rc2`, a dependency of the demo application. It pulls `deepseek-harness-runtime-bin==0.2.2rc2`, which carries the `dsh` runtime for Linux x64 and arm64 [L30]. No chart, no image of its own |
+| Where it runs | As a child process of the demo application, in that application's pod (not yet in any profile). The SDK starts `dsh` in its SDK profile and talks to it over stdio JSON-RPC [L16] |
+| Model | Agentgateway, `http://inference-gateway.inference.svc.cluster.local/v1`, OpenAI-compatible [G10] |
+| Tools | The OpenSandbox MCP server and the demo application's `edit_image` tool, over MCP. Intended: no shell or file tools of its own; the SDK's minimal profile includes local execution, and whether it can be removed is unknown [L33] |
+| Memory | The PowerContext plugin, installed into the harness home on the pod's volume [G9] |
+| Settings that matter | Session-log upload to DeepSeek off [L25]; a harness home that is not shared with anything else |
+| Verified after install | The runtime starts; one instruction produces the expected two tool calls; a follow-up in the same session gets its context from PowerContext |
+
+**Version caveat.** The pin of this layer was the CLI `0.2.2-rc.1`, chosen because the
+PowerContext plugin was accepted against it [G8]. No SDK exists for that release; the SDK
+pin is `0.2.2rc2`. The runtime in the request path is therefore not the release the
+plugin was accepted against. Unknown until run [L17]; risks R18 to R21.
+
+The earlier design, kept as the record of what was planned before the demo changed: the
+harness ran on the developer's MacBook, not in the cluster. `@deepseek-ai/dsh@0.2.2-rc.1` (needs Node 24.9 or newer), configured
 with a custom model API of protocol `openai-completions` whose base URL is the
 port-forwarded gateway [G10], the OpenSandbox MCP server over stdio [F4], and the
 PowerContext plugin [G8].
@@ -646,6 +662,10 @@ not have added evidence about GPU, Kata or KVM anyway.
 | R7 | Port-forward is not good enough for streaming or concurrency | Streams cut off; errors under 2 to 4 agents | NodePort restricted by the Vultr firewall to the owner's address, an SSH tunnel, or a WireGuard link. Owner decision |
 | R8 | The `kata-qemu-runtime-rs` class does not suit OpenSandbox [E9, E10] | Sandbox pods fail in ways specific to the Rust runtime | Enable the Go `qemu` shim as well and point OpenSandbox at `kata-qemu` |
 | R9 | Routing parameters are uncalibrated | - | The prefix-cache filter's default throughput constant was calibrated upstream for Qwen3-32B on H100; llm-d ships a calibration tool. Affects experiment 1's routing comparison, not correctness |
+| R18 | The SDK's runtime (`0.2.2rc2`) is not the pinned CLI release (`0.2.2-rc.1`) and behaves differently from what was looked up [L17, L30] | Configuration keys, profiles or the MCP setup documented at the pinned tag do not work in the SDK runtime | Read the docs at the runtime's own tag and re-pin the layer to it, with the evidence; or wait for a matching SDK and CLI pair |
+| R19 | The PowerContext plugin does not work in the SDK runtime: it was accepted against the CLI `0.2.2-rc.1` only, and the SDK's minimal profile omits parts of the base profile [G8, L17] | The plugin does not install or load; no memory is written or prepared | The demo application reads and writes turn records through PowerContext's HTTP API [L19]; the harness then runs without the plugin |
+| R20 | The harness runtime is too slow to start or too large for the demo application's pod, or does not hold several sessions at once [L32] | First response takes many seconds; memory grows per session; the Local budget is exceeded | Start it with the application; cap concurrent sessions; one runtime per session only if needed. If it cannot be made to fit: fallbacks B (kagent) or C (a loop in the application), `demo.md` section 2, by a new owner decision |
+| R21 | The harness's own shell tool cannot be switched off in the SDK profile, so model-directed commands could run in the demo application's pod [L33] | The profile patch that removes local execution is rejected or ignored | Run the runtime in a separate container without credentials or egress; or fallback C, where the loop has only the two tools by construction |
 | R10 | Upper layers move fast | New DeepSeek Harness or PowerContext releases | Pins change only with new evidence in `compatibility.md` |
 | R11 | Experiment 2's Kata overhead metric may not exist under the Rust runtime [E11] | `kata-monitor` does not export it | Measure the overhead another way, or use the Go shim for that experiment |
 | R12 | A floating image tag in the Kata chart (`quay.io/kata-containers/kubectl:latest`) | - | Resolve to a digest at bootstrap and record it |
@@ -684,8 +704,8 @@ not have added evidence about GPU, Kata or KVM anyway.
 Decisions opened by the two deployment options and the new demo are listed where they
 arise: [`deployment-options.md`](deployment-options.md), section 10 (VM route for Local,
 image provider, Cloud GPU budget with the image model, the `external-api` profile) and
-[`demo.md`](demo.md), section 8 (where the agent loop runs, public entry, approval and
-privacy terms, the demo application). Decision 3 above (access from the MacBook) now
+[`demo.md`](demo.md), section 8 (which harness release to standardise on, public entry,
+approval and privacy terms, the demo application). Decision 3 above (access from the MacBook) now
 concerns the operator only. Decisions 4, 7 and 10 also affect the demo.
 
 ## 10. Recorded decisions
@@ -696,4 +716,5 @@ concerns the operator only. Decisions 4, 7 and 10 also affect the demo.
 | 2026-11-27 | Owner | **The main demo is live and interactive, not a chat and not a terminal session.** An audience member scans a QR code, photographs the venue, says or types an instruction, and the edited image appears on the big screen. This replaces the five-step coding-agent task as the representative workload. Design: [`demo.md`](demo.md). |
 | 2026-11-27 | Owner | **In Local, image editing goes through an external API and only a small model runs locally.** Which provider is still open. |
 | 2026-11-27 | Owner | **Cloud GPU budget: option A.** One L40S 48 GB carries two LLM replicas at 11 GiB each, image editing at 18 GiB and speech at 3 GiB: 43 GiB in HAMi quotas (section 6). This replaces two replicas at 20 GiB. It is a paper budget and unmeasured; in particular 11 GiB may be too little for an 8192-token context (risk R14). The other options (one replica, a larger GPU, image editing through an external API, speech off the GPU) stay listed as fallbacks if measurement disagrees: [`deployment-options.md`](deployment-options.md), section 7. |
+| 2026-11-27 | Owner | **Agent loop: the DeepSeek Harness, embedded through its SDK, running in the cluster.** It replaces the harness as a terminal program on the developer's MacBook; the layer table keeps its Agent Harness row (section 3.11, [`demo.md`](demo.md) section 2). Known caveats, kept visible as risks R18 to R21 and to be checked on real hardware: the SDK release (`0.2.2rc2`) is not the pinned CLI pre-release (`0.2.2-rc.1`); the PowerContext plugin was accepted against the CLI only; startup time and memory are unknown. A fourth caveat was added when recording this: the SDK profile's own shell tool (R21). kagent on the required path and a loop written in the demo application stay listed as fallbacks. |
 | 2026-11-27 | Owner | **Gap G1: stay on Kubernetes 1.37.** OpenSandbox 1.2.1 declares Kubernetes v1.34 as its maximum and llm-d v1.0.0 needs 1.35 or newer, so no version is inside both ranges. The gap is accepted; OpenSandbox on 1.37 is validated on real hardware later, as an early check in the roadmap's P0 phase. Until that test has run it stays **Unknown** [A11], and the virtual test keeps reporting the range check as SKIP. If the test fails, the fallbacks are R2 in section 8. |

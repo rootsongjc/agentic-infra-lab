@@ -39,7 +39,8 @@ llm-d behind Agentgateway v1.7.0, Kata overhead metrics), on arm64 only.
 ## P0: Decisions the next steps wait for
 
 From `deployment-options.md` section 10 and `demo.md` section 8. The ones that block
-work: where the agent loop runs; the external
+work: the LLM context length under the 11 GiB quota; which harness release to
+standardise on; the external
 image provider for Local; how audience phones reach the demo; the privacy terms.
 
 ## P0: Local option end to end
@@ -52,6 +53,12 @@ app. Everything simulated stays labelled as simulated.
 ## P0: The demo application
 
 The one piece of new code (`demo.md`, section 6). Written against the Local option first.
+Its first milestone is the agent loop on its own: the DeepSeek Harness started through
+its SDK, with the PowerContext plugin, answering one instruction with the expected tool
+calls. That settles the caveats recorded with the decision (SDK release against the
+pinned CLI, the plugin under the SDK, startup time and memory, the profile's own shell
+tool; `design.md` R18 to R21)
+before anything is built on top.
 
 ## P0: Infrastructure compatibility
 
