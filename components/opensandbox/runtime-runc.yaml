@@ -1,0 +1,36 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md section 3.2. Evidence: docs/compatibility.md, section M.
+#
+# Sandbox runtime: runc (the cluster default; no isolation beyond a container).
+# Layered on top of components/opensandbox/values.yaml when the profile's sandbox runtime is
+# `runc`. The three runtime-*.yaml files are identical except for [secure_runtime]; the
+# virtual test checks that (check `sandbox-runtime`). `configToml` replaces the chart's
+# complete default config.
+# No [secure_runtime] section: sandbox pods get no RuntimeClass and share the node's
+# kernel. The baseline of experiment 2 and the fallback where nothing else can be
+# installed; not meant for code derived from audience input.
+opensandbox-server:
+  configToml: |
+    [server]
+    host = "0.0.0.0"
+    port = 80
+    api_key = ""
+
+    [log]
+    level = "INFO"
+
+    [runtime]
+    type = "kubernetes"
+    execd_image = "docker.io/opensandbox/execd:release-1.2.1"
+
+    [kubernetes]
+    kubeconfig_path = ""
+    namespace = "opensandbox"
+    informer_resync_seconds = 300
+    informer_watch_timeout_seconds = 60
+    workload_provider = "batchsandbox"
+    batchsandbox_template_file = "/etc/opensandbox/example.batchsandbox-template.yaml"
+
+    [egress]
+    image = "docker.io/opensandbox/egress:release-1.2.1"
+    mode = "dns+nft"

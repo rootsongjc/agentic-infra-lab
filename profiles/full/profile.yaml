@@ -2,11 +2,21 @@
 # UNVALIDATED ON REAL HARDWARE. Steps are in install order; see docs/design.md.
 profile: full
 description: minimal plus kagent (optional agent control plane) and all experiments.
+# Sandbox runtime: which container runtime OpenSandbox gives sandbox pods. A pluggable choice,
+# not a fixed layer (docs/design.md, section 3.2). The first entry is the default; select
+# another with `make <target> SANDBOX_RUNTIME=<name>`. Steps marked `runtime: [...]` are
+# installed only for those runtimes, and `<runtime>` in a path is replaced by the selection.
+# Owner decision 2026-11-27: gVisor is the default in every profile; Kata is an opt-in
+# (SANDBOX_RUNTIME=kata, needs KVM on the node); runc is the baseline of experiment 2.
+sandbox_runtimes: [gvisor, kata, runc]
 steps:
+  - {id: namespaces, target: bootstrap, manifests: [components/namespaces/manifests/namespaces.yaml, profiles/full/manifests/namespaces.yaml]}
   - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
   - {id: inference-extension-crds, target: bootstrap, crds: gateway-api-inference-extension}
   - {id: kata, target: bootstrap, component: kata-containers, release: kata-deploy, namespace: kube-system,
+     runtime: [kata],
      values: [components/kata/values.yaml]}
+  - {id: gvisor, target: bootstrap, manifests: [components/gvisor/manifests/runtimeclass.yaml], runtime: [gvisor]}
   - {id: hami, target: bootstrap, component: hami, release: hami, namespace: kube-system,
      values: [components/hami/values.yaml]}
   - {id: monitoring, target: deploy, component: monitoring, release: monitoring, namespace: monitoring,
@@ -18,10 +28,14 @@ steps:
      values: [components/agentgateway/values.yaml]}
   - {id: gateway, target: deploy, manifests: [components/agentgateway/manifests/gateway.yaml]}
   - {id: vllm, target: deploy, manifests: [components/vllm/manifests/vllm.yaml]}
+  - {id: image-model, target: deploy, manifests: [components/vllm-omni/manifests/flux2-klein.yaml]}
+  - {id: speech, target: deploy, manifests: [components/vllm/manifests/whisper.yaml]}
   - {id: llm-d, target: deploy, component: llm-d, release: qwen3-4b, namespace: inference,
      values: [components/llm-d/values.yaml]}
+  - {id: sandbox-network-policy, target: deploy, manifests: [components/opensandbox/manifests/sandbox-network-policy.yaml]}
   - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,
-     values: [components/opensandbox/values.yaml]}
+     runtime_namespaces: [opensandbox],
+     values: [components/opensandbox/values.yaml, components/opensandbox/runtime-<runtime>.yaml]}
   - {id: powercontext, target: deploy, manifests: [components/powercontext/manifests/powercontext.yaml]}
   - {id: kagent-crds, target: deploy, component: kagent, chart: crds, release: kagent-crds, namespace: kagent}
   - {id: kagent, target: deploy, component: kagent, release: kagent, namespace: kagent,

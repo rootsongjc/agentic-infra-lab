@@ -1,0 +1,15 @@
+# UNVALIDATED AS A WHOLE. Rendered and schema-checked by `make virtual-test`; exercised once
+# in a throwaway Lima VM on the Mac Mini (docs/deployment-options.md, section 9).
+# Design rationale: docs/deployment-options.md. Evidence: docs/compatibility.md, section K.
+#
+# Layered on top of components/opensandbox/values.yaml for the local profile: smaller server
+# requests. The rest (every sandbox pod is a Kata pod) is unchanged.
+opensandbox-server:
+  server:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi

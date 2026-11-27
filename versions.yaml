@@ -5,8 +5,11 @@
 #     2026-11-26 from chart metadata, release notes and source at the pinned tags.
 #   - The set below is the newest one for which docs/compatibility.md has evidence. Three
 #     pins differ from "latest upstream tag"; each carries a `pin_reason`.
-#   - Nothing here has run on a GPU, under KVM, or on a real cluster. `make virtual-test`
-#     consumes this file (charts, manifests, images) and checks it offline.
+#   - Nothing here has run on a GPU or on the cloud target. `make virtual-test` consumes
+#     this file (charts, manifests, images) and checks it offline.
+#   - Pins added on 2026-11-27 for the Local option and the photo-editing demo are marked.
+#     Some of them were used once in a feasibility probe on a Mac Mini
+#     (docs/deployment-options.md, section 9); that is not validation.
 #
 # Schema used by hack/virtual_test.py:
 #   chart:      {oci: <ref>} | {repo: <url>, name: <chart>} | {git: <repo url>, ref: <tag>, path: <dir>}
@@ -71,8 +74,17 @@ crds:
       - https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v1.6.2/v1-manifests.yaml
 
 components:
+  gvisor:
+    layer: Sandbox runtime (the default in every profile; owner decision 2026-11-27)
+    repo: https://github.com/google/gvisor
+    version: "release-20261123.1"
+    # No chart and no image: binaries placed on the node at bootstrap, plus the containerd
+    # drop-in in components/gvisor/node/. Used in the local probe (compatibility.md, M3).
+    node_binaries:
+      x86_64: https://storage.googleapis.com/gvisor/releases/release/20261123.1/x86_64/gvisor.tar.bz2
+      aarch64: https://storage.googleapis.com/gvisor/releases/release/20261123.1/aarch64/gvisor.tar.bz2
   kata-containers:
-    layer: Container Runtime
+    layer: Sandbox runtime (opt-in, SANDBOX_RUNTIME=kata; needs KVM on the node)
     repo: https://github.com/kata-containers/kata-containers
     version: "4.4.0"
     chart:
@@ -112,6 +124,25 @@ components:
       version: "v1.0.0"
     images:
       - ghcr.io/llm-d/llm-d-router-endpoint-picker:v1.0.0
+  llm-d-inference-sim:
+    layer: Inference Engine stand-in (local profile only; simulated, not inference)
+    repo: https://github.com/llm-d/llm-d-inference-sim
+    version: "v1.2.0"
+    # No chart used: the in-repo chart (0.1.0) is unpublished and always adds a vLLM render
+    # sidecar. profiles/local/manifests/llm-d-sim.yaml runs the image directly.
+    images:
+      - ghcr.io/llm-d/llm-d-inference-sim:v1.2.0
+  vllm-omni:
+    layer: Inference Engine, image output (cloud profiles minimal and full)
+    repo: https://github.com/vllm-project/vllm-omni
+    version: "v0.30.0"
+    latest_upstream: "v0.34.0"
+    pin_reason: >-
+      Not the latest. v0.30.0 is the vllm-omni image the llm-d v1.0.0 omni-serving guide
+      ships for /v1/images/edits; same rule as the vLLM pin. That guide serves another model
+      on a whole GPU; FLUX.2 klein in an 18 GiB HAMi slice is untested (compatibility L9).
+    images:
+      - docker.io/vllm/vllm-omni:v0.30.0
   agentgateway:
     layer: AI & Agent Gateway
     repo: https://github.com/agentgateway/agentgateway
@@ -251,20 +282,95 @@ source_checks:
     regex: "k8s.io/kubernetes => github.com/k3s-io/kubernetes (v[0-9.]+)-k3s"
     expect: "v1.37.2"
 
+  - id: llm-d-guide-vllm-omni-image
+    describe: llm-d v1.0.0 omni-serving recipe ships the pinned vLLM-Omni image tag
+    url: https://raw.githubusercontent.com/llm-d/llm-d/v1.0.0/guides/recipes/modelserver/components/images/gpu-vllm-omni/release/kustomization.yaml
+    regex: "newTag: (\\S+)"
+    expect: "v0.30.0"
+
+# Host-side pieces of the local profile (docs/deployment-options.md). They run on macOS, not
+# in the cluster, so the virtual test does not check them. Nothing here is installed by this
+# repository yet; the versions are the ones used in the local probe on 2026-11-27, or the
+# newest release where no probe ran.
+local:
+  host: "Mac Mini, Apple M4, 16 GB RAM, macOS 27.2"
+  orbstack:
+    layer: Linux VM for K3s on macOS (the default route; enough for gVisor, cannot run Kata)
+    repo: https://orbstack.dev
+    version: "2.2.5"             # already installed on the Mac Mini; used in the probes
+  lima:
+    layer: Linux VM for K3s on macOS, needed only for the Kata opt-in (vz driver, nested virtualization)
+    repo: https://github.com/lima-vm/lima
+    version: "v2.3.0"            # used in the probe
+  llama.cpp:
+    layer: Native inference runtime on Metal (the small model)
+    repo: https://github.com/ggml-org/llama.cpp
+    version: "v1.1.0"
+    build: "b12774"              # the binary build v1.1.0 points to (nightly-tag.txt); used in the probe
+  whisper.cpp:
+    layer: Native speech to text on Metal (optional; see the memory budget)
+    repo: https://github.com/ggml-org/whisper.cpp
+    version: "v1.9.6"            # not probed
+
+# Looked at, not used by any profile. Recorded so that the comparison in
+# docs/sandbox-options.md names an exact version.
+evaluated:
+  agent-sandbox:
+    layer: Sandbox Management (not used; the named first fallback if OpenSandbox fails on Kubernetes 1.37, owner decision 2026-11-27)
+    repo: https://github.com/kubernetes-sigs/agent-sandbox
+    version: "v1.0.12"            # controller ran once in the local probe (compatibility.md, M15)
+
 harness:
   deepseek-harness:
     layer: Agent Harness
     repo: https://github.com/deepseek-ai/deepseek-harness
     # Pre-release. Upstream has published no stable release yet.
-    version: "dsh-v0.2.2-rc.1"
+    # Owner decision 2026-11-27: standardise on the release that is actually in the request
+    # path, the Python SDK 0.2.2rc2 and the runtime it bundles. The earlier pin was the CLI
+    # dsh-v0.2.2-rc.1 (npm @deepseek-ai/dsh@0.2.2-rc.1), which nothing in the design runs any more.
+    version: "dsh-v0.2.2-rc.2"    # the tag the runtime 0.2.2rc2 is taken to be built from (inferred; compatibility.md L31)
+    python_package: "deepseek-harness-sdk==0.2.2rc2"
+    bundles: "deepseek-harness-runtime-bin==0.2.2rc2"   # dsh runtime; wheels for manylinux_2_28 x86_64 and aarch64
     latest_upstream: "dsh-v0.2.3-alpha.2"
+    previous_pin: "dsh-v0.2.2-rc.1"
     pin_reason: >-
-      Not the newest pre-release. PowerContext v1.6.0 documents its DeepSeek Harness plugin
-      acceptance against 0.2.2-rc.1 only and says not to infer support for another DSH
-      release from that result.
-    npm_package: "@deepseek-ai/dsh@0.2.2-rc.1"
+      Not the newest pre-release. 0.2.2rc2 is the only SDK published for the 0.2.2 line (PyPI
+      has 0.2.1rc2, then 0.2.2rc2), and the SDK is how the harness runs (docs/demo.md, section 2).
+      Known mismatch, kept as a risk: PowerContext v1.6.0 documents its DeepSeek Harness plugin
+      acceptance against the CLI 0.2.2-rc.1 only and says not to infer support for another
+      DSH release from that result (docs/design.md R19).
+    evidence:
+      exists_with_linux_runtime: "Verified by source (PyPI metadata, 2026-11-27); compatibility.md L30"
+      docs_reread_at_this_tag: "Verified by source; the cited guides were re-read at dsh-v0.2.2-rc.2; compatibility.md L34"
+      works_with_powercontext_plugin: "Unknown; the plugin was accepted against the CLI 0.2.2-rc.1 only; compatibility.md L17"
+      startup_time_and_memory: "Unknown; compatibility.md L32"
+      can_run_without_its_shell_tool: "Unknown; compatibility.md L33"
+
+# Cloud GPU budget, decided by the owner on 2026-11-27 (docs/design.md, section 6). A paper
+# budget: nothing was measured. Quotas are HAMi `nvidia.com/gpumem`, in MiB, as set in the
+# manifests; this block is documentation, the virtual test does not read it.
+gpu_budget:
+  gpu: "1x NVIDIA L40S 48 GB"
+  quotas_mib:
+    qwen3-4b: [11264, 11264]      # two replicas; on paper tight for an 8192-token context (design.md, R14)
+    flux2-klein-4b: 18432
+    whisper-large-v3-turbo: 3072
+  total_mib: 44032                # 43 GiB
 
 model:
+  qwen3-4b-gguf:
+    layer: Model (local profile; the same model as qwen3-4b, quantized for llama.cpp)
+    repo: https://huggingface.co/Qwen/Qwen3-4B-GGUF
+    version: "bc640142c66e1fdd12af0bd68f40445458f3869b"
+    file: "Qwen3-4B-Q4_K_M.gguf"   # 2.33 GiB; Apache-2.0; not gated
+  flux2-klein-4b:
+    layer: Image-editing model (cloud profiles; 18 GiB HAMi quota, a paper budget)
+    repo: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B
+    version: "e7b7dc27f91deacad38e78976d1f2b499d76a294"   # Apache-2.0; not gated; not pulled anywhere
+  whisper-large-v3-turbo:
+    layer: Speech-to-text model (cloud profiles, on the vLLM image; 3 GiB HAMi quota, a paper budget)
+    repo: https://huggingface.co/openai/whisper-large-v3-turbo
+    version: "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"   # MIT; not pulled anywhere
   qwen3-4b:
     layer: Model
     repo: https://huggingface.co/Qwen/Qwen3-4B

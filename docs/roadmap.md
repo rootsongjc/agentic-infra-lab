@@ -1,8 +1,13 @@
 # Roadmap
 
-Status: no phase below has started on real infrastructure. What exists is the design
-and a paper check of the pinned versions (next section). Phases are ordered by priority,
-not by date.
+Status: no phase below has started on real infrastructure. What exists is the design,
+a paper check of the pinned versions, and a one-off feasibility probe of the Local option
+(next two sections). Phases are ordered by priority, not by date.
+
+By owner decision on 2026-11-27 there are two deployment options, Cloud and Local
+([`deployment-options.md`](deployment-options.md)), and the representative workload is a
+live photo-editing demo ([`demo.md`](demo.md)) that replaces the earlier coding-agent
+task. The phases below are the Cloud path unless they say otherwise.
 
 ## Done: design and paper compatibility check
 
@@ -19,10 +24,51 @@ schema-valid and agree on API versions. It shows nothing about the GPU, the driv
 Kata, scheduling, runtime behaviour or performance; the unknowns listed in
 `compatibility.md` are settled only by the P0 phases below.
 
+## Done: design of the two options and of the demo; local feasibility probe
+
+- [`deployment-options.md`](deployment-options.md) and [`demo.md`](demo.md).
+- A `local` profile, checked by `make virtual-test` including image architecture.
+- A probe on the owner's Mac Mini (2026-11-27), in a throwaway VM: nested KVM, K3s 1.37,
+  Kata with two overrides, OpenSandbox create/exec/delete, Agentgateway to a native model
+  server, the llm-d EPP against simulators, memory figures. One run; the VM was deleted.
+
+This is not validation either. It shows that the Local option is feasible on that
+machine. It also gave first evidence for three Cloud unknowns (OpenSandbox on 1.37,
+llm-d behind Agentgateway v1.7.0, Kata overhead metrics), on arm64 only.
+
+## P0: Decisions the next steps wait for
+
+From `deployment-options.md` section 10 and `demo.md` section 8. The sandbox questions
+are decided (gVisor by default, OpenSandbox kept, `cp-0` on bare metal for now). The
+ones that block work: the external
+image provider for Local; how audience phones reach the demo; the privacy terms.
+
+## P0: Local option end to end
+
+Needs no cloud spend, so it can go first. Install llama.cpp on the Mac Mini, create an
+OrbStack machine with K3s and the gVisor binaries (Lima only for the Kata opt-in),
+bring up the `local` profile, build the PowerContext image on arm64 (untried), and run
+one job by hand through every hop of `demo.md` section 3 with a stand-in for the demo
+app. Everything simulated stays labelled as simulated. Local is also where the open
+point of the gVisor default is settled first: run the demo's two sandbox scripts (decode
+and normalise an uploaded photo; label and thumbnail the result) in a gVisor sandbox
+(`compatibility.md`, M12).
+
+## P0: The demo application
+
+The one piece of new code (`demo.md`, section 6). Written against the Local option first.
+Its first milestone is the agent loop on its own: the DeepSeek Harness started through
+its SDK at the pinned release (`0.2.2rc2`), with the PowerContext plugin, answering one
+instruction with the expected tool calls. The plugin was accepted upstream against the
+CLI `0.2.2-rc.1` only, so this is the first place that pairing is tried. That settles the caveats recorded with the decision (SDK release against the
+pinned CLI, the plugin under the SDK, startup time and memory, the profile's own shell
+tool; `design.md` R18 to R21)
+before anything is built on top.
+
 ## P0: Infrastructure compatibility
 
-Prove that the base works together: Vultr servers, KVM, Kata Containers, Kubernetes
-and HAMi. This phase decides between K3s and the kubeadm fallback (triggers: R1 in
+Prove that the base works together: Vultr servers, gVisor, Kubernetes and HAMi; and for
+the Kata opt-in, KVM and Kata Containers. This phase decides between K3s and the kubeadm fallback (triggers: R1 in
 `design.md`). It needs the owner's decisions on the GPU plan and region first.
 
 **Early check: OpenSandbox on Kubernetes 1.37 (gap G1).** OpenSandbox 1.2.1 declares
@@ -30,15 +76,27 @@ Kubernetes v1.34 as its maximum; the owner decided on 2026-11-27 to stay on 1.37
 test it for real. Run this as soon as K3s is up on the bare-metal server; it needs no
 GPU, so it does not wait for the GPU plan decision:
 
-1. Install OpenSandbox with the default runtime (no Kata), then create a sandbox, run a
-   command in it, delete it, and confirm the pod is gone. This isolates the Kubernetes
-   version question from Kata.
-2. Repeat with the Kata RuntimeClass once Kata is installed.
+1. Install OpenSandbox with `SANDBOX_RUNTIME=runc`, then create a sandbox, run a command
+   in it, delete it, and confirm the pod is gone. This isolates the Kubernetes version
+   question from the sandbox runtime.
+2. Repeat with gVisor, the default. This is also the first run of gVisor on an x86_64
+   node, which so far is inferred only (`compatibility.md`, M11), and of the egress
+   test under the sandbox `NetworkPolicy`.
+3. Repeat with the Kata opt-in once Kata is installed.
+
+The local probes ran this sequence with Kata and with gVisor on arm64 and it passed (`compatibility.md`,
+K10, M5). That supports the decision but is not this check: it was not the Vultr server.
+Two things it found (nothing created the `opensandbox` namespace, and the chart cannot
+adopt a pre-created `opensandbox-system`, K11) are fixed in every profile by a
+`namespaces` step and a chart value; the fix is checked on paper only (F7).
 
 Until step 1 has passed, OpenSandbox on 1.37 stays Unknown (`compatibility.md`, A11).
 If it fails with errors that point at the Kubernetes API, the options are, in order:
 
 - a newer OpenSandbox release that raises its declared maximum, if one exists by then;
+- **`kubernetes-sigs/agent-sandbox`**, the first fallback named by the owner on
+  2026-11-27: it declares no Kubernetes maximum and ran on 1.37 in a probe, but the
+  execution path has to be redone for it (`sandbox-options.md`, section 2);
 - report the failure upstream and wait for, or carry, a fix;
 - lower Kubernetes to 1.34, which leaves llm-d's documented range (1.35 to 1.37) and
   therefore needs a new owner decision.
@@ -46,18 +104,43 @@ If it fails with errors that point at the Kubernetes API, the options are, in or
 ## P0: Inference path
 
 HAMi + vLLM + llm-d + Agentgateway: two vLLM replicas on one split GPU, routed by the
-llm-d EPP behind Agentgateway.
+llm-d EPP behind Agentgateway. With the demo, the same GPU also carries the image model
+(vLLM-Omni) and speech to text. The split is decided (2 x 11, 18 and 3 GiB) but
+unmeasured.
+
+**Early check: does an LLM replica start in 11 GiB with `--max-model-len=8192`?** The
+owner decided on 2026-11-27 to keep 8192 and test it. Run this as soon as HAMi has
+registered the GPU, before the image model, speech or llm-d are deployed:
+
+1. Deploy one replica from `components/vllm/manifests/vllm.yaml` as it is.
+2. Pass: the pod becomes `Ready`, `hami_vgpu_memory_limit_bytes` shows 11 GiB, and the
+   start-up log reports a KV cache of at least one 8192-token context. Record the
+   reported KV cache size and the memory in use; they replace the paper figures in
+   `design.md` section 6.
+3. Fail: vLLM exits saying the KV cache cannot hold `max_model_len` (or with a CUDA
+   out-of-memory error, which is risk R3 instead). Then, and only then, apply the steps
+   of `design.md` risk R14 in their order, one at a time, recording each change.
+4. Repeat with the second replica running, then with the image model and speech on the
+   card.
+
+After that: whether the image model runs in its 18 GiB slice.
 
 ## P0: Agent execution path
 
-Harness + MCP + OpenSandbox + Kata Containers: the harness executes code in an
-on-demand sandbox pod.
+Harness + MCP + OpenSandbox + the selected sandbox runtime: the agent loop executes image-processing
+code in an on-demand sandbox pod. (Was: the harness on the MacBook executes code for the
+coding task.)
 
 ## P0: Context runtime
 
-PowerContext + seekdb + the harness plugin: memory and session handoff.
+PowerContext + seekdb + the harness plugin: memory and session handoff, now in the form
+of follow-up instructions that continue from the last image.
 
 ## P1: Observability and experiments
+
+Experiment 2 has a consequence beyond its own result: `cp-0` stays bare metal until it
+has run, because its Kata arm needs KVM. **Afterwards, revisit whether `cp-0` needs to be
+bare metal** (owner decision, 2026-11-27); gVisor, the default, does not.
 
 Prometheus, Grafana dashboards and the three experiments in
 [`../experiments/`](../experiments/).

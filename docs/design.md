@@ -10,6 +10,24 @@ the row ID in brackets (for example [B3]) points to that evidence.
 All values and manifests referenced below exist in this repository and are labelled
 *unvalidated on real hardware*.
 
+> **Scope after the owner's decisions of 2026-11-27 (section 10).** This document is the
+> design of the **Cloud** option. The second option, **Local** on the owner's Mac Mini, is
+> in [`deployment-options.md`](deployment-options.md), together with the changes the new
+> demo makes to the Cloud GPU budget. The demo itself is now a live photo-editing web
+> application, described in [`demo.md`](demo.md); it **replaces** the terminal-driven
+> coding-agent task this document was written around. The parts that describe the harness
+> on the MacBook (sections 3.11 and 5, the `demo` step in section 4) are kept as the record of
+> that earlier design and are marked where they are superseded. Since the owner's
+> decision that the harness runs in the cluster through its SDK (section 10), section
+> 3.11 leads with the new placement; the request paths in section 5 still start from the
+> MacBook and are to be redrawn when the demo application exists.
+>
+> **The sandbox runtime is a pluggable choice, and the default is gVisor** (owner
+> decisions of 2026-11-27, section 10). Kata Containers is an opt-in
+> (`SANDBOX_RUNTIME=kata`). Sandbox pods are therefore gVisor containers on `cp-0` unless
+> Kata is selected, in which case they are QEMU guests there. The comparison is in
+> [`sandbox-options.md`](sandbox-options.md); the runtimes are in section 3.2.
+
 ## 1. Topology
 
 Two Vultr servers in one region, joined by one Vultr VPC, forming one K3s cluster.
@@ -18,19 +36,22 @@ Two Vultr servers in one region, joined by one Vultr VPC, forming one K3s cluste
 | --- | --- | --- |
 | Vultr product | Bare Metal | Cloud GPU (a virtual machine with a passed-through GPU) |
 | Candidate plan | `vbm-6c-32gb`: Xeon E-2286G, 6 cores / 12 threads, 32 GB RAM, 2x 960 GB SSD | `vcg-l40s-16c-180g-48vram`: 16 vCPU, 180 GB RAM, 1200 GB disk, 1x NVIDIA L40S 48 GB |
-| Constraint that drives it | Must expose KVM for Kata Containers. A bare-metal server has no hypervisor underneath [E1, E2]; whether a Vultr VM offers nested virtualization is unknown [E3] | Exactly one L40S 48 GB, the GPU the model plan and experiment 1 are written for |
+| Constraint that drives it | Bare metal, so that it exposes KVM for the Kata opt-in [E1, E2]; whether a Vultr VM offers nested virtualization is unknown [E3]. The default runtime, gVisor, would not need it [M11]. **Kept on bare metal by owner decision until experiment 2 has run; to be revisited afterwards** (section 10) | Exactly one L40S 48 GB, the GPU the model plan and experiment 1 are written for |
 | K3s role | server (control plane, datastore) and worker | agent (worker) |
 | Carries the GPU | No | **Yes** |
-| Runs Kata sandbox pods | **Yes** | No |
-| Other workloads | Monitoring, Agentgateway, OpenSandbox control plane, PowerContext, kagent (full) | The two vLLM replicas, the HAMi device plugin |
-| Node labels | `agentic-infra-lab/node=cp-0`, `agentic-infra-lab/kata=true` | `agentic-infra-lab/node=gpu-0`, `gpu=on` (HAMi's default device-plugin selector [D10]) |
+| Runs sandbox pods (gVisor by default, Kata if selected) | **Yes** | No |
+| Other workloads | Monitoring, Agentgateway, OpenSandbox control plane, PowerContext, kagent (full) | The two vLLM replicas, the image model, speech to text, the HAMi device plugin |
+| Node labels | `agentic-infra-lab/node=cp-0`, `agentic-infra-lab/gvisor=true`; with the Kata opt-in also `agentic-infra-lab/kata=true` | `agentic-infra-lab/node=gpu-0`, `gpu=on` (HAMi's default device-plugin selector [D10]) |
 | Profiles | all three | `minimal`, `full` |
 
 Why this split:
 
-- **Kata goes where KVM is.** The GPU instance is a VM; Kata needs VT-x/SVM on the host
-  [E1]. Putting sandboxes on bare metal also keeps agent-generated code off the node that
-  holds the GPU.
+- **Sandboxes stay off the GPU node.** Whatever the runtime, agent-generated code does
+  not run on the node that holds the GPU.
+- **Kata, when selected, goes where KVM is.** The GPU instance is a VM; Kata needs
+  VT-x/SVM on the host [E1]. This is now the only reason `cp-0` is bare metal: gVisor,
+  the default, runs on an ordinary VM. The owner keeps bare metal until experiment 2 has
+  compared the runtimes, then revisits it (a regular instance would be cheaper).
 - **The control plane goes on the cheaper, longer-lived node.** The GPU instance is the
   expensive part and can be destroyed and recreated without losing cluster state. The
   `external-api` profile then needs `cp-0` only.
@@ -39,7 +60,7 @@ Why this split:
 
 Pods without a node constraint (Agentgateway, the llm-d EPP, monitoring) may land on
 either node. Nothing in the plan depends on where they land. Pods that do depend on a
-node are pinned: vLLM to `gpu=on`, Kata sandboxes through their RuntimeClass, and
+node are pinned: vLLM, the image model and speech to `gpu=on`, sandboxes through the RuntimeClass of the selected runtime, and
 PowerContext to `cp-0`, the only node that holds its locally built image.
 
 ### Plans, prices and availability: to be confirmed
@@ -67,6 +88,9 @@ substitute GPU changes a controlled variable of experiment 1.
   VXLAN (UDP 8472) and the kubelet (TCP 10250) stay on the VPC.
 - Nothing in the cluster is published: no LoadBalancer, no ingress, no NodePort. K3s
   ServiceLB and Traefik are disabled, and the Gateway's Service is `ClusterIP` [B13].
+  The photo-editing demo needs one public HTTPS entry for audience phones; how to
+  provide it is an open decision in [`demo.md`](demo.md), section 4. Until it is made,
+  this statement stands.
 - The MacBook reaches the Kubernetes API on `cp-0`, TCP 6443. **Assumption:** a Vultr
   firewall group allows 6443 and 22 from the owner's address only. Not confirmed.
 
@@ -83,7 +107,8 @@ Planned. The exact kernel and driver package versions are recorded at first boot
 | Container runtime | containerd `v2.3.7-k3s1`, runc `v1.4.2`, both embedded in K3s | same | [A1] |
 | NVIDIA driver | none | r580 branch or newer (at least 580.65.06), installed on the host | the vLLM image bundles CUDA 13.0.3 [C9], which needs driver 580+ [C10] |
 | NVIDIA Container Toolkit | none | `v1.20.2`, installed on the host | pinned; HAMi states no version [D5] |
-| Kata Containers | `4.4.0`, installed by `kata-deploy` | not installed | [E4] |
+| Kata Containers (only with the opt-in `SANDBOX_RUNTIME=kata`) | `4.4.0`, installed by `kata-deploy` | not installed | [E4] |
+| gVisor (the default sandbox runtime) | `release-20261123.1`: `runsc`, the containerd shim and `gvisor-bin` on the host, plus a containerd drop-in | not installed | [M3]; on these x86_64 nodes inferred [M11] |
 
 The driver and toolkit are installed on the host rather than by the NVIDIA GPU Operator:
 one GPU node does not justify another operator, and HAMi documents the host-managed path
@@ -100,7 +125,8 @@ same upstream release ourselves so that the K3s and kubeadm paths are identical)
 | --- | --- | --- | --- | --- |
 | (none: default) | - | runc | everything else | both |
 | `nvidia` | K3s (`manifests/runtimes.yaml`) [D2] | `nvidia`, registered by K3s when `nvidia-container-runtime` is installed | vLLM pods, HAMi device plugin | `gpu-0` |
-| `kata-qemu-runtime-rs` | `kata-deploy` chart | `kata-qemu-runtime-rs` (QEMU, Rust runtime) | OpenSandbox sandbox pods only | `cp-0` |
+| `kata-qemu-runtime-rs` | `kata-deploy` chart | `kata-qemu-runtime-rs` (QEMU, Rust runtime) | OpenSandbox sandbox pods, with the opt-in `SANDBOX_RUNTIME=kata` | `cp-0` |
+| `gvisor` | [`components/gvisor/manifests/runtimeclass.yaml`](../components/gvisor/manifests/runtimeclass.yaml) | `runsc`, registered by a containerd drop-in placed at bootstrap | OpenSandbox sandbox pods (the default) | nodes labelled `agentic-infra-lab/gvisor=true` (`cp-0`) |
 
 `kata-qemu-runtime-rs` is the chart default since Kata 4.0 and the shim upstream CI runs
 on K3s; the Go runtime's `kata-qemu` is deprecated upstream [E4]. The rendered
@@ -124,7 +150,33 @@ check, not something that has been run.
 | Profiles | Gateway API: all. Inference Extension: `minimal`, `full` |
 | Verified after install | `kubectl api-resources --api-group=gateway.networking.k8s.io` and `--api-group=inference.networking.k8s.io` list `gateways`, `httproutes`, `inferencepools` |
 
-### 3.2 Kata Containers
+### 3.2 Sandbox runtime: gVisor, Kata Containers or runc
+
+Which container runtime sandbox pods get is a choice per deployment, with a default:
+
+| `SANDBOX_RUNTIME` | What a sandbox is | Needs on the node | Steps it adds | Status |
+| --- | --- | --- | --- | --- |
+| `gvisor` | A container behind a user-space kernel | The gVisor binaries and a containerd drop-in; no KVM | `gvisor` (a `RuntimeClass`) | **The default in every profile** (owner, 2026-11-27). Probed once on a Mac in OrbStack, arm64 [M3 to M8]; on the x86_64 cloud nodes inferred only [M11] |
+| `kata` | A QEMU guest with its own kernel | KVM, so bare metal (Cloud) or nested virtualization (Local, Lima) | `kata` (chart), kata-monitor scraping | **Opt-in.** Kept for experiment 2 and for VM-level sandboxes. Probed once on a Mac under Lima [K6 to K10] |
+| `runc` | An ordinary container on the node's kernel | Nothing | none | Baseline for experiment 2; not for the demo |
+
+Each profile lists the three in `sandbox_runtimes`, default first; `make <target>
+SANDBOX_RUNTIME=<name>` selects another. OpenSandbox learns the choice from one of
+`components/opensandbox/runtime-{kata,gvisor,runc}.yaml`, layered on its shared values.
+The virtual test renders every profile for all three [M20].
+
+#### gVisor (default)
+
+| | |
+| --- | --- |
+| Install | No chart. At node preparation: the release tarball `release-20261123.1` for the node's architecture, unpacked so that `runsc`, `containerd-shim-runsc-v1` and the `gvisor-bin` directory are together on K3s's PATH; [`components/gvisor/node/containerd-runsc.toml`](../components/gvisor/node/containerd-runsc.toml) as a K3s containerd drop-in; node label `agentic-infra-lab/gvisor=true`. Then the `gvisor` step applies the `RuntimeClass` [M3, M9] |
+| Images | None |
+| Dependencies | containerd 2.x drop-in directory of K3s. No KVM, no CRDs |
+| Limits and open points | OpenSandbox's egress sidecar does not work under it, so egress is closed by a `NetworkPolicy` instead [M6, M7]; not every system call is implemented, and **the demo's image code has not been run under it** [M12]; a command sent right after a sandbox is created can fail and must be retried [M8]; nothing was run on x86_64 [M11]. Risks R22 to R25 |
+| Resources | About 60 MiB of runtime processes per sandbox, observed once [M4] |
+| Verified after install | `kubectl get runtimeclass gvisor`; a test pod with that RuntimeClass reports the kernel release `4.19.0-gvisor` |
+
+#### Kata Containers (opt-in)
 
 | | |
 | --- | --- |
@@ -186,8 +238,40 @@ check, not something that has been run.
 | Model | `Qwen/Qwen3-4B` at revision `1cfa9a7208912126459214e8b04321603b3df60c`, BF16 as published; not gated, so no Hugging Face token. Weights (about 8 GB) are cached on `gpu-0` in a hostPath shared by both replicas |
 | Flags | `--max-model-len=8192`, `--tensor-parallel-size=1`, `--gpu-memory-utilization=0.90`, `--enable-auto-tool-choice`, `--tool-call-parser=hermes`, `--reasoning-parser=qwen3` [C4, C5] |
 | Dependencies | HAMi (resources), RuntimeClass `nvidia`, Prometheus Operator CRDs |
-| Resources | Per replica: 4 CPU / 16Gi requested, 24Gi memory limit, `nvidia.com/gpu: 1`, `nvidia.com/gpumem: 20480` (MiB) [D8] |
-| Verified after install | Both pods `Ready`; `GET /v1/models` on each lists `Qwen/Qwen3-4B`; `hami_vgpu_memory_limit_bytes` shows 20 GiB for each |
+| Resources | Per replica: 4 CPU / 16Gi requested, 24Gi memory limit, `nvidia.com/gpu: 1`, `nvidia.com/gpumem: 11264` (MiB, 11 GiB) [D8] |
+| Verified after install | Both pods `Ready`; `GET /v1/models` on each lists `Qwen/Qwen3-4B`; `hami_vgpu_memory_limit_bytes` shows 11 GiB for each |
+
+### 3.6a Image-editing model (vLLM-Omni)
+
+| | |
+| --- | --- |
+| Install | Plain manifest in this repository, shaped after the llm-d v1.0.0 omni-serving recipe for image-to-image (same command and flags) [L4] |
+| Image | `docker.io/vllm/vllm-omni:v0.30.0`, the tag that recipe ships [L4, L12] |
+| Namespace | `inference` |
+| Manifest | [`components/vllm-omni/manifests/flux2-klein.yaml`](../components/vllm-omni/manifests/flux2-klein.yaml): Deployment `flux2-klein-edit`, 1 replica, `strategy: Recreate`, `runtimeClassName: nvidia`, node selector `gpu=on`; Service; `HTTPRoute` `image-edit` (exact path `/v1/images/edits`, which wins over the llm-d route's catch-all); `PodMonitor` |
+| Model | `black-forest-labs/FLUX.2-klein-4B`, Apache-2.0, not gated, revision `e7b7dc27f91deacad38e78976d1f2b499d76a294` pinned by pre-pulling it into the node cache (about 15 GiB) [L5, L6, L7] |
+| Routing | One replica, so no `InferencePool` and no EPP for it |
+| Dependencies | HAMi, RuntimeClass `nvidia`, the Gateway, Prometheus Operator CRDs, the `vllm` ServiceAccount |
+| Resources | 3 CPU / 24Gi requested, 40Gi memory limit, `nvidia.com/gpu: 1`, `nvidia.com/gpumem: 18432` (18 GiB) |
+| Verified after install | Pod `Ready`; an edit of a test image through the Gateway returns an image; `hami_vgpu_memory_limit_bytes` shows 18 GiB |
+
+Untested combination: the upstream recipe serves Qwen-Image-Edit on a whole H100; this
+model, a HAMi slice and an L40S are not covered by any source [L9, L14].
+
+### 3.6b Speech to text (Whisper on vLLM)
+
+| | |
+| --- | --- |
+| Install | Plain manifest in this repository |
+| Image | `docker.io/vllm/vllm-openai:v0.31.0`, the same image as the LLM replicas |
+| Namespace | `inference` |
+| Manifest | [`components/vllm/manifests/whisper.yaml`](../components/vllm/manifests/whisper.yaml): Deployment `whisper-turbo`, 1 replica; Service; `HTTPRoute` `speech` (exact path `/v1/audio/transcriptions`); `PodMonitor` |
+| Model | `openai/whisper-large-v3-turbo`, MIT, revision `41f01f3fe87f28c78e2fbf8b568835947dd65ed9` [L3, L13] |
+| Resources | 1 CPU / 4Gi requested, 8Gi memory limit, `nvidia.com/gpu: 1`, `nvidia.com/gpumem: 3072` (3 GiB) |
+| Verified after install | Pod `Ready`; a transcription of a test clip through the Gateway returns text |
+
+Unknown: whether the `vllm-openai` image carries the audio dependencies Whisper needs
+[L28], and its memory behaviour inside 3 GiB [L23].
 
 ### 3.7 llm-d
 
@@ -209,9 +293,10 @@ check, not something that has been run.
 | Install | Helm umbrella chart `opensandbox` `1.2.1` from the repository at tag `release-1.2.1` (`manifests/charts/opensandbox`); upstream does not publish it to a chart repository [F3] |
 | Images | `docker.io/opensandbox/{server,controller,execd,egress,image-committer}:release-1.2.1`, overriding the chart's Aliyun mirror defaults with the names in the upstream release BOM [F1] |
 | Namespaces | `opensandbox-system` (server, controller); `opensandbox` (sandbox pods) |
-| Values | [`components/opensandbox/values.yaml`](../components/opensandbox/values.yaml): API key from a Secret created at deploy time; `[secure_runtime] type = "kata"`, `k8s_runtime_class = "kata-qemu-runtime-rs"`, so every sandbox pod is a Kata pod [E8, E9]; ingress gateway, node agent and fast-sandbox off |
+| Values | [`components/opensandbox/values.yaml`](../components/opensandbox/values.yaml): API key from a Secret created at deploy time; `[secure_runtime] type = "kata"`, `k8s_runtime_class = "kata-qemu-runtime-rs"`, so every sandbox pod is a Kata pod [E8, E9]; one of [`runtime-kata.yaml`](../components/opensandbox/runtime-kata.yaml), `runtime-gvisor.yaml`, `runtime-runc.yaml` carries the server config for the selected sandbox runtime (section 3.2); ingress gateway, node agent and fast-sandbox off; the chart does not create `opensandbox-system` (the `namespaces` step does) [K11] |
 | CRDs it brings | `sandbox.opensandbox.io/v1alpha1` (and the `sandbox.fast.io` CRDs, unused) |
-| Dependencies | Kata RuntimeClass |
+| Dependencies | The RuntimeClass of the selected sandbox runtime (none for `runc`); the namespaces `opensandbox-system` and `opensandbox` from the `namespaces` step |
+| Network | [`sandbox-network-policy.yaml`](../components/opensandbox/manifests/sandbox-network-policy.yaml): sandbox pods have no egress and accept connections only from `opensandbox-system`, whatever the runtime. Enforced by K3s's built-in NetworkPolicy controller; seen working with gVisor in the probe [M7] |
 | MacBook side | `opensandbox-mcp==1.2.1` (MCP server, stdio) and `opensandbox==1.2.1` [F1] |
 | Resources | Server 250m / 512Mi (limit 1 CPU / 2Gi), reduced from the chart's 1 CPU / 4Gi; controller 10m / 64Mi (chart default) |
 | Verified after install | `GET /health` on the server; create a sandbox, run `uname -r` in it, delete it; the pod had `runtimeClassName: kata-qemu-runtime-rs` and ran on `cp-0` |
@@ -251,9 +336,31 @@ custom image build is acceptable (section 9).
 | Resources | Chart defaults |
 | Verified after install | Controller and UI `Ready`; the default `ModelConfig` is accepted |
 
-### 3.11 DeepSeek Harness (MacBook)
+### 3.11 DeepSeek Harness (in the cluster, through its SDK)
 
-Not in the cluster. `@deepseek-ai/dsh@0.2.2-rc.1` (needs Node 24.9 or newer), configured
+Decided by the owner on 2026-11-27 (section 10): the harness is the agent loop of the
+demo, embedded through its SDK and running in the cluster. Details and caveats:
+[`demo.md`](demo.md), section 2.
+
+| | |
+| --- | --- |
+| Install | Python package `deepseek-harness-sdk==0.2.2rc2`, a dependency of the demo application. It pulls `deepseek-harness-runtime-bin==0.2.2rc2`, which carries the `dsh` runtime for Linux x64 and arm64 [L30]. No chart, no image of its own |
+| Where it runs | As a child process of the demo application, in that application's pod (not yet in any profile). The SDK starts `dsh` in its SDK profile and talks to it over stdio JSON-RPC [L16] |
+| Model | Agentgateway, `http://inference-gateway.inference.svc.cluster.local/v1`, OpenAI-compatible [G10] |
+| Tools | The OpenSandbox MCP server and the demo application's `edit_image` tool, over MCP. Intended: no shell or file tools of its own; the SDK's minimal profile includes local execution, and whether it can be removed is unknown [L33] |
+| Memory | The PowerContext plugin, installed into the harness home on the pod's volume [G9] |
+| Settings that matter | Session-log upload to DeepSeek off [L25]; a harness home that is not shared with anything else |
+| Verified after install | The runtime starts; one instruction produces the expected two tool calls; a follow-up in the same session gets its context from PowerContext |
+
+**Version.** By owner decision of 2026-11-27 (section 10) the layer is pinned to what is
+in the request path: the SDK `0.2.2rc2` and its runtime. The earlier pin was the CLI
+`0.2.2-rc.1`, chosen because the PowerContext plugin was accepted against it [G8]; no SDK
+exists for that release. The pinned runtime is therefore **not** the release the plugin
+was accepted against. That stays Unknown until run [L17] and is risk R19; the other
+caveats are R18, R20 and R21.
+
+The earlier design, kept as the record of what was planned before the demo changed: the
+harness ran on the developer's MacBook, not in the cluster. `@deepseek-ai/dsh@0.2.2-rc.1` (needs Node 24.9 or newer), configured
 with a custom model API of protocol `openai-completions` whose base URL is the
 port-forwarded gateway [G10], the OpenSandbox MCP server over stdio [F4], and the
 PowerContext plugin [G8].
@@ -261,7 +368,24 @@ PowerContext plugin [G8].
 ## 4. Install order
 
 An arrow means "must exist before". The order is enforced by the virtual test: a step
-that renders a custom resource before the step that installs its CRD fails.
+that renders a custom resource before the step that installs its CRD fails, and so does a
+step that uses a namespace no earlier step created.
+
+**Namespaces come first, and no step relies on `helm --create-namespace`.** One manifest
+([`components/namespaces/manifests/namespaces.yaml`](../components/namespaces/manifests/namespaces.yaml))
+creates `monitoring`, `agentgateway-system`, `inference`, `opensandbox-system`,
+`opensandbox` and `powercontext`; `full` adds `kagent`. Two reasons, both found in the
+local probe [K11]:
+
+- Secrets that are not in this repository (Grafana admin, OpenSandbox API key,
+  PowerContext token, provider keys) are created at deploy time *before* the charts that
+  read them, so their namespaces must already exist.
+- OpenSandbox creates sandbox pods in `opensandbox`, which no chart creates. And its chart
+  would create `opensandbox-system` itself and cannot adopt an existing one, so
+  `base.fastSandbox.namespaces.createSystem` is set to `false`.
+
+The earlier version of this plan had neither; hand-written manifests in `inference` and
+`powercontext` would also have been applied into namespaces that did not exist yet.
 
 ```mermaid
 flowchart TD
@@ -271,9 +395,10 @@ flowchart TD
   subgraph bootstrap
     NODE[Node prep: KVM check on cp-0; NVIDIA driver + toolkit on gpu-0]
     K3S[K3s server on cp-0, agent on gpu-0, node labels]
+    NS[Namespaces]
     GWAPI[Gateway API CRDs v1.6.3]
     GAIE[Inference Extension CRDs v1.6.2]
-    KATA[kata-deploy 4.4.0]
+    KATA[Sandbox runtime: the gVisor RuntimeClass by default; kata-deploy 4.4.0 for the opt-in; nothing for runc]
     HAMI[HAMi 2.11.0]
   end
   subgraph deploy
@@ -283,26 +408,34 @@ flowchart TD
     AGW[agentgateway v1.7.0]
     GW[Gateway inference-gateway]
     VLLM[vLLM x2]
+    IMG[Image model: vLLM-Omni, FLUX.2 klein]
+    STT[Speech: Whisper on vLLM]
     LLMD[llm-d router: EPP, InferencePool, HTTPRoute]
+    NETPOL[Sandbox NetworkPolicy]
     OSB[OpenSandbox 1.2.1]
     PC[PowerContext + embedded seekdb]
     KAGENT[kagent-crds, kagent 1.0.1]
   end
   TF --> NODE --> K3S
+  K3S --> NS
   K3S --> GWAPI & GAIE & KATA & HAMI
-  K3S --> MON --> SCRAPE
+  NS --> MON --> SCRAPE
+  NS --> AGWCRD & GW & VLLM & OSB & PC & KAGENT
   KATA --> SCRAPE
   HAMI --> SCRAPE
   GWAPI --> AGWCRD --> AGW
   GAIE --> AGW
   MON --> AGW --> GW
-  HAMI --> VLLM
+  HAMI --> VLLM & IMG & STT
+  GW --> IMG & STT
+  VLLM -.ServiceAccount.-> IMG & STT
   MON --> VLLM
   GW --> LLMD
   GAIE --> LLMD
   MON --> LLMD
   VLLM -.pods selected by InferencePool.-> LLMD
   KATA --> OSB
+  NS --> NETPOL --> OSB
   MON --> PC
   LLMD --> KAGENT
 ```
@@ -315,31 +448,46 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Terraform: VPC, firewall group, `cp-0` | `provision` | yes | yes | yes |
 | 2 | Terraform: `gpu-0` | `provision` | no | yes | yes |
-| 3 | Node prep on `cp-0` (KVM check) | `bootstrap` | yes | yes | yes |
+| 3 | Node prep on `cp-0` (gVisor binaries and containerd drop-in; KVM check only for the `kata` opt-in) | `bootstrap` | yes | yes | yes |
 | 4 | Node prep on `gpu-0` (driver, toolkit) | `bootstrap` | no | yes | yes |
 | 5 | K3s server, agent, node labels, kubeconfig to the MacBook | `bootstrap` | server only | yes | yes |
-| 6 | `gateway-api-crds` | `bootstrap` | yes | yes | yes |
-| 7 | `inference-extension-crds` | `bootstrap` | no | yes | yes |
-| 8 | `kata` | `bootstrap` | yes | yes | yes |
-| 9 | `hami` | `bootstrap` | no | yes | yes |
-| 10 | `monitoring` | `deploy` | yes | yes | yes |
-| 11 | `scrape-bootstrap` | `deploy` | kata-monitor only | yes | yes |
-| 12 | `agentgateway-crds`, `agentgateway` | `deploy` | yes, Inference Extension support off | yes | yes |
-| 13 | `gateway` | `deploy` | Gateway plus an `AgentgatewayModel` for the external provider | yes | yes |
-| 14 | `vllm` | `deploy` | no | yes | yes |
-| 15 | `llm-d` | `deploy` | no | yes | yes |
-| 16 | `opensandbox` | `deploy` | yes | yes | yes |
-| 17 | `powercontext` (image build and import, then the manifest) | `deploy` | yes | yes | yes |
-| 18 | `kagent-crds`, `kagent` | `deploy` | no | no | yes |
-| 19 | Per-layer health checks ("verified after install" in section 3) | `verify` | yes | yes | yes |
-| 20 | The five-step agent task | `demo` | yes | yes | yes |
-| 21 | Experiments | `benchmark` | 2 and 3 only (no GPU) | all three, at the profile's scope | all three |
-| 22 | `terraform destroy` | `destroy` | yes | yes | yes |
+| 6 | `namespaces`: every namespace the profile uses (`full` adds `kagent`) | `bootstrap` | yes | yes | yes |
+| 7 | `gateway-api-crds` | `bootstrap` | yes | yes | yes |
+| 8 | `inference-extension-crds` | `bootstrap` | no | yes | yes |
+| 9 | `gvisor` (the default: its `RuntimeClass`); or `kata` with `SANDBOX_RUNTIME=kata`; nothing for `runc` | `bootstrap` | yes | yes | yes |
+| 10 | `hami` | `bootstrap` | no | yes | yes |
+| 11 | `monitoring` | `deploy` | yes | yes | yes |
+| 12 | `scrape-bootstrap` | `deploy` | nothing by default; kata-monitor with the `kata` opt-in | HAMi; kata-monitor only with the `kata` opt-in | as `minimal` |
+| 13 | `agentgateway-crds`, `agentgateway` | `deploy` | yes, Inference Extension support off | yes | yes |
+| 14 | `gateway` | `deploy` | Gateway plus an `AgentgatewayModel` for the external provider | yes | yes |
+| 15 | `vllm` | `deploy` | no | yes | yes |
+| 16 | `image-model` (FLUX.2 [klein] 4B on vLLM-Omni) | `deploy` | no | yes | yes |
+| 17 | `speech` (Whisper on vLLM) | `deploy` | no | yes | yes |
+| 18 | `llm-d` | `deploy` | no | yes | yes |
+| 19 | `sandbox-network-policy` | `deploy` | yes | yes | yes |
+| 20 | `opensandbox` | `deploy` | yes | yes | yes |
+| 21 | `powercontext` (image build and import, then the manifest) | `deploy` | yes | yes | yes |
+| 22 | `kagent-crds`, `kagent` | `deploy` | no | no | yes |
+| 23 | Per-layer health checks ("verified after install" in section 3) | `verify` | yes | yes | yes |
+| 24 | The demo. Was: the five-step coding-agent task, replaced by the live photo-editing demo ([`demo.md`](demo.md)) | `demo` | yes | yes | yes |
+| 25 | Experiments | `benchmark` | 2 and 3 only (no GPU) | all three, at the profile's scope | all three |
+| 26 | `terraform destroy` | `destroy` | yes | yes | yes |
 
-`make virtual-test` is separate from this chain: it needs no servers and checks steps 6
-to 18 on paper for all three profiles.
+`make virtual-test` is separate from this chain: it needs no servers and checks the
+steps from `namespaces` to `kagent` on paper for these three profiles, and the corresponding steps of the `local`
+profile ([`deployment-options.md`](deployment-options.md), section 8).
+
+Not yet in any profile: the demo application. The image-editing model and speech to text
+were added to `minimal` and `full` with the GPU budget decision of 2026-11-27 (section 6).
 
 ## 5. Request paths
+
+> The inference, execution and context paths below start at the harness on the MacBook.
+> That starting point belongs to the earlier, terminal-driven demo and is superseded: in
+> the photo-editing demo the requests start at a phone and reach the cluster through a
+> public entry, and the hops inside the cluster are in [`demo.md`](demo.md), section 3.
+> Everything after the first hop (gateway, EPP, vLLM, OpenSandbox, Kata, PowerContext,
+> scraping) is unchanged. Port-forward remains the path for the operator's own access.
 
 "pf" is a `kubectl port-forward` from the MacBook. **Port-forward remains an assumption**,
 as recorded in the architecture document: it is not confirmed by the owner and not
@@ -354,12 +502,17 @@ DeepSeek Harness (MacBook)
   -> Agentgateway proxy pod              HTTP :80 (Gateway listener)
        -> llm-d EPP                      gRPC ext-proc, svc/qwen3-4b-epp.inference:9002: "which replica?"
   -> vLLM replica chosen by the EPP      HTTP, pod IP :8000
-  -> GPU slice                           HAMi quota, 20 GiB per replica
+  -> GPU slice                           HAMi quota, 11 GiB per replica
 ```
 
 The Gateway routes by an `HTTPRoute` whose backend is the `InferencePool`; the pool names
 the EPP as its endpoint picker on port 9002 and selects the vLLM pods on port 8000. The
 EPP reads each replica's `/metrics` on port 8000 to score them [C3].
+
+Image edits and transcriptions enter at the same Gateway and go straight to their one
+pod: `POST /v1/images/edits` to `svc/flux2-klein-edit:8000` (18 GiB slice) and
+`POST /v1/audio/transcriptions` to `svc/whisper-turbo:8000` (3 GiB slice), each by an
+exact-path `HTTPRoute`, without the EPP.
 
 In `external-api` the path ends at Agentgateway, which calls the external provider over
 HTTPS using a key held in a Secret.
@@ -372,7 +525,8 @@ DeepSeek Harness (MacBook)
   -> http://localhost:8090               HTTP + API key; pf to svc/opensandbox-server.opensandbox-system:80
   -> OpenSandbox lifecycle server        creates a BatchSandbox (sandbox.opensandbox.io/v1alpha1)
   -> OpenSandbox controller              creates the pod in namespace opensandbox
-  -> sandbox pod on cp-0                 runtimeClassName kata-qemu-runtime-rs: a QEMU guest under KVM
+  -> sandbox pod on cp-0                 runtimeClassName gvisor: a container behind a user-space kernel
+                                         (with SANDBOX_RUNTIME=kata: kata-qemu-runtime-rs, a QEMU guest under KVM)
 ```
 
 Commands and file operations go the same way, through the lifecycle server's proxy
@@ -405,6 +559,7 @@ All pulls originate from the Prometheus pod in namespace `monitoring`.
 | Target | Endpoint | Discovered by |
 | --- | --- | --- |
 | vLLM replicas | pod `:8000/metrics` | `PodMonitor` in `components/vllm/manifests/vllm.yaml` |
+| Image model, speech | pod `:8000/metrics` | `PodMonitor` in their manifests. Which metrics vLLM-Omni exports for a diffusion model was not verified |
 | llm-d EPP | `svc/qwen3-4b-epp:9090/metrics` | `ServiceMonitor` from the llm-d chart |
 | Agentgateway controller | `svc/agentgateway.agentgateway-system:9092/metrics` | `ServiceMonitor` from the Agentgateway chart |
 | Agentgateway proxy | proxy pod metrics port (15020 according to the chart's comments) | `PodMonitor` from the Agentgateway chart |
@@ -419,29 +574,66 @@ Grafana is reached by port-forward to its `ClusterIP` Service.
 
 ## 6. GPU memory budget
 
-**A plan, not a measurement.** No number below has been observed on a GPU.
+**A paper budget, not a measurement.** No number below has been observed on a GPU. The
+split was decided by the owner on 2026-11-27 (section 10) and replaces the earlier plan
+of two replicas at 20 GiB with the rest of the card unallocated; the reasoning and the
+alternatives are in [`deployment-options.md`](deployment-options.md), section 7.
 
-### The quota
+### The quotas
 
-- One L40S, 48 GB nominal. What NVML reports as usable has not been read; if "48 GB" is
-  decimal it is about 44.7 GiB, if binary 48 GiB.
-- HAMi gives each vLLM pod `nvidia.com/gpumem: 20480`, that is 20 GiB [D8]. Two replicas:
-  40 GiB. That leaves roughly 4.7 to 8 GiB of the card unallocated, deliberately.
-- No `nvidia.com/gpucores` limit is set: the two replicas share compute time freely. HAMi
-  limits memory here, not throughput.
+One L40S, 48 GB nominal. What NVML reports as usable has not been read; if "48 GB" is
+decimal it is about 44.7 GiB, if binary 48 GiB.
 
-### What one replica needs inside its 20 GiB
+| Tenant | Pods | HAMi quota (`nvidia.com/gpumem`) | Manifest |
+| --- | --- | --- | --- |
+| Small model, Qwen3-4B on vLLM | 2 | 11 GiB each (11264 MiB) | [`vllm.yaml`](../components/vllm/manifests/vllm.yaml) |
+| Image editing, FLUX.2 [klein] 4B on vLLM-Omni | 1 | 18 GiB (18432 MiB) | [`flux2-klein.yaml`](../components/vllm-omni/manifests/flux2-klein.yaml) |
+| Speech to text, Whisper large-v3-turbo on vLLM | 1 | 3 GiB (3072 MiB) | [`whisper.yaml`](../components/vllm/manifests/whisper.yaml) |
+| **Total** | 4 | **43 GiB** (44032 MiB) | [L10] |
+
+- That leaves about 1.7 GiB of the card unallocated if it has 44.7 GiB, 5 GiB if 48. If
+  NVML reports less than 43 GiB usable, the last pod does not schedule.
+- No `nvidia.com/gpucores` limit is set: the four pods share compute time freely. HAMi
+  limits memory here, not throughput. An image edit in progress will slow the LLM
+  replicas by an amount nobody has measured; experiment 1 now measures it.
+
+### What one LLM replica needs inside its 11 GiB
 
 | Item | Size | Basis |
 | --- | --- | --- |
 | Weights, BF16 | about 7.5 GiB | Sum of the three safetensors files on Hugging Face: 8,044,982,000 bytes |
 | KV cache per token | 147,456 bytes | 2 (K and V) x 36 layers x 8 KV heads x 128 head dim x 2 bytes, from the model's `config.json` |
 | KV cache for one full 8192-token context | about 1.13 GiB | 8192 x 147,456 bytes |
-| KV cache for 4 concurrent full contexts | about 4.5 GiB | upper bound for the planned 2 to 4 agents if all landed on one replica |
 | CUDA context, graphs, activations | unknown; 1 to 2 GiB assumed | not measured |
+| What vLLM plans with at `--gpu-memory-utilization=0.90` | 9.9 GiB | 0.90 x 11 GiB |
+| **KV cache that is left** | **about 0.4 to 1.4 GiB** | 9.9 - 7.5 - (1 to 2); between a third of one full context and a little more than one [L27] |
 
-So a replica needs on the order of 13 to 14 GiB in the worst planned case; 20 GiB leaves
-margin.
+**This is tight, and tighter than the 20 GiB plan by a wide margin.** Two consequences:
+
+- **The replica may not start.** vLLM checks at start that the KV cache can hold at least
+  one request of `--max-model-len` tokens and exits if it cannot [L26]. One 8192-token
+  context needs 1.13 GiB; the paper range above straddles that. The owner's decision is
+  to keep 8192 and find out on real hardware (section 10); risk R14 has the order of
+  things to change if it fails.
+- **Capacity is counted in tokens, not in contexts.** If it starts, a replica holds
+  roughly 2,900 to 10,000 tokens of KV cache in total across its running requests. The
+  demo's planning calls are short (a few hundred to about 1,500 tokens with tool
+  definitions; the local probe's was 275), so several fit; the earlier plan's "2 to 4
+  agents each with a full 8192-token context on one replica" does not.
+
+An earlier version of `deployment-options.md` gave "about 2.4 GiB of KV cache, two full
+contexts" for this quota. That figure left out the 1 to 2 GiB assumed for CUDA context
+and activations, which vLLM subtracts before sizing the cache. The table above is the
+corrected arithmetic.
+
+### What the image model and speech need
+
+- **Image model, 18 GiB.** Weights are 14.9 GiB if everything stays on the GPU [L7]. The
+  working memory of a 1024 x 1024 edit is not known [L8], and vLLM-Omni has no
+  `--gpu-memory-utilization` equivalent that was checked; whether it runs under a HAMi
+  quota at all is unknown [L9].
+- **Speech, 3 GiB.** Weights are 1.51 GiB [L13]; how vLLM sizes memory for an
+  encoder-decoder model inside 3 GiB is not known [L23].
 
 ### How vLLM's preallocation meets the HAMi limit
 
@@ -452,18 +644,18 @@ in v0.31.0 [C12]. The manifest sets `0.90`.
 
 The fraction is of the memory *the process sees*. Under HAMi, the in-container library
 (HAMi-core) intercepts the CUDA and NVML calls that report and allocate device memory
-[D6], so the process is expected to see a 20 GiB device:
+[D6], so the process is expected to see an 11 GiB device:
 
-- Expected: vLLM sees 20 GiB, plans for 0.90 x 20 = 18 GiB, loads 7.5 GiB of weights and
-  preallocates roughly 8.5 to 9.5 GiB of KV cache (seven to eight full contexts). 2 GiB
-  stay free inside the quota for allocations vLLM does not account for.
+- Expected: vLLM sees 11 GiB, plans for 0.90 x 11 = 9.9 GiB, loads 7.5 GiB of weights and
+  preallocates what is left after its own overhead, roughly 0.4 to 1.4 GiB, as KV cache.
+  1.1 GiB stay free inside the quota for allocations vLLM does not account for.
 - Failure signature: if vLLM saw the whole card, 0.90 would mean about 43 GiB. HAMi
-  refuses allocations beyond 20 GiB, so the replica would fail at start with a CUDA
+  refuses allocations beyond 11 GiB, so the replica would fail at start with a CUDA
   out-of-memory error while building the KV cache. Whether HAMi-core's interception works
   against the CUDA 13.0 libraries in this image is unknown [D7].
 - Second control: `--kv-cache-memory-bytes` sets the KV cache size explicitly and makes
   vLLM ignore `--gpu-memory-utilization`. If the fraction misbehaves under HAMi, set this
-  (for example 8 GiB) so the allocation no longer depends on what the process believes
+  (for example 1.5 GiB) so the allocation no longer depends on what the process believes
   the device size is.
 
 vLLM v0.34.0 changes this default mechanism (it sizes the cache from measured free memory
@@ -473,7 +665,8 @@ v0.31.0; see [`compatibility.md`](compatibility.md).
 ## 7. What the virtual test covers
 
 `make virtual-test` (script: [`hack/virtual_test.py`](../hack/virtual_test.py)) needs no
-cluster and no credentials. For all three profiles it:
+cluster and no credentials. For every profile (the three Cloud-side profiles and `local`)
+it:
 
 1. fetches every pinned chart and official CRD manifest at the pinned version;
 2. checks each chart's and subchart's `kubeVersion` constraint against Kubernetes v1.37.2;
@@ -485,12 +678,17 @@ cluster and no credentials. For all three profiles it:
    checked structurally because no published schema exists for that kind);
 5. checks that every custom resource uses a group, version and kind some installed CRD
    serves, and that it comes after that CRD in the install order;
+   likewise that every namespace a step uses (its release namespace, the namespace of each
+   resource, and namespaces a step declares as used only at runtime) is created by an
+   earlier step, and that no chart renders a namespace an earlier step created;
 6. checks the documented Kubernetes ranges, and reads upstream `go.mod` files and guides
    at the pinned tags to confirm that the components agree on API versions;
-7. checks anonymously that every image tag referenced exists in its registry.
+7. checks anonymously that every image tag referenced exists in its registry;
+8. for a profile that declares a platform (`local`: `linux/arm64`), checks that every
+   image it uses is published for that platform.
 
 It **cannot** prove: that the GPU is detected, that the driver and toolkit work with
-HAMi, that KVM is available, that a Kata guest boots, that HAMi schedules or limits
+HAMi, that `runsc` is installed and gVisor pods start, that KVM is available, that a Kata guest boots, that HAMi schedules or limits
 anything, that any controller behaves correctly at runtime, that requests flow, or any
 performance figure. A local kind or k3d cluster was not used for a server-side dry-run:
 Docker was not running on the machine where this was prepared, and such a cluster would
@@ -500,19 +698,31 @@ not have added evidence about GPU, Kata or KVM anyway.
 
 | # | Risk | Trigger | Fallback |
 | --- | --- | --- | --- |
-| R1 | HAMi or Kata does not work on K3s's embedded containerd [D3, E5] | With the documented configuration, the HAMi device plugin does not register `nvidia.com/gpu`, or a `kata-qemu-runtime-rs` pod does not start, and the cause is K3s's containerd layout | kubeadm with Kubernetes v1.37.3 and a standalone containerd 2.3 or newer. Everything from step 6 on is unchanged |
-| R2 | OpenSandbox 1.2.1 misbehaves on Kubernetes 1.37 (gap G1, accepted by decision, section 10) [A11] | Sandboxes are not created or cleaned up, with errors pointing at the Kubernetes API | A newer OpenSandbox release that raises its maximum, if one exists by then. Lowering Kubernetes to 1.34 would leave llm-d's documented range [A7] and would need a new owner decision |
-| R3 | vLLM cannot start inside a 20 GiB HAMi quota [D7] | CUDA out-of-memory at start, or HAMi metrics show the limit not applied | `--kv-cache-memory-bytes`; then one replica; then report that GPU sharing by HAMi does not work with this vLLM image |
+| R1 | HAMi or Kata does not work on K3s's embedded containerd [D3, E5] | With the documented configuration, the HAMi device plugin does not register `nvidia.com/gpu`, or a `kata-qemu-runtime-rs` pod does not start, and the cause is K3s's containerd layout | kubeadm with Kubernetes v1.37.3 and a standalone containerd 2.3 or newer. Everything from the `namespaces` step on is unchanged |
+| R2 | OpenSandbox 1.2.1 misbehaves on Kubernetes 1.37 (gap G1, accepted by decision, section 10) [A11] | Sandboxes are not created or cleaned up, with errors pointing at the Kubernetes API | A newer OpenSandbox release that raises its maximum, if one exists by then. **First fallback, named by the owner on 2026-11-27: `kubernetes-sigs/agent-sandbox`**, which declares no maximum and ran on 1.37 in a probe [M14, M15], at the cost of redoing the execution path ([`sandbox-options.md`](sandbox-options.md), section 2). Lowering Kubernetes to 1.34 would leave llm-d's documented range [A7] and would need a new owner decision |
+| R3 | vLLM cannot start inside its HAMi quota because the limit is not seen or not applied [D7] | CUDA out-of-memory at start, or HAMi metrics show the limit not applied | `--kv-cache-memory-bytes`; then one replica; then report that GPU sharing by HAMi does not work with this vLLM image |
 | R4 | The L40S plan cannot be deployed [J2] | Vultr rejects the order or lists no region | A40 48 GB or A100 80 GB plan; changes experiment 1's controlled variables; owner decision |
 | R5 | llm-d EPP and Agentgateway v1.7.0 do not interoperate [B11] | The Gateway does not consult the EPP, or `InferencePool` status reports errors | Agentgateway v1.5.0, the version llm-d's v1.0.0 release notes name; same documented Kubernetes and Gateway API ranges |
 | R6 | Embedded seekdb does not run in the PowerContext container [G6] | The server does not become ready with `DATABASE_KIND=seekdb` | PowerContext's default SQLite backend in the same manifest; or external OceanBase with the upstream chart |
 | R7 | Port-forward is not good enough for streaming or concurrency | Streams cut off; errors under 2 to 4 agents | NodePort restricted by the Vultr firewall to the owner's address, an SSH tunnel, or a WireGuard link. Owner decision |
-| R8 | The `kata-qemu-runtime-rs` class does not suit OpenSandbox [E9, E10] | Sandbox pods fail in ways specific to the Rust runtime | Enable the Go `qemu` shim as well and point OpenSandbox at `kata-qemu` |
+| R8 | (Kata opt-in only) The `kata-qemu-runtime-rs` class does not suit OpenSandbox [E9, E10] | Sandbox pods fail in ways specific to the Rust runtime | Enable the Go `qemu` shim as well and point OpenSandbox at `kata-qemu` |
 | R9 | Routing parameters are uncalibrated | - | The prefix-cache filter's default throughput constant was calibrated upstream for Qwen3-32B on H100; llm-d ships a calibration tool. Affects experiment 1's routing comparison, not correctness |
+| R18 | The SDK runtime `0.2.2rc2` does not behave as its documentation at tag `dsh-v0.2.2-rc.2` says, or is not built from that tag [L31, L34] | Configuration keys, profiles or the MCP setup documented at the tag do not work in the runtime | Find the runtime's real source revision and read the docs there; a newer SDK release needs new evidence before the pin moves |
+| R19 | **The PowerContext plugin does not work with the pinned harness release.** Upstream accepted it against the CLI `0.2.2-rc.1` only and says not to infer support for other releases; the pin is the SDK `0.2.2rc2`, whose minimal profile also omits parts of the base profile [G8, L17]. Accepted knowingly with the pin decision | The plugin does not install or load; no memory is written or prepared | The demo application reads and writes turn records through PowerContext's HTTP API [L19]; the harness then runs without the plugin |
+| R20 | The harness runtime is too slow to start or too large for the demo application's pod, or does not hold several sessions at once [L32] | First response takes many seconds; memory grows per session; the Local budget is exceeded | Start it with the application; cap concurrent sessions; one runtime per session only if needed. If it cannot be made to fit: fallbacks B (kagent) or C (a loop in the application), `demo.md` section 2, by a new owner decision |
+| R21 | The harness's own shell tool cannot be switched off in the SDK profile, so model-directed commands could run in the demo application's pod [L33] | The profile patch that removes local execution is rejected or ignored | Run the runtime in a separate container without credentials or egress; or fallback C, where the loop has only the two tools by construction |
 | R10 | Upper layers move fast | New DeepSeek Harness or PowerContext releases | Pins change only with new evidence in `compatibility.md` |
-| R11 | Experiment 2's Kata overhead metric may not exist under the Rust runtime [E11] | `kata-monitor` does not export it | Measure the overhead another way, or use the Go shim for that experiment |
+| R11 | (Kata opt-in only) Experiment 2's Kata overhead metric may not exist under the Rust runtime [E11] | `kata-monitor` does not export it | Measure the overhead another way, or use the Go shim for that experiment |
 | R12 | A floating image tag in the Kata chart (`quay.io/kata-containers/kubectl:latest`) | - | Resolve to a digest at bootstrap and record it |
 | R13 | First start downloads about 8 GB of weights from Hugging Face | Slow or failed start | Pre-pull into the node cache during `bootstrap` |
+| R14 | **11 GiB is too little for a replica with an 8192-token context** [L26, L27]. The owner decided on 2026-11-27 to keep 8192 and test: nothing below is applied unless a replica fails to start | vLLM exits at start saying the KV cache cannot hold `max_model_len`; or requests queue because the cache is full | In this order, each a change to a planned parameter that is recorded when made: (1) `--gpu-memory-utilization=0.95`, which adds about 0.55 GiB of cache and leaves 0.55 GiB of slack in the quota; (2) `--max-model-len=4096`, enough for the demo's prompts, a changed controlled variable for experiment 1; (3) move speech off the GPU (option E) and give each replica 12.5 GiB; (4) the other budget options in `deployment-options.md` section 7: one replica (B), a larger GPU (C), image editing through an external API (D). 2 to 4 need the owner |
+| R15 | The image model does not fit or does not run in its 18 GiB slice [L8, L9] | CUDA out-of-memory at load or during an edit; or vLLM-Omni fails under HAMi-core | A smaller output size; vLLM-Omni's CPU offload of the text encoder, at a latency cost; then options C or D |
+| R16 | Image edits starve the LLM replicas of GPU time | Planning calls slow down sharply while an edit runs (experiment 1 measures this) | A `nvidia.com/gpucores` limit on the image pod; or serialise edits in the demo app's queue |
+| R17 | The four quotas exceed what the card reports | The fourth pod stays `Pending` for `nvidia.com/gpumem` | Read NVML first; shrink the unmeasured quotas (speech, image) before the LLM's |
+| R22 | With gVisor, the default sandbox runtime, the demo's image code hits a system call gVisor does not implement, or runs much slower [M12] | A sandbox script fails or times out under `gvisor` and passes under `runc` | Another image library or build; then `SANDBOX_RUNTIME=kata` on a node with KVM |
+| R23 | A command sent right after a sandbox reports running fails [M8] | `BACKEND_CONNECTION_FAILED` from the OpenSandbox server | The demo application retries for a few seconds before giving up |
+| R24 | gVisor does not behave on the x86_64 cloud nodes as it did on arm64 in the probe [M11, M19] | Pods with RuntimeClass `gvisor` do not start on `cp-0`, or the containerd drop-in is not picked up | Check gVisor's platform choice for that kernel and its documented requirements; then `SANDBOX_RUNTIME=kata`, which `cp-0` can run because it stays bare metal |
+| R25 | Sandbox egress now rests on one `NetworkPolicy` instead of OpenSandbox's per-sandbox sidecar [M6, M7] | A sandbox reaches an address outside the cluster; or the policy is missing after a redeploy | `make verify` runs the egress test from inside a sandbox (the probe's control test) every time; the policy is its own profile step. A finer per-sandbox allow-list is not available under gVisor |
 
 ## 9. Open decisions for the owner
 
@@ -520,13 +730,14 @@ not have added evidence about GPU, Kata or KVM anyway.
    ask Vultr, or substitute (A40 48 GB in `lax`/`lhr`, A100 80 GB in `ewr`)? The region
    must offer the bare-metal plan as well.
 2. **Bare-metal plan**: `vbm-6c-32gb` (proposed) or the cheaper 4-core `vbm-4c-32gb`.
+   That `cp-0` is bare metal at all is decided until experiment 2 has run (section 10).
 3. **Access from the MacBook**: confirm port-forward as the path (still an assumption),
    and how TCP 6443 on `cp-0` is restricted.
 4. **MCP path**: directly to OpenSandbox (this plan) or through Agentgateway, which can
    also front MCP.
-5. **vLLM v0.31.0 instead of v0.34.0**, and **DeepSeek Harness 0.2.2-rc.1 instead of
-   0.2.3-alpha.2**: both follow the evidence rule; confirm, or accept untested newer
-   versions.
+5. **vLLM v0.31.0 instead of v0.34.0**: it follows the evidence rule; confirm, or accept
+   an untested newer version. (The harness half of this item is decided: SDK `0.2.2rc2`,
+   section 10.)
 6. **PowerContext image**: building our own image with the `seekdb` extra is a deviation
    from "official artifacts only". Alternatives: SQLite (upstream default) or OceanBase
    with the upstream chart.
@@ -537,11 +748,29 @@ not have added evidence about GPU, Kata or KVM anyway.
 9. **kagent's PostgreSQL** for the `full` profile: where it runs.
 10. **Qwen3 thinking mode**: keep `--reasoning-parser=qwen3` with thinking on, or disable
     thinking for the demo.
-11. **GPU compute sharing**: no `gpucores` limit is planned. Acceptable for experiment 1?
+11. **GPU compute sharing**: no `gpucores` limit is planned, now with four pods on the card, one of them a diffusion model (risk R16). Acceptable for experiment 1?
 12. **kubeadm fallback pin**: keep v1.37.3 (latest patch) or align with K3s's v1.37.2.
+
+Decisions opened by the two deployment options and the new demo are listed where they
+arise: [`deployment-options.md`](deployment-options.md), section 10 (image
+provider, the `external-api` profile) and
+[`demo.md`](demo.md), section 8 (public entry, approval and privacy terms, the demo
+application). Decision 3 above (access from the MacBook) now
+concerns the operator only. Decisions 4, 7 and 10 also affect the demo.
 
 ## 10. Recorded decisions
 
 | Date | Decided by | Decision |
 | --- | --- | --- |
+| 2026-11-27 | Owner | **Two deployment options.** (a) Local: runs on the owner's Mac Mini with no real GPU, as the low-cost entry. (b) Cloud: Vultr with a real GPU, the design in this document. Design: [`deployment-options.md`](deployment-options.md). |
+| 2026-11-27 | Owner | **The main demo is live and interactive, not a chat and not a terminal session.** An audience member scans a QR code, photographs the venue, says or types an instruction, and the edited image appears on the big screen. This replaces the five-step coding-agent task as the representative workload. Design: [`demo.md`](demo.md). |
+| 2026-11-27 | Owner | **In Local, image editing goes through an external API and only a small model runs locally.** Which provider is still open. |
+| 2026-11-27 | Owner | **Cloud GPU budget: option A.** One L40S 48 GB carries two LLM replicas at 11 GiB each, image editing at 18 GiB and speech at 3 GiB: 43 GiB in HAMi quotas (section 6). This replaces two replicas at 20 GiB. It is a paper budget and unmeasured; in particular 11 GiB may be too little for an 8192-token context (risk R14). The other options (one replica, a larger GPU, image editing through an external API, speech off the GPU) stay listed as fallbacks if measurement disagrees: [`deployment-options.md`](deployment-options.md), section 7. |
+| 2026-11-27 | Owner | **Agent loop: the DeepSeek Harness, embedded through its SDK, running in the cluster.** It replaces the harness as a terminal program on the developer's MacBook; the layer table keeps its Agent Harness row (section 3.11, [`demo.md`](demo.md) section 2). Known caveats, kept visible as risks R18 to R21 and to be checked on real hardware: the SDK release (`0.2.2rc2`) is not the pinned CLI pre-release (`0.2.2-rc.1`); the PowerContext plugin was accepted against the CLI only; startup time and memory are unknown. A fourth caveat was added when recording this: the SDK profile's own shell tool (R21). kagent on the required path and a loop written in the demo application stay listed as fallbacks. |
+| 2026-11-27 | Owner | **LLM context length under the 11 GiB quota: keep `--max-model-len=8192`.** Test it on real hardware and lower it only if a replica fails to start. The order of things to change stays as in risk R14, and the start-up check is an early step of real validation ([`roadmap.md`](roadmap.md), P0 inference path). On paper the fit is uncertain (section 6); this decision is to find out rather than to plan around it. |
+| 2026-11-27 | Owner | **Harness release: standardise on the SDK `deepseek-harness-sdk==0.2.2rc2`**, the release actually in the request path, in place of the CLI pin `dsh-v0.2.2-rc.1`. Accepted with it, and kept as an explicit Unknown and risk: PowerContext's plugin was accepted against the CLI `0.2.2-rc.1` only (`compatibility.md` G8, L17; risk R19). |
+| 2026-11-27 | Owner | **Kata Containers is not mandatory.** It is one option for the runtime under the sandbox; a lighter one may be used if it is easier to deploy both locally and in the cloud. A Kubernetes-native sandbox and OpenSandbox were both named as acceptable. Recorded as a direction, not as a choice: the runtime was made selectable (`kata`, `gvisor`, `runc`) with `kata` left as the default at that point. Superseded the same day by the three decisions below. |
+| 2026-11-27 | Owner | **Default sandbox runtime: gVisor, for both Local and Cloud.** Kata Containers stays as an opt-in (`SANDBOX_RUNTIME=kata`) and is not removed. Local therefore defaults to the already-installed OrbStack; Lima is needed only for the Kata opt-in. Kept visible as unknowns and risks: whether the demo's image-processing code runs under gVisor [M12, R22]; gVisor on the x86_64 cloud nodes, inferred only [M11, R24]; the retry needed right after a sandbox is created [M8, R23]; OpenSandbox's egress sidecar replaced by a `NetworkPolicy` [M6, M7, R25]. |
+| 2026-11-27 | Owner | **Sandbox manager: keep OpenSandbox.** `kubernetes-sigs/agent-sandbox` is the named first fallback if OpenSandbox fails on Kubernetes 1.37 (risk R2), ahead of lowering the Kubernetes version. |
+| 2026-11-27 | Owner | **`cp-0` stays bare metal until experiment 2 (isolation) has run.** The default runtime no longer needs KVM, but the Kata arm of that experiment does. To be revisited afterwards: a regular instance would be enough for gVisor and cheaper. |
 | 2026-11-27 | Owner | **Gap G1: stay on Kubernetes 1.37.** OpenSandbox 1.2.1 declares Kubernetes v1.34 as its maximum and llm-d v1.0.0 needs 1.35 or newer, so no version is inside both ranges. The gap is accepted; OpenSandbox on 1.37 is validated on real hardware later, as an early check in the roadmap's P0 phase. Until that test has run it stays **Unknown** [A11], and the virtual test keeps reporting the range check as SKIP. If the test fails, the fallbacks are R2 in section 8. |

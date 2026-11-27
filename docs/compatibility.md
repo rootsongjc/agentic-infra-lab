@@ -1,29 +1,39 @@
 # Compatibility matrix
 
-Status: **paper check only.** Nothing in this document has run on a GPU, under KVM, or on
-a real cluster. It records what upstream sources and the offline virtual test say about
-the versions pinned in [`../versions.yaml`](../versions.yaml), looked up on 2026-11-26.
+Status: **paper check, plus one local feasibility probe.** Nothing in this document has run
+on a GPU or on the Vultr target. Sections A to J record what upstream sources and the
+offline virtual test say about the versions pinned in
+[`../versions.yaml`](../versions.yaml), looked up on 2026-11-26. Sections K, L and M, added on
+2026-11-27, cover the Local option ([`deployment-options.md`](deployment-options.md)) and
+the photo-editing demo ([`demo.md`](demo.md)) and the sandbox runtime and manager options
+([`sandbox-options.md`](sandbox-options.md)); some K and M rows were executed once on the
+owner's Mac Mini, on arm64.
 
 ## How to read it
 
 Every row is one claim about two or more pinned versions. Each carries its evidence and
-one of four statuses:
+one of five statuses:
 
 | Status | Meaning |
 | --- | --- |
 | **Verified by source** | An upstream document, chart metadata, release note or source file at the pinned tag states it. Linked. |
 | **Verified by dry-run** | A check in `make virtual-test` executed and passed. The check name is given. This is rendering and schema validation, not a running system. |
+| **Verified by local probe** | A check was executed once on the owner's Mac Mini on 2026-11-27 (a throwaway Lima VM or OrbStack machine, or a native process), and the observed output is given. Sections K, L and M only. One run on one arm64 machine: not validation of the Vultr target, and no figure in such a row is a benchmark. |
 | **Inferred** | No source states it directly; it follows from sourced facts by reasoning. The reasoning is given. It may be wrong. |
 | **Unknown** | No evidence was found either way. Listed again under [Unknowns](#unknowns). |
 
-"Verified" never means "seen working". The virtual test cannot prove anything about the
-GPU, the NVIDIA driver, KVM, a Kata guest booting, real scheduling, runtime behaviour or
-performance.
+"Verified by source" and "Verified by dry-run" never mean "seen working". The virtual test
+cannot prove anything about the GPU, the NVIDIA driver, KVM, a Kata guest booting, real
+scheduling, runtime behaviour or performance. "Verified by local probe" means seen
+working once, in the setting the row describes, and nowhere else.
 
 Tags used in links: K3s `v1.37.2+k3s1`, HAMi `v2.11.0`, Kata Containers `4.4.0`,
 vLLM `v0.31.0`, llm-d `v1.0.0`, llm-d-router `v1.0.0`, Agentgateway `v1.7.0`, OpenSandbox
 `release-1.2.1`, PowerContext `powercontext-v1.6.0`, kagent `v1.0.1`, DeepSeek Harness
-`dsh-v0.2.2-rc.1`.
+`dsh-v0.2.2-rc.2` (the harness pin since 2026-11-27; row G8 concerns `0.2.2-rc.1`).
+Sections K and L also use llm-d-inference-sim `v1.2.0`, HAMi
+mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama.cpp
+`v1.1.0`.
 
 ## Final version set
 
@@ -33,7 +43,7 @@ vLLM `v0.31.0`, llm-d `v1.0.0`, llm-d-router `v1.0.0`, Agentgateway `v1.7.0`, Op
 | Kubernetes (kubeadm fallback) | `v1.37.3` | - | No |
 | Gateway API CRDs | `v1.6.3` | `standard-install.yaml` | **New pin** (was unpinned) |
 | Gateway API Inference Extension CRDs | `v1.6.2` | `v1-manifests.yaml` | **New pin** (was unpinned) |
-| Kata Containers | `4.4.0` | chart `kata-deploy` 4.4.0 (OCI) | No |
+| Kata Containers (sandbox runtime, opt-in since 2026-11-27) | `4.4.0` | chart `kata-deploy` 4.4.0 (OCI) | No |
 | HAMi | `v2.11.0` | chart `hami` 2.11.0 | No |
 | vLLM | `v0.31.0` | image `docker.io/vllm/vllm-openai:v0.31.0` | **Yes**, was `v0.34.0` |
 | llm-d | `v1.0.0` | chart `llm-d-router-gateway` v1.0.0 (OCI), EPP image v1.0.0 | No |
@@ -45,10 +55,19 @@ vLLM `v0.31.0`, llm-d `v1.0.0`, llm-d-router `v1.0.0`, Agentgateway `v1.7.0`, Op
 | kagent | `v1.0.1` | charts `kagent-crds`, `kagent` 1.0.1 (OCI) | No |
 | Monitoring chart | `kube-prometheus-stack` 93.11.1 | ships Prometheus v3.16.0, Grafana 13.3.2 | **New pin** (chart was unresolved) |
 | Prometheus / Grafana | `v3.16.0` / `v13.3.2` | via the chart above | No |
-| DeepSeek Harness | `dsh-v0.2.2-rc.1` | `@deepseek-ai/dsh@0.2.2-rc.1` | **Yes**, was `dsh-v0.2.3-alpha.2` |
+| DeepSeek Harness | `dsh-v0.2.2-rc.2`, as the Python SDK `0.2.2rc2` | `deepseek-harness-sdk==0.2.2rc2`, bundling `deepseek-harness-runtime-bin==0.2.2rc2` | **Yes**, twice: `dsh-v0.2.3-alpha.2` to the CLI `dsh-v0.2.2-rc.1`, then to this by owner decision on 2026-11-27 |
 | Qwen3-4B | HF revision `1cfa9a72...` | - | **Resolved** (was empty) |
 | NVIDIA Container Toolkit | `v1.20.2` | host package | **New pin** |
 | NVIDIA driver | branch r580 or newer, exact version TODO | host package | **New constraint** |
+| llm-d-inference-sim (`local` only) | `v1.2.0` | image `ghcr.io/llm-d/llm-d-inference-sim:v1.2.0` | **New pin** (2026-11-27) |
+| Lima (`local` host) | `v2.3.0` | host tool, `vz` driver | **New pin** (2026-11-27) |
+| llama.cpp (`local` host) | `v1.1.0`, build `b12774` | host binary | **New pin** (2026-11-27) |
+| Qwen3-4B GGUF (`local`) | HF revision `bc640142...`, `Q4_K_M` | 2.33 GiB file | **New pin** (2026-11-27) |
+| whisper.cpp (`local` host, optional) | `v1.9.6` | host binary; not probed | **New pin** (2026-11-27) |
+| vLLM-Omni (`minimal`, `full`) | `v0.30.0` | image `docker.io/vllm/vllm-omni:v0.30.0` | **New pin** (2026-11-27) |
+| FLUX.2 [klein] 4B (`minimal`, `full`) | HF revision `e7b7dc27...` | - | **New pin** (2026-11-27) |
+| gVisor (sandbox runtime, the default in all profiles since 2026-11-27) | `release-20261123.1` | node binaries from the release tarball; no chart, no image | **New pin** (2026-11-27) |
+| Whisper large-v3-turbo (`minimal`, `full`) | HF revision `41f01f3f...` | - | **New pin** (2026-11-27) |
 
 ### Changes from the previous pins and why
 
@@ -61,7 +80,11 @@ vLLM `v0.31.0`, llm-d `v1.0.0`, llm-d-router `v1.0.0`, Agentgateway `v1.7.0`, Op
    memory ([`vllm/config/cache.py` at v0.34.0](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/config/cache.py)),
    which nobody has shown to work under a HAMi memory quota. This is the newest vLLM for
    which there is evidence, not a proven conflict in v0.34.0.
-2. **DeepSeek Harness `dsh-v0.2.3-alpha.2` to `dsh-v0.2.2-rc.1`.** PowerContext v1.6.0
+2. **DeepSeek Harness `dsh-v0.2.3-alpha.2` to `dsh-v0.2.2-rc.1`, and then to the SDK
+   `0.2.2rc2`.** The second step is an owner decision of 2026-11-27: the harness now runs
+   through its Python SDK, no SDK exists for `0.2.2-rc.1`, and the pin follows what is in
+   the request path. It knowingly leaves the release the plugin was accepted against
+   (rows G8, L17). The first step was made because PowerContext v1.6.0
    documents its DSH plugin acceptance against `0.2.2-rc.1` only and says: "Do not infer
    support for another DSH release from this result"
    ([dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md)).
@@ -180,9 +203,10 @@ documents name v1.1.0, v1.4.1, v1.4.x and v1.5.0 in different places, never v1.7
 | F1 | Server, SDKs, MCP server, charts and images ship together at 1.2.1: `opensandbox-server==1.2.1`, `opensandbox==1.2.1`, `opensandbox-mcp==1.2.1`, images `docker.io/opensandbox/*:release-1.2.1` | [Release BOM 1.2.1.yaml](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/releases/1.2.1.yaml); [release notes](https://github.com/opensandbox-group/OpenSandbox/releases/tag/release-1.2.1); `opensandbox-mcp` 1.2.1 is on PyPI | Verified by source |
 | F2 | The five OpenSandbox images we reference exist on Docker Hub | virtual test `image` | Verified by dry-run |
 | F3 | The charts are not published to a chart repository; they are installed from the repository at the release tag | BOM comment: "Charts ship in-repo at the release tag"; [manifests/README.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/manifests/README.md) | Verified by source |
-| F4 | The MCP server speaks stdio (default) or Streamable HTTP, and DeepSeek Harness 0.2.2-rc.1 can use either | [MCP README](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/sdks/mcp/sandbox/python/README.md); [DSH mcp-memory.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/mcp-memory.md) | Verified by source |
+| F4 | The MCP server speaks stdio (default) or Streamable HTTP, and DeepSeek Harness 0.2.2-rc.2 can use either | [MCP README](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/sdks/mcp/sandbox/python/README.md); [DSH mcp-memory.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/mcp-memory.md) | Verified by source |
 | F5 | DeepSeek Harness driving OpenSandbox through that MCP server works end to end | Neither project documents the other | Inferred |
 | F6 | Reaching sandboxes through the lifecycle server (`--use-server-proxy`) over a `kubectl port-forward` works. Upstream moved this data path to maintenance mode in 1.2.1 and recommends the ingress gateway | [release notes](https://github.com/opensandbox-group/OpenSandbox/releases/tag/release-1.2.1), "Server" | Inferred |
+| F7 | Every namespace a profile uses is created before it is used, and no chart renders a namespace that an earlier step created. A `namespaces` step is first in every profile, and the OpenSandbox chart is told not to create `opensandbox-system`. The namespace OpenSandbox uses only at runtime (`opensandbox`) is declared in the profile step, because no rendered manifest names it | virtual test `namespace`, all four profiles. Before the fix the same check failed in the Cloud profiles for `monitoring`, `agentgateway-system`, `inference`, `powercontext` and `kagent`, and, with the namespaces created but the chart value unset, with "chart renders Namespace 'opensandbox-system'". It does not see Secrets created at deploy time, and it cannot discover a runtime namespace that is not declared | Verified by dry-run |
 
 ## G. PowerContext, seekdb/OceanBase and the DeepSeek Harness plugin
 
@@ -195,9 +219,9 @@ documents name v1.1.0, v1.4.1, v1.4.x and v1.5.0 in different places, never v1.7
 | G5 | There is no published PowerContext 1.6.0 container image, and the upstream Dockerfile does not install the `seekdb` extra | Docker Hub `oceanbase/powercontext` and `oceanbase/powercontext-server` return no tags (2026-11-26); [Dockerfile](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docker/Dockerfile) installs `cli`, `server`, `tracing-otlp` | Verified by source |
 | G6 | An image built from that Dockerfile with the `seekdb` extra added runs embedded seekdb in a container on the bare-metal node | Upstream documents embedded seekdb for Linux hosts, not for its container image | Unknown |
 | G7 | PowerContext 1.6.0 with OceanBase `v4.6.0_CE_BP1` (the alternative database). The docs mention behaviour on "OceanBase 4.6 or newer" and on CE 4.4.2.1 but state no supported range; Docker Hub `oceanbase/oceanbase-ce` has no 4.6 tag yet | [configuration.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/operate/configuration.md). Not used by any profile | Unknown |
-| G8 | The PowerContext DeepSeek Harness plugin was accepted against DSH `0.2.2-rc.1`, and upstream says not to infer support for other DSH releases | [dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md) | Verified by source |
+| G8 | The PowerContext DeepSeek Harness plugin was accepted against DSH `0.2.2-rc.1`, and upstream says not to infer support for other DSH releases. The harness pin is now `0.2.2-rc.2` through the SDK, so this acceptance does not cover it (row L17) | [dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md) | Verified by source |
 | G9 | The plugin (`powercontext-dsh`) at the 1.6.0 version is installable. It is not on npm (registry lookup returned nothing on 2026-11-26); the documented alternative is `powercontext setup dsh --source <checkout>` | [dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md); whether that path works at this tag was not tried | Inferred |
-| G10 | DeepSeek Harness 0.2.2-rc.1 can use a custom OpenAI-compatible endpoint (`api: openai-completions`, `baseURL`) | [providers.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/providers.md) | Verified by source |
+| G10 | DeepSeek Harness 0.2.2-rc.2 can use a custom OpenAI-compatible endpoint (`api: openai-completions`, `baseURL`) | [providers.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/providers.md) | Verified by source |
 | G11 | DeepSeek Harness tool calling works against Qwen3-4B served by vLLM through Agentgateway | No source covers this chain | Inferred |
 | G12 | PowerContext exposes Prometheus metrics at `/metrics`; in `enforced` access mode the scrape must authenticate | [observability.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/operate/observability.md) | Verified by source |
 | G13 | Which generation and embedding models PowerContext should use in this lab. Vector search needs an embedding model, and the stack has none | [chart README](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/deploy/helm/powercontext/README.md), "Secrets and configuration" | Unknown |
@@ -230,6 +254,120 @@ documents name v1.1.0, v1.4.1, v1.4.x and v1.5.0 in different places, never v1.7
 | J4 | A bare-metal server and a Cloud GPU VM in the same region can reach each other over one VPC, well enough for a K3s server/agent pair | Follows from J3; not stated for this pairing | Inferred |
 | J5 | Terraform provider `vultr` v2.33.2 works with Terraform v1.17.2 | Provider README: "Terraform 0.12.x+" ([README](https://github.com/vultr/terraform-provider-vultr/blob/v2.33.2/README.md)) | Verified by source |
 
+## K. Local option: the Mac Mini
+
+Host: Mac Mini, Apple M4, 10 cores, 16 GB RAM, macOS 27.2. "Local probe" rows were executed
+there on 2026-11-27 in a throwaway Lima VM and with a native model server, all from
+temporary directories, and torn down afterwards
+([`deployment-options.md`](deployment-options.md), section 9). They are arm64 under nested
+virtualization: they support, but do not settle, the corresponding rows for the Vultr
+target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| K1 | A container on this Mac has no access to the Apple GPU (Metal); a native process does | Linux guests of OrbStack 2.2.5 and Lima v2.3.0 (`aarch64`) expose no GPU device (`/dev/dri` absent); natively, `llama-server --list-devices` prints `MTL0: Apple M4` | Verified by local probe |
+| K2 | The host supports nested virtualization | `VZGenericPlatformConfiguration.isNestedVirtualizationSupported` evaluated with `swift`: `true`; `sysctl kern.hv_support`: 1 | Verified by local probe |
+| K3 | The OrbStack 2.2.5 VM does not expose KVM, and has no setting for it | In a privileged container: no `/dev/kvm`; guest kernel log `kvm [1]: HYP mode not available`; `orbctl config show` lists no virtualization key | Verified by local probe |
+| K4 | A Lima v2.3.0 VM with `vmType: vz` and `nestedVirtualization: true` exposes KVM | `/dev/kvm` present (`crw-rw---- root kvm 10, 232`); guest kernel log `kvm [1]: Hyp nVHE mode initialized successfully` | Verified by local probe |
+| K5 | K3s `v1.37.2+k3s1` runs as a single arm64 node in that VM | Node `Ready`; `containerd://2.3.7-k3s1`; Ubuntu 26.04.1, kernel `7.0.0-38-generic` | Verified by local probe |
+| K6 | `kata-deploy` 4.4.0 installs on that node with this repository's values and creates RuntimeClass `kata-qemu-runtime-rs` | `helm install` completed; install Job `Complete`; RuntimeClass present. The chart lists `arm64` for the `qemu-runtime-rs` shim ([values.yaml](https://github.com/kata-containers/kata-containers/blob/4.4.0/tools/packaging/kata-deploy/helm-chart/kata-deploy/values.yaml)) | Verified by local probe |
+| K7 | With the chart's default Kata configuration a Kata pod does not start there | First failure: QEMU exits with `Property 'host-arm-cpu.pmu' not found` (Kata passes `-cpu host,pmu=off`). After removing that: `failed to connect to Vsock ... ETIMEDOUT`; the same guest image booted by hand accepts the agent connection after 7.1 s, the default `reconnect_timeout_ms` is 3000 | Verified by local probe |
+| K8 | With `cpu_features = ""` and `reconnect_timeout_ms = 60000`, set through the chart value `shims.qemu-runtime-rs.dropIn`, a Kata pod runs and is a VM with its own kernel | The chart wrote `config.d/50-user-overrides.toml`; pod `Running`; `uname -r` inside: `6.18.62`; on the node: `7.0.0-38-generic`; `/dev/kvm` absent inside the pod | Verified by local probe |
+| K9 | Kata cold start there is about 20 s from pod creation to `Ready`; runc is under 1 s | Three Kata pods: 20.2, 19.6, 19.9 s; one runc pod: 0.6 s; image already on the node. Three samples, nested virtualization: not a benchmark | Verified by local probe |
+| K10 | OpenSandbox 1.2.1 works on Kubernetes v1.37.2 with the Kata RuntimeClass: create, execute, delete | Create through the API returned `Running`; pod `runtimeClassName: kata-qemu-runtime-rs` with init container `execd-installer`; `uname -r` through the server proxy returned `6.18.62`, exit code 0; delete returned 204 and the pod and `BatchSandbox` were gone. One sandbox, then two at once. The egress sidecar was not exercised | Verified by local probe |
+| K11 | The OpenSandbox 1.2.1 chart creates `opensandbox-system` and `opensandbox-dataplane` but not `opensandbox`, the namespace our values tell the server to use; and it cannot adopt a pre-created `opensandbox-system` unless `base.fastSandbox.namespaces.createSystem` is `false` | Create failed with `namespaces "opensandbox" not found` until the namespace existed; `helm install` into a pre-created namespace failed with "cannot be imported into the current release"; [base values.yaml](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/manifests/charts/base/values.yaml). Fixed in all four profiles afterwards (row F7) | Verified by local probe |
+| K12 | Agentgateway v1.7.0 routes model traffic to a server outside the cluster through an `AgentgatewayModel` with `baseURL` | `AgentgatewayModel` `Accepted`; a chat completion sent to the Gateway's ClusterIP was answered by `llama-server` on the Mac (`system_fingerprint: b12774-...`), which listened on `127.0.0.1` and was reached as `host.lima.internal`; field documented in [agentgateway_model_types.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_model_types.go) | Verified by local probe |
+| K13 | The llm-d EPP v1.0.0 works behind Agentgateway v1.7.0, with `llm-d-inference-sim` v1.2.0 pods as the pool | `HTTPRoute` `Accepted` and `ResolvedRefs`; 26 chat completions returned 200; `llm_d_epp_scheduler_attempts_total` showed 13 for each of the two endpoints; each simulator's `vllm:request_success_total` showed 13 | Verified by local probe |
+| K14 | The simulator exports every vLLM metric the EPP reads (row C3) | [docs/metrics.md](https://github.com/llm-d/llm-d-inference-sim/blob/v1.2.0/docs/metrics.md) at v1.2.0 lists `vllm:num_requests_waiting`, `vllm:num_requests_running`, `vllm:kv_cache_usage_perc`, `vllm:lora_requests_info`, `vllm:cache_config_info` | Verified by source |
+| K15 | The simulator's output is synthetic, and without a vLLM render service its tokenizer is approximate, which upstream says breaks prefix-cache-aware routing fidelity | [README.md](https://github.com/llm-d/llm-d-inference-sim/blob/v1.2.0/README.md); [docs/tokenization.md](https://github.com/llm-d/llm-d-inference-sim/blob/v1.2.0/docs/tokenization.md) | Verified by source |
+| K16 | llama.cpp v1.1.0 (build b12774) serves Qwen3-4B `Q4_K_M` on this Mac through an OpenAI-compatible API and returns a well-formed tool call | Release `nightly-tag.txt` of v1.1.0 names b12774; with `--jinja` and two tool definitions, "make everyone fly" returned `finish_reason: tool_calls` and `edit_image({"image_id": "img_42", "prompt": "make everyone fly"})`. One request | Verified by local probe |
+| K17 | That server used 3.42 GiB of resident memory with an 8192-token context in two slots, and generated at 28.9 tokens/s (prompt 238 tokens/s) | `ps` RSS; server timings for one request of 275 prompt and 36 completion tokens, 2.4 s wall time. One request while the machine was under memory pressure: not a benchmark | Verified by local probe |
+| K18 | Every image the `local` profile renders or lists is published for `linux/arm64` | virtual test `image-arch` for profile `local` (all PASS except the PowerContext image, which is built on the node) | Verified by dry-run |
+| K19 | The `local` profile renders and validates: its values overlays, the two-gateway manifest with `AgentgatewayModel` objects, the simulator Deployment and the llm-d chart pointed at them | virtual test `render`, `schema`, `crd-versions` for profile `local` | Verified by dry-run |
+| K20 | PowerContext 1.6.0 with embedded seekdb runs on arm64. `pylibseekdb` 1.4.1.post2 publishes `manylinux_2_28_aarch64` wheels (PyPI), which is necessary; the image was not built and the server not started | PyPI file list; no run | Unknown |
+| K21 | Memory of the `local` stack without PowerContext and the demo app, in a 6 GiB VM: 2056 Mi of requests; 2.9 GiB used idle and 3.7 GiB with two Kata sandboxes | `kubectl describe node` (allocated resources) and `free -m` in the VM; each sandbox's QEMU process 0.36 GiB resident. Minutes after start, no load | Verified by local probe |
+| K22 | The whole Local option fits in 16 GB: 7 GiB VM, 3.5 GiB model server, 5 GiB for macOS | Budget in `deployment-options.md` section 3, from K17, K21 and the manifests' requests. PowerContext's real use is unknown, and during the probe the Mac already had 23.7 GB of swap in use from unrelated work | Inferred |
+| K23 | HAMi's `mock-device-plugin` v1.0.1 cannot stand in for a GPU: it mirrors resources from the node annotation `hami.io/node-nvidia-register`, which the real device plugin writes | [README.md](https://github.com/Project-HAMi/mock-device-plugin/blob/v1.0.1/README.md); [nvidia/device.go](https://github.com/Project-HAMi/mock-device-plugin/blob/v1.0.1/internal/pkg/api/device/nvidia/device.go); HAMi 2.11.0 chart value `mockDevicePlugin` | Verified by source |
+| K24 | A proxy setting on the Mac is inherited by the Lima VM and breaks API-server-to-kubelet calls until `NO_PROXY` covers the node | VM environment had `HTTPS_PROXY=http://192.168.5.2:7890`; `kubectl logs` returned `Get "https://192.168.5.15:10250/...": EOF`; `crictl logs` on the node worked | Verified by local probe |
+| K25 | Under the Rust runtime, kata-monitor 4.4.0 exports `kata_shim_*` metrics but no `kata_shim_pod_overhead_*` | Scrape of kata-monitor `:8090/metrics` with two Kata sandboxes running: 62 `kata_shim` lines, none matching `pod_overhead` | Verified by local probe |
+| K26 | Colima, k3d and kind would give the same KVM answer as the VM underneath them | Colima wraps Lima; k3d and kind run nodes as containers in the Docker VM. Not probed | Inferred |
+| K27 | Ollama is a workable alternative runtime: Agentgateway v1.7.0 has an `Ollama` model provider | `ModelProviderOllama` in [agentgateway_model_types.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_model_types.go). Ollama was not installed or run | Verified by source |
+| K28 | whisper.cpp v1.9.6's server can sit behind Agentgateway as an OpenAI-style transcription backend. Its request path is configurable (`--inference-path`); whether its response matches the OpenAI format was not checked | [examples/server/README.md](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/examples/server/README.md) | Unknown |
+
+## L. The demo workload: images, speech, harness placement
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| L1 | Agentgateway v1.7.0 treats `/v1/images/edits`, `/v1/images/generations` and `/v1/audio/transcriptions` as model routes | Route table in [model_router.rs](https://github.com/agentgateway/agentgateway/blob/v1.7.0/crates/agentgateway/src/llm/model_router.rs) | Verified by source |
+| L2 | Agentgateway v1.7.0 has local rate limits and prompt guards (regex, webhook, provider moderation) as policy fields | `LocalRateLimit` in [agentgateway_policy_types.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_policy_types.go); `AIPromptGuard`, `PromptguardRequest` in [ai_policy.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/ai_policy.go). No policy was written or rendered | Verified by source |
+| L3 | vLLM v0.31.0 serves Whisper models for transcription | "Transcription" table in [supported_models.md](https://github.com/vllm-project/vllm/blob/v0.31.0/docs/models/supported_models.md): `WhisperForConditionalGeneration`, `openai/whisper-large-v3-turbo` | Verified by source |
+| L4 | llm-d v1.0.0 documents image-to-image serving on vLLM-Omni behind its router, answering `/v1/images/edits`, with image `docker.io/vllm/vllm-omni:v0.30.0`. The guide is marked "community" and its NVIDIA recipe serves Qwen-Image-Edit-2511 with an H100 80 GB as reference | [guides/omni-serving/README.md](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/omni-serving/README.md); [kustomization](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/recipes/modelserver/components/images/gpu-vllm-omni/release/kustomization.yaml); virtual test `source: llm-d-guide-vllm-omni-image` | Verified by source |
+| L5 | vLLM-Omni v0.30.0 supports FLUX.2 [klein] 4B on NVIDIA GPUs, with image input, and has an image edit API | `Flux2KleinPipeline` row in [supported_models.md](https://github.com/vllm-project/vllm-omni/blob/v0.30.0/docs/models/supported_models.md); `support_image_input = True` in [pipeline_flux2_klein.py](https://github.com/vllm-project/vllm-omni/blob/v0.30.0/vllm_omni/diffusion/models/flux2_klein/pipeline_flux2_klein.py); [image_edit_api.md](https://github.com/vllm-project/vllm-omni/blob/v0.30.0/docs/serving/image_edit_api.md) | Verified by source |
+| L6 | FLUX.2 [klein] 4B is Apache-2.0, not gated, does generation and editing, is distilled to 4 steps, and its card states about 13 GB of VRAM | [Model card](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) at revision `e7b7dc27`; Hugging Face API (`license: apache-2.0`, `gated: false`) | Verified by source |
+| L7 | Its weights are 14.9 GiB: transformer 7.22, text encoder 7.50, VAE 0.16 | File sizes from the Hugging Face API at that revision | Verified by source |
+| L8 | Kept entirely on the GPU it needs more than the card's 13 GB; a quota of 16 to 18 GiB is assumed | L7 exceeds 13 GB, and the card's example enables CPU offload. Working memory for a 1024 x 1024 edit is not known | Inferred |
+| L9 | vLLM-Omni v0.30.0 with FLUX.2 [klein] runs under a HAMi memory quota | No source. Same kind of gap as D7 | Unknown |
+| L10 | The decided Cloud GPU budget (owner, 2026-11-27) fits one L40S: two LLM replicas at 11 GiB, the image model at 18 GiB and Whisper at 3 GiB | 43 GiB against 44.7 GiB if the card's "48 GB" is decimal. From L8, L23 and the weights and KV-cache arithmetic of `design.md` section 6; nothing measured | Inferred |
+| L11 | Qwen-Image-Edit-2511 is Apache-2.0 and not gated, with a 53.8 GiB repository | Hugging Face API | Verified by source |
+| L12 | The images `docker.io/vllm/vllm-omni:v0.30.0` and `ghcr.io/llm-d/llm-d-inference-sim:v1.2.0` exist | virtual test `image` | Verified by dry-run |
+| L13 | Whisper `large-v3-turbo` is MIT-licensed with 1.51 GiB of weights | Hugging Face API at revision `41f01f3f` | Verified by source |
+| L14 | How long a FLUX.2 [klein] 4B edit takes on an L40S, alone or beside the LLM replicas | No source for this GPU; the card's "sub-second" names no hardware | Unknown |
+| L15 | Prices and latencies of the external image-editing API candidates | Only third-party comparison pages were read; no provider price list was checked, no account created, no call made | Unknown |
+| L16 | DeepSeek Harness 0.2.2-rc.2 has a headless mode and an SDK mode over stdio JSON-RPC, and a Python SDK that bundles the runtime for Linux x64 and arm64 | [cli-help.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/cli-help.md) (`dsh headless`, `dsh --profile sdk`); [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/python-sdk.md) | Verified by source |
+| L17 | The harness SDK `0.2.2rc2`, the pinned release, works for this use with the PowerContext plugin. The plugin's acceptance (row G8) was against the CLI `0.2.2-rc.1` only, and the SDK's minimal profile omits parts of the base profile | PyPI `deepseek-harness-sdk`; G8; [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/python-sdk.md). Never run | Unknown |
+| L18 | The harness loop with Qwen3-4B plans this task reliably: the right two tools, in order, with usable prompts | One correct single tool call was seen (K16). No run of the loop | Unknown |
+| L19 | PowerContext 1.6.0 has an HTTP API for scopes, sources, artifacts and prepared context | [http-api.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/develop/http-api.md); [interfaces.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/develop/interfaces.md) (`POST /v1/context/prepare`) | Verified by source |
+| L20 | How the CNCF keynote photo demo the owner refers to was built | No public description found (searched 2026-11-27). The design follows the owner's description | Unknown |
+| L21 | Recording audio in a web page (`getUserMedia`) works only in a secure context (HTTPS) | [MDN, MediaDevices.getUserMedia](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) | Verified by source |
+| L22 | A Cloudflare Quick Tunnel needs no account, gives an HTTPS URL, is limited to 200 in-flight requests and does not support Server-Sent Events | [Cloudflare docs, Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) (read through a search result, 2026-11-27). Not tried | Verified by source |
+| L23 | Whisper `large-v3-turbo` on vLLM fits a 3 GiB HAMi quota | 1.51 GiB of weights (L13) plus an assumed margin; how vLLM sizes memory for an encoder-decoder model under `--gpu-memory-utilization` was not checked | Inferred |
+| L24 | FLUX.2 [klein] 9B and FLUX.1 Kontext [dev] are gated and under non-commercial licences | Hugging Face API: `flux-non-commercial-license`, `flux-1-dev-non-commercial-license`, `gated: auto` | Verified by source |
+| L25 | The harness SDK's minimal profile uploads session-log events to DeepSeek by default and can be told not to | [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/python-sdk.md): "set `session-log-deepseek.enabled: false`" | Verified by source |
+| L26 | vLLM v0.31.0 refuses to start when the KV cache cannot hold one request of `--max-model-len` tokens | `check_enough_kv_cache_memory` in [`vllm/v1/core/kv_cache_utils.py`](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/v1/core/kv_cache_utils.py): "Raises: ValueError: If there is not enough memory available for the KV cache" | Verified by source |
+| L27 | Inside an 11 GiB quota a Qwen3-4B replica has about 0.4 to 1.4 GiB of KV cache, against 1.13 GiB for one 8192-token context; so with L26 it may not start at `--max-model-len=8192` | 0.90 x 11 GiB, minus 7.5 GiB of weights, minus the 1 to 2 GiB `design.md` assumes for CUDA context and activations. The assumed overhead decides the outcome and was never measured | Inferred |
+| L28 | The `vllm-openai:v0.31.0` image contains the audio dependencies Whisper serving needs | The Dockerfile at v0.31.0 was searched for an audio extra and none was found; what the published image contains was not inspected | Unknown |
+| L29 | The Cloud profiles render with the decided quotas: `nvidia.com/gpumem` 11264 x 2, 18432 and 3072 MiB, with exact-path routes for `/v1/images/edits` and `/v1/audio/transcriptions` on the Gateway | virtual test `schema`, `crd-versions`, `namespace` for steps `vllm`, `image-model`, `speech` in `minimal` and `full`. A rendered quota says nothing about whether the workload fits in it | Verified by dry-run |
+| L30 | `deepseek-harness-sdk` `0.2.2rc2` exists, requires `deepseek-harness-runtime-bin==0.2.2rc2`, and that runtime is published for `manylinux_2_28` x86_64 and aarch64 (and macOS, Windows). No SDK release `0.2.2rc1` exists: PyPI lists `0.2.1rc2`, then `0.2.2rc2` | PyPI JSON metadata of both packages, read 2026-11-27 | Verified by source |
+| L31 | The runtime `0.2.2rc2` is the build of the upstream tag `dsh-v0.2.2-rc.2` | The tag exists and the version numbers match; no document states the mapping | Inferred |
+| L32 | Startup time and resident memory of the harness SDK runtime, alone and with several concurrent sessions | The runtime wheel is about 95 MiB; nothing else is known | Unknown |
+| L33 | The harness SDK's minimal profile can be run without its local execution tool. Upstream: the profile contains "local execution", "pins `danger-full-access`, so the platform-selected persistent shell can modify any path visible to the runtime; use a disposable checkout or container" | [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/python-sdk.md). Whether a profile patch can remove it was not looked up | Unknown |
+| L34 | What rows F4, G10, L16, L25 and L33 cite from the harness documentation also holds at the pinned tag `dsh-v0.2.2-rc.2`. Those rows were first read at `dsh-v0.2.2-rc.1` | Re-read on 2026-11-27 at `dsh-v0.2.2-rc.2`: `cli-help.md` is identical; `providers.md` still documents `openai-completions` and `baseURL`; `mcp-memory.md` still documents stdio and Streamable HTTP; `python-sdk.md` still states Linux x64 and arm64, the minimal profile's local execution with `danger-full-access`, and `session-log-deepseek.enabled: false`. The links in those rows now point at this tag | Verified by source |
+
+## M. Sandbox runtime and sandbox manager options
+
+Background for [`sandbox-options.md`](sandbox-options.md). Since the owner's decisions of
+2026-11-27 gVisor is the default sandbox runtime, so rows M8, M11 and M12 now concern the
+default path. "Local probe" rows in this
+section were executed on 2026-11-27 on the same Mac Mini, in a throwaway **OrbStack
+machine** (Ubuntu 24.04, arm64, OrbStack's kernel `7.2.12-orbstack`, no `/dev/kvm`) with
+K3s `v1.37.2+k3s1`, which was deleted afterwards. The same limits apply as in section K.
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| M1 | OpenSandbox 1.2.1 supports four sandbox runtime settings, chosen per server in its config file: none (runc), `gvisor`, `kata`, `firecracker` | [secure-container.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/secure-container.md), "Supported Runtime Types" and "Key Design Principle" | Verified by source |
+| M2 | Upstream's own overhead figures: gVisor about 10 to 50 ms start and about 50 MB; Kata with QEMU about 500 ms and 20 to 50 MB. These are OpenSandbox's numbers, not measurements of this lab | [secure-container.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/secure-container.md), overview table | Verified by source |
+| M3 | gVisor `release-20261123.1` runs pods on K3s `v1.37.2+k3s1` on arm64 without KVM, in an OrbStack machine. Needed on the node: `runsc`, `containerd-shim-runsc-v1`, the release's `gvisor-bin` directory beside them, the containerd drop-in in `components/gvisor/node/`, and a `RuntimeClass` with handler `runsc` | Pod `Running` with `runtimeClassName: gvisor`; inside it `uname -r` printed `4.19.0-gvisor` and `dmesg` began "Starting gVisor..."; the node's kernel is `7.2.12-orbstack`. Without `gvisor-bin` the pod failed with `sidecar "gvisor_sentry" not usable: stat /usr/local/bin/gvisor-bin/gvisor_sentry` | Verified by local probe |
+| M4 | A gVisor pod is Ready about 1 s after creation there, the same as a runc pod, and costs about 60 MiB of runtime processes | Three gVisor pods: 0.9, 0.9, 1.1 s; one runc pod: 1.1 s; image on the node. `runsc` and `gvisor_sentry` processes for three pods: 180 MiB resident in total. Three samples: not a benchmark | Verified by local probe |
+| M5 | OpenSandbox 1.2.1 works on Kubernetes v1.37.2 with gVisor: create, run a command, delete | With `runtime-gvisor.yaml`: create returned `Running`; pod `runtimeClassName: gvisor`; `uname -r` through the server proxy returned `4.19.0-gvisor`, exit code 0; delete returned 204 and nothing was left. The create call took 2.2 and 2.0 s with images on the node (43 s the first time, including pulls) | Verified by local probe |
+| M6 | Under gVisor, OpenSandbox's egress sidecar cannot be used, and the server refuses a sandbox request that carries a network policy | [secure-container.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/secure-container.md), "Egress Sidecar Incompatible with gVisor"; in the probe such a request returned `SANDBOX::INVALID_PARAMETER: networkPolicy is not compatible with runtime 'gvisor'` | Verified by local probe |
+| M7 | A Kubernetes `NetworkPolicy` in the sandbox namespace, enforced by K3s's built-in controller, closes egress for gVisor sandbox pods while the OpenSandbox server can still reach them | With `sandbox-network-policy.yaml`: `curl http://1.1.1.1` inside a sandbox failed (exit 7) and commands through the server proxy worked. Control with the policy deleted: the same request returned HTTP 301 | Verified by local probe |
+| M8 | A command sent to a sandbox right after its create call reports `Running` can fail; a few seconds later it succeeds | `BACKEND_CONNECTION_FAILED: Could not connect to the backend sandbox <ip>:44772` twice when sent at once; success after a 4 s wait. Seen under gVisor; not tried under the other runtimes | Verified by local probe |
+| M9 | K3s v1.37.2+k3s1 does not register a `runsc` runtime by itself, unlike `nvidia` or `crun` | No `runsc` or gVisor entry in [`runtimes.go`](https://github.com/k3s-io/k3s/blob/v1.37.2%2Bk3s1/pkg/agent/containerd/runtimes.go); the node's RuntimeClass list in the Lima probe had none | Verified by source |
+| M10 | gVisor is built for x86_64 and ARM64 | [gVisor README](https://github.com/google/gvisor#readme); the release publishes `x86_64` and `aarch64` tarballs | Verified by source |
+| M11 | gVisor works the same way on the cloud nodes: x86_64, Ubuntu 24.04, K3s, bare metal or a VM, without KVM | Follows from M3 and M10; the x86_64 build and that kernel were not run | Inferred |
+| M12 | The demo's image-processing code (an image library with native code, reading and writing files) runs under gVisor | Only `uname`, `sleep` and `curl` were run. gVisor does not implement every system call | Unknown |
+| M13 | `kubernetes-sigs/agent-sandbox` exists, is Apache-2.0, and is released: v1.0.12 on 2026-11-20, with a release about every week since October. Its API is `agents.x-k8s.io/v1beta1` | GitHub releases; release manifest `sandbox.yaml`; `kubectl api-resources` in the probe | Verified by source |
+| M14 | agent-sandbox declares no maximum Kubernetes version: it requires 1.25 or later, recommends 1.29 or later, and v1.0.12 is built against `k8s.io/client-go` v0.37.1 | [README.md](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/README.md), "Requirements"; [go.mod](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/go.mod) | Verified by source |
+| M15 | agent-sandbox v1.0.12 runs on K3s v1.37.2 on arm64 and creates a gVisor pod from a `Sandbox` object | Controller `Running`; a `Sandbox` with `runtimeClassName: gvisor` in its pod template was `Ready` 1.6 s after creation; `uname -r` in its pod printed `4.19.0-gvisor`; deleting the `Sandbox` removed the pod. One object; no SDK, router or extension was used | Verified by local probe |
+| M16 | agent-sandbox's controller and router images at v1.0.12 are published for `linux/arm64` and `linux/amd64`; the tag `sandbox-router-go:latest` that the router's deploy manifest references does not exist | Registry manifest lookups at `registry.k8s.io` (the virtual test's own function); [deployment.yaml](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/sandbox-router/deploy/deployment.yaml) | Verified by source |
+| M17 | agent-sandbox has no lifecycle server: sandboxes are Kubernetes objects (`Sandbox`; with the extensions `SandboxTemplate`, `SandboxClaim`, `SandboxWarmPool`). Commands and files go through its SDKs (Python, Go, TypeScript) to a runtime server inside the sandbox image, directly or through a `sandbox-router`. Its repository contains an MCP server that creates sandboxes from a warm pool | [README.md](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/README.md); [Python client README](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/clients/python/agentic-sandbox-client/README.md); [MCP server README](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/clients/integrations/mcp-server/README.md); PyPI `k8s-agent-sandbox` 1.0.12 | Verified by source |
+| M18 | agent-sandbox's SDK or MCP server works as the execution path of this demo, with the DeepSeek Harness | No source; nothing beyond M15 was run | Unknown |
+| M19 | gVisor at the pinned release works under K3s's containerd 2.3.7 on the cloud nodes with the same drop-in | M3 used the same K3s release on arm64 | Inferred |
+| M20 | Every profile renders for each of the three sandbox runtimes; the OpenSandbox config names the selected runtime, the `RuntimeClass` it names is created by an earlier step, and the three `runtime-*.yaml` files differ only in `[secure_runtime]` | virtual test `sandbox-runtime`, `render`, `schema`, `namespace` for the 12 profile and runtime variants. It cannot see whether `runsc` is installed on a node | Verified by dry-run |
+| M21 | The three runtimes isolate by different mechanisms: runc by namespaces and cgroups on the shared kernel, gVisor by a user-space kernel that intercepts system calls, Kata by a virtual machine | [secure-container.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/secure-container.md), overview table. How much harder each makes an escape was not assessed by this lab | Verified by source |
+| M22 | From a pod on K3s in an OrbStack machine, a process listening only on the Mac's `127.0.0.1` is reachable as `host.orb.internal` | Probe of 2026-11-27 in a throwaway OrbStack machine: the name resolved in a pod and `curl http://host.orb.internal:18080/` returned the body served by a listener bound to `127.0.0.1` on the Mac. K3s alone used 0.95 GiB there | Verified by local probe |
+| M23 | The `local` profile as a whole works in OrbStack as it did under Lima: Agentgateway reaching the native model through `host.orb.internal`, the rest of the stack, and the memory budget under OrbStack's memory ceiling | K12, K13 and K21 were observed under Lima; in OrbStack only M3 to M8, M15 and M22 were. OrbStack's behaviour at a lowered `memory_mib` was not tried | Inferred |
+
 ## Unknowns
 
 Each of these needs a real run to settle. None blocks writing the automation; several
@@ -251,15 +389,29 @@ are fallback triggers in [`design.md`](design.md).
 | H4 | kagent quality with Qwen3-4B | P2 |
 | I4 | OpenSandbox OTLP metrics into Prometheus | P1 |
 | J2 | Availability of the L40S plan | Owner checks the Vultr console or API with the account |
+| K20 | PowerContext with embedded seekdb on arm64 | Build the image in the Lima VM and start it |
+| K28 | whisper.cpp's server as an OpenAI-style transcription backend | Only if the owner picks native speech to text for Local |
+| L9 | vLLM-Omni with FLUX.2 [klein] under an 18 GiB HAMi quota | P0 inference |
+| L28 | Audio dependencies for Whisper in the `vllm-openai` image | P0 inference: start `whisper-turbo` and transcribe a clip |
+| L14 | Image-edit latency on the L40S | Same |
+| L15 | External image API prices and latency | Owner reads the chosen provider's price list; a first paid call |
+| L17 | Harness SDK `0.2.2rc2` with the PowerContext plugin | First run of the demo app's agent loop |
+| L32 | Startup time and memory of the harness SDK runtime | Same, measured at 1 and at 4 concurrent sessions |
+| M12 | The demo's image code under gVisor, now the default runtime | Run the demo's two sandbox scripts in a gVisor sandbox; possible in the Local option |
+| M18 | agent-sandbox as the demo's execution path | Only if the owner picks it |
+| L33 | Removing the shell tool from the harness SDK profile | Read the bundle reference at the runtime's tag; try a profile patch |
+| L18 | Reliability of the harness loop with Qwen3-4B | Same, over a fixed set of instructions |
+| L20 | Implementation of the keynote demo the owner refers to | Owner, if a reference exists |
 
 ## Counts by status
 
-<!-- counted by: grep -cE '\| (Verified by source|Verified by dry-run|Inferred|Unknown) \|$' -->
+<!-- counted by: grep -cE '\| (Verified by source|Verified by dry-run|Verified by local probe|Inferred|Unknown) \|$' -->
 
-| Status | Rows |
-| --- | --- |
-| Verified by source | 49 |
-| Verified by dry-run | 14 |
-| Inferred | 19 |
-| Unknown | 14 |
-| **Total** | 96 |
+| Status | Rows A to J | Rows K to M | All |
+| --- | --- | --- | --- |
+| Verified by source | 49 | 31 | 80 |
+| Verified by dry-run | 15 | 5 | 20 |
+| Verified by local probe | 0 | 26 | 26 |
+| Inferred | 19 | 10 | 29 |
+| Unknown | 14 | 13 | 27 |
+| **Total** | 97 | 85 | 182 |

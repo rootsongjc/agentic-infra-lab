@@ -1,0 +1,21 @@
+# UNVALIDATED AS A WHOLE. Rendered and schema-checked by `make virtual-test`; exercised once
+# in a throwaway Lima VM on the Mac Mini (docs/deployment-options.md, section 9).
+# Design rationale: docs/deployment-options.md. Evidence: docs/compatibility.md, section K.
+#
+# Layered on top of components/llm-d/values.yaml for the local profile: the same EPP and
+# plugin set, but the pool selects llm-d-inference-sim pods and the route attaches to the
+# simulation gateway. Routing decisions are real; tokens and latencies are synthetic.
+router:
+  epp:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
+  modelServers:
+    matchLabels:
+      llm-d.ai/guide: "ail-local-sim"
+
+httpRoute:
+  inferenceGatewayName: sim-gateway

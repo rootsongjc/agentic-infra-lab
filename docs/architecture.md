@@ -5,40 +5,68 @@ the concrete plan (which server runs what, versions, ports, install order) is in
 [`design.md`](design.md), and the evidence for the pinned versions is in
 [`compatibility.md`](compatibility.md).
 
+**Two things changed by owner decision on 2026-11-27**, and this overview is being kept
+as the record of the earlier shape with the changes marked:
+
+- There are now **two deployment options**: Cloud (what this document describes) and
+  Local, on the owner's Mac Mini without an NVIDIA GPU. See
+  [`deployment-options.md`](deployment-options.md).
+- **The demo is a live photo-editing web application**, not a coding agent driven from a
+  terminal. Requests start at an audience phone, not at the MacBook. See
+  [`demo.md`](demo.md). The earlier demo is superseded, not deleted: the request paths
+  below still describe what happens inside the cluster.
+
 ## Topology
 
-- **Developer MacBook**: runs the agent harness (DeepSeek Harness).
+- **Developer MacBook**: ran the agent harness (DeepSeek Harness) in the earlier design.
+  By owner decision of 2026-11-27 the harness runs in the cluster, embedded in the demo
+  application through its SDK ([`demo.md`](demo.md) section 2); the MacBook remains the
+  operator's machine.
 - **Two Vultr servers** forming one Kubernetes cluster, with one GPU (1x L40S 48 GB)
   between them. K3s with Traefik disabled is preferred; kubeadm is the fallback if
   Kata Containers or HAMi misbehave on K3s containerd. Vultr VKE is not used because
   it cannot take bare-metal workers.
 
 The control plane is a single replica and there is no high availability. The proposed
-split (a bare-metal server for the control plane and the Kata sandboxes, a Cloud GPU
-instance for inference) is in [`design.md`](design.md); the plans themselves are still an
-owner decision.
+split (a bare-metal server for the control plane and the sandboxes, a Cloud GPU instance
+for inference) is in [`design.md`](design.md); the plans themselves are still an owner
+decision. The default sandbox runtime, gVisor, does not need bare metal; the owner
+decided to keep `cp-0` on bare metal until experiment 2 has run, because the Kata opt-in
+needs KVM, and to revisit it afterwards.
 
 ## Layers
 
 | Layer | Project | Role in the lab |
 | --- | --- | --- |
-| Agent Harness | DeepSeek Harness | Drives the agent task from the MacBook |
+| Agent Harness | DeepSeek Harness | The agent loop, embedded through its SDK and running in the cluster as part of the demo application's pod. Was: a terminal program on the MacBook |
 | Agent Control Plane | kagent | Optional module (`full` profile); not on the harness's required path |
 | AI & Agent Gateway | Agentgateway | Single entry point for model traffic; calls the llm-d EPP |
 | Context Runtime | PowerContext | Memory and session context; the harness talks to it directly |
 | Database | seekdb (embedded, preferred) or OceanBase | Storage behind PowerContext |
 | Sandbox Management | OpenSandbox | Creates sandboxes on demand |
-| Container Runtime | Kata Containers | Isolation for sandbox pods only |
+| Sandbox runtime (selectable) | gVisor (default), Kata Containers (opt-in), or runc | Isolation for sandbox pods only. Decided on 2026-11-27; see [`sandbox-options.md`](sandbox-options.md) |
 | Inference Orchestration | llm-d | EPP and basic routing only |
-| Inference Engine | vLLM | Two small replicas of one model |
-| GPU Management | HAMi | Splits the single GPU between the vLLM replicas |
+| Inference Engine | vLLM | Two small replicas of one model. For the demo also Whisper on vLLM and an image model on vLLM-Omni. Local: llama.cpp on the Mac instead |
+| GPU Management | HAMi | Splits the single GPU: two vLLM replicas at 11 GiB, the image model at 18 GiB, speech at 3 GiB (a paper budget). Cloud only |
 | Orchestration | Kubernetes (K3s) | Runs everything in the cluster |
 | Metrics | Prometheus + Grafana | Short retention; preset dashboards |
-| Cloud | Vultr | Servers |
+| Cloud | Vultr | Servers. Local: an OrbStack machine on the Mac Mini (a Lima VM for the Kata opt-in) |
+
+One piece is not an upstream project: the thin demo application (phone page, big-screen
+page, queue). It is the only new code the lab writes; see [`demo.md`](demo.md), section 6.
 
 ## Request paths
 
+### Entry point for the demo
+
+Audience phones reach a web page served by the demo application through one public HTTPS
+entry in front of Agentgateway. From there the application drives the agent loop, which
+uses the inference, execution and context paths below. The full sequence, with a
+diagram, is in [`demo.md`](demo.md), section 3.
+
 ### Access from the MacBook
+
+This is now the operator's path, and the path of the earlier demo.
 
 The MacBook reaches the cluster with `kubectl`. The kubeconfig is fetched from the K3s
 server (K3s writes it to `/etc/rancher/k3s/k3s.yaml`) and pointed at the server's
@@ -63,19 +91,26 @@ Harness -> Agentgateway -> llm-d EPP -> vLLM replica -> GPU slice (HAMi)
 
 The harness sends model requests to Agentgateway. Agentgateway asks the llm-d endpoint
 picker (EPP) which vLLM replica should serve the request and forwards it there. Both
-replicas share one physical GPU through HAMi quotas.
+replicas share one physical GPU through HAMi quotas, together with the image-editing
+model and speech to text.
 
 In the `external-api` profile there is no GPU, vLLM, llm-d or HAMi; the model is an
-external API.
+external API. In the `local` profile the model is a native process on the Mac behind
+Agentgateway, and the llm-d EPP is exercised separately against simulators.
+
+The demo adds two model calls that take the same gateway: speech to text, and image
+editing (`/v1/images/edits`).
 
 ### Execution
 
 ```text
-Harness -> MCP -> OpenSandbox -> sandbox pod (Kata Containers)
+Harness -> MCP -> OpenSandbox -> sandbox pod (selected sandbox runtime)
 ```
 
 The harness runs code through MCP tools backed by OpenSandbox. OpenSandbox creates a
-sandbox pod on demand, and the pod runs under the Kata Containers runtime. Other pods
+sandbox pod on demand, and the pod runs under the selected sandbox runtime: gVisor by
+default, Kata Containers as an opt-in. Sandbox pods have no network egress.
+Other pods
 use the default runtime.
 
 ### Context
@@ -107,9 +142,17 @@ and a full logging platform.
 The full list of open decisions is in [`design.md`](design.md), section 9. The ones that
 come from this document:
 
+- How audience phones reach the demo ([`demo.md`](demo.md), section 4).
+- Also a measurement, not a decision: whether the pinned harness SDK release works with
+  the PowerContext plugin, which was accepted against another release
+  ([`demo.md`](demo.md), section 2). Where the agent loop runs and which release is
+  pinned were decided on 2026-11-27.
+- Not a decision but an early measurement: whether an 11 GiB slice is enough for an LLM
+  replica with an 8192-token context. The split and keeping 8192 were decided on
+  2026-11-27 ([`design.md`](design.md), sections 6 and 10).
 - Whether MCP traffic to OpenSandbox transits Agentgateway or goes directly.
 - Server plans. [`design.md`](design.md) proposes that the bare-metal node hosts the Kata
-  sandbox pods (Kata needs KVM); the GPU plan and region are open because the L40S plan
+  sandbox pods (kept on bare metal for the Kata opt-in, to be revisited after experiment 2); the GPU plan and region are open because the L40S plan
   was not listed as available when checked.
 - Whether `kubectl port-forward` is the path from the harness to in-cluster services
   (assumed above, not confirmed), and how the Kubernetes API port is made reachable

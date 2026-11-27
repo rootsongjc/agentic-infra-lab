@@ -1,0 +1,48 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md, section 4. Evidence: docs/compatibility.md, rows K11, F7.
+#
+# Every namespace the profiles use, created by the first step of every profile. Nothing
+# relies on `helm --create-namespace`: the namespaces must exist before the charts, because
+# Secrets that are not in this repository (Grafana admin, OpenSandbox API key, PowerContext
+# token, provider keys) are created in them at deploy time, before the charts that read them.
+#
+#   opensandbox         where the OpenSandbox server creates sandbox pods (`[kubernetes]
+#                       namespace` in components/opensandbox/values.yaml). No chart creates
+#                       it; without it sandbox creation fails with `namespaces "opensandbox"
+#                       not found` (seen in the local probe).
+#   opensandbox-system  the OpenSandbox chart would create this itself and cannot adopt one
+#                       that already exists, so components/opensandbox/values.yaml switches
+#                       that off (`base.fastSandbox.namespaces.createSystem: false`).
+#
+# A profile that does not use one of these (external-api has no workload in `inference`
+# beyond the gateway) just carries an empty namespace. kagent's namespace is in
+# profiles/full/manifests/namespaces.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentgateway-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: inference
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opensandbox-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opensandbox
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: powercontext

@@ -3,6 +3,10 @@
 # Derived from llm-d v1.0.0 guides/recipes/modelserver/base/single-host/default and
 # guides/optimized-baseline/modelserver/gpu/vllm (same labels, port, probes, tool-call and
 # reasoning flags), resized for Qwen3-4B x2 on one HAMi-shared L40S.
+#
+# GPU budget (owner decision 2026-11-27, docs/design.md section 6; a paper budget, unmeasured):
+#   2 x 11 GiB here + 18 GiB image model (components/vllm-omni) + 3 GiB speech (whisper.yaml)
+#   = 43 GiB of the card.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -21,7 +25,7 @@ metadata:
 spec:
   replicas: 2
   strategy:
-    # One GPU: a surge pod could never get a third 20 GiB slice.
+    # One GPU, fully budgeted: a surge pod could never get a third slice.
     type: Recreate
   selector:
     matchLabels:
@@ -52,7 +56,10 @@ spec:
             - "--max-model-len=8192"
             - "--tensor-parallel-size=1"
             # Fraction of the GPU memory visible to this process. Under HAMi the process
-            # is expected to see its 20 GiB quota, not the 48 GB card (see design, GPU budget).
+            # is expected to see its 11 GiB quota, not the 48 GB card (see design, GPU budget).
+            # At 11 GiB this leaves, on paper, 0.4 to 1.4 GiB of KV cache; one full 8192-token
+            # context needs 1.13 GiB, and vLLM refuses to start if it cannot hold one
+            # (docs/design.md, risk R14, for what to change if it does).
             - "--gpu-memory-utilization=0.90"
             - "--enable-auto-tool-choice"
             - "--tool-call-parser=hermes"
@@ -73,8 +80,8 @@ spec:
             limits:
               memory: 24Gi
               nvidia.com/gpu: 1
-              # HAMi device memory quota in MiB: 20 GiB per replica.
-              nvidia.com/gpumem: 20480
+              # HAMi device memory quota in MiB: 11 GiB per replica.
+              nvidia.com/gpumem: 11264
           startupProbe:
             httpGet:
               path: /v1/models

@@ -1,0 +1,124 @@
+# UNVALIDATED AS A WHOLE. Rendered and schema-checked by `make virtual-test`; exercised once
+# in a throwaway Lima VM on the Mac Mini (docs/deployment-options.md, section 9).
+# Design rationale: docs/deployment-options.md. Evidence: docs/compatibility.md, section K.
+#
+# local profile: two Gateways, so that what is real and what is simulated never share a URL.
+#
+#   inference-gateway  REAL. Model traffic of the demo. Its backends are outside the cluster:
+#                      - `qwen3-4b`: the small model, a native macOS process on the Mac Mini
+#                        (llama-server on Metal), reached at host.orb.internal:8080, the
+#                        Mac as seen from an OrbStack machine (the default route). Under
+#                        Lima, which the Kata opt-in needs, the name is host.lima.internal
+#                        and the baseURL below has to be changed at deploy time. The route
+#                        through Agentgateway was probed under Lima (compatibility K12);
+#                        under OrbStack only pod-to-host reachability was (M22);
+#                      - `image-edit`: the external image-editing API. Provider and model are
+#                        an owner decision (docs/demo.md); `OpenAI` is a placeholder that keeps
+#                        the manifest schema-valid. The Secret `external-image-api` is created
+#                        at deploy time; it is not in this repo.
+#   sim-gateway        SIMULATED backends. The llm-d chart attaches its HTTPRoute and
+#                      InferencePool (llm-d-inference-sim pods) here. The EPP's routing is
+#                      real; the tokens are not.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata:
+  name: inference-gateway
+  namespace: inference
+spec:
+  service:
+    spec:
+      type: ClusterIP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: inference-gateway
+  namespace: inference
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef:
+      group: agentgateway.dev
+      kind: AgentgatewayParameters
+      name: inference-gateway
+  listeners:
+    - name: default
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same
+        kinds:
+          - group: gateway.networking.k8s.io
+            kind: HTTPRoute
+          - group: agentgateway.dev
+            kind: AgentgatewayModel
+---
+# The small model. llama-server speaks the OpenAI API and checks no key.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata:
+  name: qwen3-4b
+  namespace: inference
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+      sectionName: default
+  match:
+    model: "qwen3-4b"
+  provider: OpenAI
+  baseURL: "http://host.orb.internal:8080/v1"
+---
+# The external image-editing API (placeholder provider, see the header).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata:
+  name: image-edit
+  namespace: inference
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+      sectionName: default
+  match:
+    model: "image-edit"
+  provider: OpenAI
+  policies:
+    auth:
+      secretRef:
+        name: external-image-api
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata:
+  name: sim-gateway
+  namespace: inference
+spec:
+  service:
+    spec:
+      type: ClusterIP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: sim-gateway
+  namespace: inference
+  labels:
+    agentic-infra-lab/backends: simulated
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef:
+      group: agentgateway.dev
+      kind: AgentgatewayParameters
+      name: sim-gateway
+  listeners:
+    - name: default
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same

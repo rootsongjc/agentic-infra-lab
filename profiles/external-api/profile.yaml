@@ -2,18 +2,30 @@
 # UNVALIDATED ON REAL HARDWARE. Steps are in install order; see docs/design.md.
 profile: external-api
 description: CPU only. No GPU, HAMi, vLLM or llm-d; the model is an external API behind Agentgateway.
+# Sandbox runtime: which container runtime OpenSandbox gives sandbox pods. A pluggable choice,
+# not a fixed layer (docs/design.md, section 3.2). The first entry is the default; select
+# another with `make <target> SANDBOX_RUNTIME=<name>`. Steps marked `runtime: [...]` are
+# installed only for those runtimes, and `<runtime>` in a path is replaced by the selection.
+# Owner decision 2026-11-27: gVisor is the default in every profile; Kata is an opt-in
+# (SANDBOX_RUNTIME=kata, needs KVM on the node); runc is the baseline of experiment 2.
+sandbox_runtimes: [gvisor, kata, runc]
 steps:
+  - {id: namespaces, target: bootstrap, manifests: [components/namespaces/manifests/namespaces.yaml]}
   - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
   - {id: kata, target: bootstrap, component: kata-containers, release: kata-deploy, namespace: kube-system,
+     runtime: [kata],
      values: [components/kata/values.yaml]}
+  - {id: gvisor, target: bootstrap, manifests: [components/gvisor/manifests/runtimeclass.yaml], runtime: [gvisor]}
   - {id: monitoring, target: deploy, component: monitoring, release: monitoring, namespace: monitoring,
      values: [components/monitoring/values.yaml]}
-  - {id: scrape-bootstrap, target: deploy, manifests: [profiles/external-api/manifests/scrape-kata.yaml]}
+  - {id: scrape-bootstrap, target: deploy, manifests: [profiles/external-api/manifests/scrape-kata.yaml], runtime: [kata]}
   - {id: agentgateway-crds, target: deploy, component: agentgateway, chart: crds, release: agentgateway-crds,
      namespace: agentgateway-system}
   - {id: agentgateway, target: deploy, component: agentgateway, release: agentgateway, namespace: agentgateway-system,
      values: [components/agentgateway/values.yaml, profiles/external-api/agentgateway-values.yaml]}
   - {id: gateway, target: deploy, manifests: [profiles/external-api/manifests/gateway.yaml]}
+  - {id: sandbox-network-policy, target: deploy, manifests: [components/opensandbox/manifests/sandbox-network-policy.yaml]}
   - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,
-     values: [components/opensandbox/values.yaml]}
+     runtime_namespaces: [opensandbox],
+     values: [components/opensandbox/values.yaml, components/opensandbox/runtime-<runtime>.yaml]}
   - {id: powercontext, target: deploy, manifests: [components/powercontext/manifests/powercontext.yaml]}

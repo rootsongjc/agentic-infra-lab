@@ -1,0 +1,7 @@
+# containerd drop-in that registers gVisor's shim under the handler name `runsc`.
+# On K3s (containerd 2.x, config version 3) copy it, before K3s starts or followed by a
+# restart of K3s, to:
+#   /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/gvisor.toml
+# Used as is in the local probe of 2026-11-27 (docs/compatibility.md, row M3).
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
+  runtime_type = "io.containerd.runsc.v1"

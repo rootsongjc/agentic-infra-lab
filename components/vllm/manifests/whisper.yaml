@@ -1,0 +1,153 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/deployment-options.md section 6, docs/design.md section 6.
+# Evidence: docs/compatibility.md, rows L3, L13, L23, L28.
+#
+# Speech to text for the photo demo (Cloud): Whisper large-v3-turbo on the same vLLM image
+# as the LLM replicas, answering POST /v1/audio/transcriptions. Applied after vllm.yaml,
+# whose ServiceAccount it uses.
+#
+# GPU budget (owner decision 2026-11-27; a paper budget, unmeasured): 3 GiB of the card.
+# Two things are unknown and settled only by starting it: whether the vllm-openai image
+# carries the audio dependencies Whisper needs (row L28), and how vLLM sizes memory for an
+# encoder-decoder model inside a 3 GiB quota (row L23).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whisper-turbo
+  namespace: inference
+  labels:
+    agentic-infra-lab/model: whisper-large-v3-turbo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      agentic-infra-lab/model: whisper-large-v3-turbo
+  template:
+    metadata:
+      labels:
+        agentic-infra-lab/model: whisper-large-v3-turbo
+    spec:
+      serviceAccountName: vllm
+      runtimeClassName: nvidia
+      nodeSelector:
+        gpu: "on"
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: modelserver
+          image: docker.io/vllm/vllm-openai:v0.31.0
+          command: ["vllm", "serve"]
+          args:
+            - "openai/whisper-large-v3-turbo"
+            - "--revision=41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
+            - "--port=8000"
+            - "--gpu-memory-utilization=0.90"
+            - "--disable-access-log-for-endpoints=/health,/metrics,/v1/models"
+            - "--shutdown-timeout=45"
+          env:
+            - name: HF_HOME
+              value: /models
+          ports:
+            - name: modelserver
+              containerPort: 8000
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4Gi
+            limits:
+              memory: 8Gi
+              nvidia.com/gpu: 1
+              # HAMi device memory quota in MiB: 3 GiB.
+              nvidia.com/gpumem: 3072
+          startupProbe:
+            httpGet:
+              path: /v1/models
+              port: modelserver
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: modelserver
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /v1/models
+              port: modelserver
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+            - name: models
+              mountPath: /models
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+        - name: models
+          hostPath:
+            path: /var/lib/agentic-infra-lab/models
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: whisper-turbo
+  namespace: inference
+  labels:
+    agentic-infra-lab/model: whisper-large-v3-turbo
+spec:
+  type: ClusterIP
+  selector:
+    agentic-infra-lab/model: whisper-large-v3-turbo
+  ports:
+    - name: modelserver
+      port: 8000
+      targetPort: modelserver
+      protocol: TCP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: speech
+  namespace: inference
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /v1/audio/transcriptions
+      backendRefs:
+        - name: whisper-turbo
+          port: 8000
+      timeouts:
+        request: 120s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: whisper-turbo
+  namespace: inference
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      agentic-infra-lab/model: whisper-large-v3-turbo
+  podMetricsEndpoints:
+    - port: modelserver
+      path: /metrics
+      interval: 15s
