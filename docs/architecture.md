@@ -43,8 +43,8 @@ owner decision.
 | Sandbox Management | OpenSandbox | Creates sandboxes on demand |
 | Container Runtime | Kata Containers | Isolation for sandbox pods only |
 | Inference Orchestration | llm-d | EPP and basic routing only |
-| Inference Engine | vLLM | Two small replicas of one model. Proposed for the demo: also Whisper on vLLM and an image model on vLLM-Omni. Local: llama.cpp on the Mac instead |
-| GPU Management | HAMi | Splits the single GPU between the vLLM replicas. Cloud only |
+| Inference Engine | vLLM | Two small replicas of one model. For the demo also Whisper on vLLM and an image model on vLLM-Omni. Local: llama.cpp on the Mac instead |
+| GPU Management | HAMi | Splits the single GPU: two vLLM replicas at 11 GiB, the image model at 18 GiB, speech at 3 GiB (a paper budget). Cloud only |
 | Orchestration | Kubernetes (K3s) | Runs everything in the cluster |
 | Metrics | Prometheus + Grafana | Short retention; preset dashboards |
 | Cloud | Vultr | Servers. Local: a Lima VM on the Mac Mini |
@@ -88,7 +88,8 @@ Harness -> Agentgateway -> llm-d EPP -> vLLM replica -> GPU slice (HAMi)
 
 The harness sends model requests to Agentgateway. Agentgateway asks the llm-d endpoint
 picker (EPP) which vLLM replica should serve the request and forwards it there. Both
-replicas share one physical GPU through HAMi quotas.
+replicas share one physical GPU through HAMi quotas, together with the image-editing
+model and speech to text.
 
 In the `external-api` profile there is no GPU, vLLM, llm-d or HAMi; the model is an
 external API. In the `local` profile the model is a native process on the Mac behind
@@ -138,8 +139,8 @@ come from this document:
 
 - Where the agent loop runs now that the entry point is a web application
   ([`demo.md`](demo.md), section 2), and how audience phones reach the demo.
-- How one L40S is shared once an image model joins the two LLM replicas
-  ([`deployment-options.md`](deployment-options.md), section 7).
+- Whether an 11 GiB slice is enough for an LLM replica with an 8192-token context. The
+  GPU split itself was decided on 2026-11-27 ([`design.md`](design.md), section 6).
 - Whether MCP traffic to OpenSandbox transits Agentgateway or goes directly.
 - Server plans. [`design.md`](design.md) proposes that the bare-metal node hosts the Kata
   sandbox pods (Kata needs KVM); the GPU plan and region are open because the L40S plan

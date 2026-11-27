@@ -39,7 +39,7 @@ llm-d behind Agentgateway v1.7.0, Kata overhead metrics), on arm64 only.
 ## P0: Decisions the next steps wait for
 
 From `deployment-options.md` section 10 and `demo.md` section 8. The ones that block
-work: where the agent loop runs; the Cloud GPU budget with the image model; the external
+work: where the agent loop runs; the external
 image provider for Local; how audience phones reach the demo; the privacy terms.
 
 ## P0: Local option end to end
@@ -87,7 +87,9 @@ If it fails with errors that point at the Kubernetes API, the options are, in or
 
 HAMi + vLLM + llm-d + Agentgateway: two vLLM replicas on one split GPU, routed by the
 llm-d EPP behind Agentgateway. With the demo, the same GPU also carries the image model
-(vLLM-Omni) and speech to text; their quotas follow the GPU budget decision.
+(vLLM-Omni) and speech to text. The split is decided (2 x 11, 18 and 3 GiB) but
+unmeasured; the first thing to find out is whether a replica starts in 11 GiB with an
+8192-token context (`design.md`, R14), then whether the image model runs in its slice.
 
 ## P0: Agent execution path
 

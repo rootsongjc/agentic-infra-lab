@@ -62,9 +62,9 @@ mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama
 | llama.cpp (`local` host) | `v1.1.0`, build `b12774` | host binary | **New pin** (2026-11-27) |
 | Qwen3-4B GGUF (`local`) | HF revision `bc640142...`, `Q4_K_M` | 2.33 GiB file | **New pin** (2026-11-27) |
 | whisper.cpp (`local` host, optional) | `v1.9.6` | host binary; not probed | **New pin** (2026-11-27) |
-| vLLM-Omni (Cloud demo, in no profile yet) | `v0.30.0` | image `docker.io/vllm/vllm-omni:v0.30.0` | **New pin** (2026-11-27) |
-| FLUX.2 [klein] 4B (Cloud demo, in no profile yet) | HF revision `e7b7dc27...` | - | **New pin** (2026-11-27) |
-| Whisper large-v3-turbo (Cloud demo, in no profile yet) | HF revision `41f01f3f...` | - | **New pin** (2026-11-27) |
+| vLLM-Omni (`minimal`, `full`) | `v0.30.0` | image `docker.io/vllm/vllm-omni:v0.30.0` | **New pin** (2026-11-27) |
+| FLUX.2 [klein] 4B (`minimal`, `full`) | HF revision `e7b7dc27...` | - | **New pin** (2026-11-27) |
+| Whisper large-v3-turbo (`minimal`, `full`) | HF revision `41f01f3f...` | - | **New pin** (2026-11-27) |
 
 ### Changes from the previous pins and why
 
@@ -300,7 +300,7 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 | L7 | Its weights are 14.9 GiB: transformer 7.22, text encoder 7.50, VAE 0.16 | File sizes from the Hugging Face API at that revision | Verified by source |
 | L8 | Kept entirely on the GPU it needs more than the card's 13 GB; a quota of 16 to 18 GiB is assumed | L7 exceeds 13 GB, and the card's example enables CPU offload. Working memory for a 1024 x 1024 edit is not known | Inferred |
 | L9 | vLLM-Omni v0.30.0 with FLUX.2 [klein] runs under a HAMi memory quota | No source. Same kind of gap as D7 | Unknown |
-| L10 | Two LLM replicas at 11 GiB, the image model at 18 GiB and Whisper at 3 GiB fit one L40S | 43 GiB against 44.7 GiB if the card's "48 GB" is decimal. From L8, L23 and the weights and KV-cache arithmetic of `design.md` section 6; nothing measured | Inferred |
+| L10 | The decided Cloud GPU budget (owner, 2026-11-27) fits one L40S: two LLM replicas at 11 GiB, the image model at 18 GiB and Whisper at 3 GiB | 43 GiB against 44.7 GiB if the card's "48 GB" is decimal. From L8, L23 and the weights and KV-cache arithmetic of `design.md` section 6; nothing measured | Inferred |
 | L11 | Qwen-Image-Edit-2511 is Apache-2.0 and not gated, with a 53.8 GiB repository | Hugging Face API | Verified by source |
 | L12 | The images `docker.io/vllm/vllm-omni:v0.30.0` and `ghcr.io/llm-d/llm-d-inference-sim:v1.2.0` exist | virtual test `image` | Verified by dry-run |
 | L13 | Whisper `large-v3-turbo` is MIT-licensed with 1.51 GiB of weights | Hugging Face API at revision `41f01f3f` | Verified by source |
@@ -316,6 +316,10 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 | L23 | Whisper `large-v3-turbo` on vLLM fits a 3 GiB HAMi quota | 1.51 GiB of weights (L13) plus an assumed margin; how vLLM sizes memory for an encoder-decoder model under `--gpu-memory-utilization` was not checked | Inferred |
 | L24 | FLUX.2 [klein] 9B and FLUX.1 Kontext [dev] are gated and under non-commercial licences | Hugging Face API: `flux-non-commercial-license`, `flux-1-dev-non-commercial-license`, `gated: auto` | Verified by source |
 | L25 | The harness SDK's minimal profile uploads session-log events to DeepSeek by default and can be told not to | [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md): "set `session-log-deepseek.enabled: false`" | Verified by source |
+| L26 | vLLM v0.31.0 refuses to start when the KV cache cannot hold one request of `--max-model-len` tokens | `check_enough_kv_cache_memory` in [`vllm/v1/core/kv_cache_utils.py`](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/v1/core/kv_cache_utils.py): "Raises: ValueError: If there is not enough memory available for the KV cache" | Verified by source |
+| L27 | Inside an 11 GiB quota a Qwen3-4B replica has about 0.4 to 1.4 GiB of KV cache, against 1.13 GiB for one 8192-token context; so with L26 it may not start at `--max-model-len=8192` | 0.90 x 11 GiB, minus 7.5 GiB of weights, minus the 1 to 2 GiB `design.md` assumes for CUDA context and activations. The assumed overhead decides the outcome and was never measured | Inferred |
+| L28 | The `vllm-openai:v0.31.0` image contains the audio dependencies Whisper serving needs | The Dockerfile at v0.31.0 was searched for an audio extra and none was found; what the published image contains was not inspected | Unknown |
+| L29 | The Cloud profiles render with the decided quotas: `nvidia.com/gpumem` 11264 x 2, 18432 and 3072 MiB, with exact-path routes for `/v1/images/edits` and `/v1/audio/transcriptions` on the Gateway | virtual test `schema`, `crd-versions`, `namespace` for steps `vllm`, `image-model`, `speech` in `minimal` and `full`. A rendered quota says nothing about whether the workload fits in it | Verified by dry-run |
 
 ## Unknowns
 
@@ -340,7 +344,8 @@ are fallback triggers in [`design.md`](design.md).
 | J2 | Availability of the L40S plan | Owner checks the Vultr console or API with the account |
 | K20 | PowerContext with embedded seekdb on arm64 | Build the image in the Lima VM and start it |
 | K28 | whisper.cpp's server as an OpenAI-style transcription backend | Only if the owner picks native speech to text for Local |
-| L9 | vLLM-Omni with FLUX.2 [klein] under a HAMi quota | P0 inference, once the GPU budget is decided |
+| L9 | vLLM-Omni with FLUX.2 [klein] under an 18 GiB HAMi quota | P0 inference |
+| L28 | Audio dependencies for Whisper in the `vllm-openai` image | P0 inference: start `whisper-turbo` and transcribe a clip |
 | L14 | Image-edit latency on the L40S | Same |
 | L15 | External image API prices and latency | Owner reads the chosen provider's price list; a first paid call |
 | L17 | Harness SDK at the pinned version with the PowerContext plugin | First run of the demo app's agent loop |
@@ -353,9 +358,9 @@ are fallback triggers in [`design.md`](design.md).
 
 | Status | Rows A to J | Rows K and L | All |
 | --- | --- | --- | --- |
-| Verified by source | 49 | 19 | 68 |
-| Verified by dry-run | 15 | 3 | 18 |
+| Verified by source | 49 | 20 | 69 |
+| Verified by dry-run | 15 | 4 | 19 |
 | Verified by local probe | 0 | 18 | 18 |
-| Inferred | 19 | 5 | 24 |
-| Unknown | 14 | 8 | 22 |
-| **Total** | 97 | 53 | 150 |
+| Inferred | 19 | 6 | 25 |
+| Unknown | 14 | 9 | 23 |
+| **Total** | 97 | 57 | 154 |

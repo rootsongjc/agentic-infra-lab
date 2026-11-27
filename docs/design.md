@@ -33,7 +33,7 @@ Two Vultr servers in one region, joined by one Vultr VPC, forming one K3s cluste
 | K3s role | server (control plane, datastore) and worker | agent (worker) |
 | Carries the GPU | No | **Yes** |
 | Runs Kata sandbox pods | **Yes** | No |
-| Other workloads | Monitoring, Agentgateway, OpenSandbox control plane, PowerContext, kagent (full) | The two vLLM replicas, the HAMi device plugin |
+| Other workloads | Monitoring, Agentgateway, OpenSandbox control plane, PowerContext, kagent (full) | The two vLLM replicas, the image model, speech to text, the HAMi device plugin |
 | Node labels | `agentic-infra-lab/node=cp-0`, `agentic-infra-lab/kata=true` | `agentic-infra-lab/node=gpu-0`, `gpu=on` (HAMi's default device-plugin selector [D10]) |
 | Profiles | all three | `minimal`, `full` |
 
@@ -50,7 +50,7 @@ Why this split:
 
 Pods without a node constraint (Agentgateway, the llm-d EPP, monitoring) may land on
 either node. Nothing in the plan depends on where they land. Pods that do depend on a
-node are pinned: vLLM to `gpu=on`, Kata sandboxes through their RuntimeClass, and
+node are pinned: vLLM, the image model and speech to `gpu=on`, Kata sandboxes through their RuntimeClass, and
 PowerContext to `cp-0`, the only node that holds its locally built image.
 
 ### Plans, prices and availability: to be confirmed
@@ -200,8 +200,40 @@ check, not something that has been run.
 | Model | `Qwen/Qwen3-4B` at revision `1cfa9a7208912126459214e8b04321603b3df60c`, BF16 as published; not gated, so no Hugging Face token. Weights (about 8 GB) are cached on `gpu-0` in a hostPath shared by both replicas |
 | Flags | `--max-model-len=8192`, `--tensor-parallel-size=1`, `--gpu-memory-utilization=0.90`, `--enable-auto-tool-choice`, `--tool-call-parser=hermes`, `--reasoning-parser=qwen3` [C4, C5] |
 | Dependencies | HAMi (resources), RuntimeClass `nvidia`, Prometheus Operator CRDs |
-| Resources | Per replica: 4 CPU / 16Gi requested, 24Gi memory limit, `nvidia.com/gpu: 1`, `nvidia.com/gpumem: 20480` (MiB) [D8] |
-| Verified after install | Both pods `Ready`; `GET /v1/models` on each lists `Qwen/Qwen3-4B`; `hami_vgpu_memory_limit_bytes` shows 20 GiB for each |
+| Resources | Per replica: 4 CPU / 16Gi requested, 24Gi memory limit, `nvidia.com/gpu: 1`, `nvidia.com/gpumem: 11264` (MiB, 11 GiB) [D8] |
+| Verified after install | Both pods `Ready`; `GET /v1/models` on each lists `Qwen/Qwen3-4B`; `hami_vgpu_memory_limit_bytes` shows 11 GiB for each |
+
+### 3.6a Image-editing model (vLLM-Omni)
+
+| | |
+| --- | --- |
+| Install | Plain manifest in this repository, shaped after the llm-d v1.0.0 omni-serving recipe for image-to-image (same command and flags) [L4] |
+| Image | `docker.io/vllm/vllm-omni:v0.30.0`, the tag that recipe ships [L4, L12] |
+| Namespace | `inference` |
+| Manifest | [`components/vllm-omni/manifests/flux2-klein.yaml`](../components/vllm-omni/manifests/flux2-klein.yaml): Deployment `flux2-klein-edit`, 1 replica, `strategy: Recreate`, `runtimeClassName: nvidia`, node selector `gpu=on`; Service; `HTTPRoute` `image-edit` (exact path `/v1/images/edits`, which wins over the llm-d route's catch-all); `PodMonitor` |
+| Model | `black-forest-labs/FLUX.2-klein-4B`, Apache-2.0, not gated, revision `e7b7dc27f91deacad38e78976d1f2b499d76a294` pinned by pre-pulling it into the node cache (about 15 GiB) [L5, L6, L7] |
+| Routing | One replica, so no `InferencePool` and no EPP for it |
+| Dependencies | HAMi, RuntimeClass `nvidia`, the Gateway, Prometheus Operator CRDs, the `vllm` ServiceAccount |
+| Resources | 3 CPU / 24Gi requested, 40Gi memory limit, `nvidia.com/gpu: 1`, `nvidia.com/gpumem: 18432` (18 GiB) |
+| Verified after install | Pod `Ready`; an edit of a test image through the Gateway returns an image; `hami_vgpu_memory_limit_bytes` shows 18 GiB |
+
+Untested combination: the upstream recipe serves Qwen-Image-Edit on a whole H100; this
+model, a HAMi slice and an L40S are not covered by any source [L9, L14].
+
+### 3.6b Speech to text (Whisper on vLLM)
+
+| | |
+| --- | --- |
+| Install | Plain manifest in this repository |
+| Image | `docker.io/vllm/vllm-openai:v0.31.0`, the same image as the LLM replicas |
+| Namespace | `inference` |
+| Manifest | [`components/vllm/manifests/whisper.yaml`](../components/vllm/manifests/whisper.yaml): Deployment `whisper-turbo`, 1 replica; Service; `HTTPRoute` `speech` (exact path `/v1/audio/transcriptions`); `PodMonitor` |
+| Model | `openai/whisper-large-v3-turbo`, MIT, revision `41f01f3fe87f28c78e2fbf8b568835947dd65ed9` [L3, L13] |
+| Resources | 1 CPU / 4Gi requested, 8Gi memory limit, `nvidia.com/gpu: 1`, `nvidia.com/gpumem: 3072` (3 GiB) |
+| Verified after install | Pod `Ready`; a transcription of a test clip through the Gateway returns text |
+
+Unknown: whether the `vllm-openai` image carries the audio dependencies Whisper needs
+[L28], and its memory behaviour inside 3 GiB [L23].
 
 ### 3.7 llm-d
 
@@ -320,6 +352,8 @@ flowchart TD
     AGW[agentgateway v1.7.0]
     GW[Gateway inference-gateway]
     VLLM[vLLM x2]
+    IMG[Image model: vLLM-Omni, FLUX.2 klein]
+    STT[Speech: Whisper on vLLM]
     LLMD[llm-d router: EPP, InferencePool, HTTPRoute]
     OSB[OpenSandbox 1.2.1]
     PC[PowerContext + embedded seekdb]
@@ -335,7 +369,9 @@ flowchart TD
   GWAPI --> AGWCRD --> AGW
   GAIE --> AGW
   MON --> AGW --> GW
-  HAMI --> VLLM
+  HAMI --> VLLM & IMG & STT
+  GW --> IMG & STT
+  VLLM -.ServiceAccount.-> IMG & STT
   MON --> VLLM
   GW --> LLMD
   GAIE --> LLMD
@@ -367,22 +403,23 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | 13 | `agentgateway-crds`, `agentgateway` | `deploy` | yes, Inference Extension support off | yes | yes |
 | 14 | `gateway` | `deploy` | Gateway plus an `AgentgatewayModel` for the external provider | yes | yes |
 | 15 | `vllm` | `deploy` | no | yes | yes |
-| 16 | `llm-d` | `deploy` | no | yes | yes |
-| 17 | `opensandbox` | `deploy` | yes | yes | yes |
-| 18 | `powercontext` (image build and import, then the manifest) | `deploy` | yes | yes | yes |
-| 19 | `kagent-crds`, `kagent` | `deploy` | no | no | yes |
-| 20 | Per-layer health checks ("verified after install" in section 3) | `verify` | yes | yes | yes |
-| 21 | The demo. Was: the five-step coding-agent task, replaced by the live photo-editing demo ([`demo.md`](demo.md)) | `demo` | yes | yes | yes |
-| 22 | Experiments | `benchmark` | 2 and 3 only (no GPU) | all three, at the profile's scope | all three |
-| 23 | `terraform destroy` | `destroy` | yes | yes | yes |
+| 16 | `image-model` (FLUX.2 [klein] 4B on vLLM-Omni) | `deploy` | no | yes | yes |
+| 17 | `speech` (Whisper on vLLM) | `deploy` | no | yes | yes |
+| 18 | `llm-d` | `deploy` | no | yes | yes |
+| 19 | `opensandbox` | `deploy` | yes | yes | yes |
+| 20 | `powercontext` (image build and import, then the manifest) | `deploy` | yes | yes | yes |
+| 21 | `kagent-crds`, `kagent` | `deploy` | no | no | yes |
+| 22 | Per-layer health checks ("verified after install" in section 3) | `verify` | yes | yes | yes |
+| 23 | The demo. Was: the five-step coding-agent task, replaced by the live photo-editing demo ([`demo.md`](demo.md)) | `demo` | yes | yes | yes |
+| 24 | Experiments | `benchmark` | 2 and 3 only (no GPU) | all three, at the profile's scope | all three |
+| 25 | `terraform destroy` | `destroy` | yes | yes | yes |
 
 `make virtual-test` is separate from this chain: it needs no servers and checks the
 steps from `namespaces` to `kagent` on paper for these three profiles, and the corresponding steps of the `local`
 profile ([`deployment-options.md`](deployment-options.md), section 8).
 
-Not yet in any profile: the image-editing model, speech to text and the demo application
-that the new demo needs. Their GPU quotas depend on an open decision
-(`deployment-options.md`, section 7).
+Not yet in any profile: the demo application. The image-editing model and speech to text
+were added to `minimal` and `full` with the GPU budget decision of 2026-11-27 (section 6).
 
 ## 5. Request paths
 
@@ -406,12 +443,17 @@ DeepSeek Harness (MacBook)
   -> Agentgateway proxy pod              HTTP :80 (Gateway listener)
        -> llm-d EPP                      gRPC ext-proc, svc/qwen3-4b-epp.inference:9002: "which replica?"
   -> vLLM replica chosen by the EPP      HTTP, pod IP :8000
-  -> GPU slice                           HAMi quota, 20 GiB per replica
+  -> GPU slice                           HAMi quota, 11 GiB per replica
 ```
 
 The Gateway routes by an `HTTPRoute` whose backend is the `InferencePool`; the pool names
 the EPP as its endpoint picker on port 9002 and selects the vLLM pods on port 8000. The
 EPP reads each replica's `/metrics` on port 8000 to score them [C3].
+
+Image edits and transcriptions enter at the same Gateway and go straight to their one
+pod: `POST /v1/images/edits` to `svc/flux2-klein-edit:8000` (18 GiB slice) and
+`POST /v1/audio/transcriptions` to `svc/whisper-turbo:8000` (3 GiB slice), each by an
+exact-path `HTTPRoute`, without the EPP.
 
 In `external-api` the path ends at Agentgateway, which calls the external provider over
 HTTPS using a key held in a Secret.
@@ -457,6 +499,7 @@ All pulls originate from the Prometheus pod in namespace `monitoring`.
 | Target | Endpoint | Discovered by |
 | --- | --- | --- |
 | vLLM replicas | pod `:8000/metrics` | `PodMonitor` in `components/vllm/manifests/vllm.yaml` |
+| Image model, speech | pod `:8000/metrics` | `PodMonitor` in their manifests. Which metrics vLLM-Omni exports for a diffusion model was not verified |
 | llm-d EPP | `svc/qwen3-4b-epp:9090/metrics` | `ServiceMonitor` from the llm-d chart |
 | Agentgateway controller | `svc/agentgateway.agentgateway-system:9092/metrics` | `ServiceMonitor` from the Agentgateway chart |
 | Agentgateway proxy | proxy pod metrics port (15020 according to the chart's comments) | `PodMonitor` from the Agentgateway chart |
@@ -471,29 +514,65 @@ Grafana is reached by port-forward to its `ClusterIP` Service.
 
 ## 6. GPU memory budget
 
-**A plan, not a measurement.** No number below has been observed on a GPU.
+**A paper budget, not a measurement.** No number below has been observed on a GPU. The
+split was decided by the owner on 2026-11-27 (section 10) and replaces the earlier plan
+of two replicas at 20 GiB with the rest of the card unallocated; the reasoning and the
+alternatives are in [`deployment-options.md`](deployment-options.md), section 7.
 
-### The quota
+### The quotas
 
-- One L40S, 48 GB nominal. What NVML reports as usable has not been read; if "48 GB" is
-  decimal it is about 44.7 GiB, if binary 48 GiB.
-- HAMi gives each vLLM pod `nvidia.com/gpumem: 20480`, that is 20 GiB [D8]. Two replicas:
-  40 GiB. That leaves roughly 4.7 to 8 GiB of the card unallocated, deliberately.
-- No `nvidia.com/gpucores` limit is set: the two replicas share compute time freely. HAMi
-  limits memory here, not throughput.
+One L40S, 48 GB nominal. What NVML reports as usable has not been read; if "48 GB" is
+decimal it is about 44.7 GiB, if binary 48 GiB.
 
-### What one replica needs inside its 20 GiB
+| Tenant | Pods | HAMi quota (`nvidia.com/gpumem`) | Manifest |
+| --- | --- | --- | --- |
+| Small model, Qwen3-4B on vLLM | 2 | 11 GiB each (11264 MiB) | [`vllm.yaml`](../components/vllm/manifests/vllm.yaml) |
+| Image editing, FLUX.2 [klein] 4B on vLLM-Omni | 1 | 18 GiB (18432 MiB) | [`flux2-klein.yaml`](../components/vllm-omni/manifests/flux2-klein.yaml) |
+| Speech to text, Whisper large-v3-turbo on vLLM | 1 | 3 GiB (3072 MiB) | [`whisper.yaml`](../components/vllm/manifests/whisper.yaml) |
+| **Total** | 4 | **43 GiB** (44032 MiB) | [L10] |
+
+- That leaves about 1.7 GiB of the card unallocated if it has 44.7 GiB, 5 GiB if 48. If
+  NVML reports less than 43 GiB usable, the last pod does not schedule.
+- No `nvidia.com/gpucores` limit is set: the four pods share compute time freely. HAMi
+  limits memory here, not throughput. An image edit in progress will slow the LLM
+  replicas by an amount nobody has measured; experiment 1 now measures it.
+
+### What one LLM replica needs inside its 11 GiB
 
 | Item | Size | Basis |
 | --- | --- | --- |
 | Weights, BF16 | about 7.5 GiB | Sum of the three safetensors files on Hugging Face: 8,044,982,000 bytes |
 | KV cache per token | 147,456 bytes | 2 (K and V) x 36 layers x 8 KV heads x 128 head dim x 2 bytes, from the model's `config.json` |
 | KV cache for one full 8192-token context | about 1.13 GiB | 8192 x 147,456 bytes |
-| KV cache for 4 concurrent full contexts | about 4.5 GiB | upper bound for the planned 2 to 4 agents if all landed on one replica |
 | CUDA context, graphs, activations | unknown; 1 to 2 GiB assumed | not measured |
+| What vLLM plans with at `--gpu-memory-utilization=0.90` | 9.9 GiB | 0.90 x 11 GiB |
+| **KV cache that is left** | **about 0.4 to 1.4 GiB** | 9.9 - 7.5 - (1 to 2); between a third of one full context and a little more than one [L27] |
 
-So a replica needs on the order of 13 to 14 GiB in the worst planned case; 20 GiB leaves
-margin.
+**This is tight, and tighter than the 20 GiB plan by a wide margin.** Two consequences:
+
+- **The replica may not start.** vLLM checks at start that the KV cache can hold at least
+  one request of `--max-model-len` tokens and exits if it cannot [L26]. One 8192-token
+  context needs 1.13 GiB; the paper range above straddles that. See risk R14 for the
+  order of things to change.
+- **Capacity is counted in tokens, not in contexts.** If it starts, a replica holds
+  roughly 2,900 to 10,000 tokens of KV cache in total across its running requests. The
+  demo's planning calls are short (a few hundred to about 1,500 tokens with tool
+  definitions; the local probe's was 275), so several fit; the earlier plan's "2 to 4
+  agents each with a full 8192-token context on one replica" does not.
+
+An earlier version of `deployment-options.md` gave "about 2.4 GiB of KV cache, two full
+contexts" for this quota. That figure left out the 1 to 2 GiB assumed for CUDA context
+and activations, which vLLM subtracts before sizing the cache. The table above is the
+corrected arithmetic.
+
+### What the image model and speech need
+
+- **Image model, 18 GiB.** Weights are 14.9 GiB if everything stays on the GPU [L7]. The
+  working memory of a 1024 x 1024 edit is not known [L8], and vLLM-Omni has no
+  `--gpu-memory-utilization` equivalent that was checked; whether it runs under a HAMi
+  quota at all is unknown [L9].
+- **Speech, 3 GiB.** Weights are 1.51 GiB [L13]; how vLLM sizes memory for an
+  encoder-decoder model inside 3 GiB is not known [L23].
 
 ### How vLLM's preallocation meets the HAMi limit
 
@@ -504,18 +583,18 @@ in v0.31.0 [C12]. The manifest sets `0.90`.
 
 The fraction is of the memory *the process sees*. Under HAMi, the in-container library
 (HAMi-core) intercepts the CUDA and NVML calls that report and allocate device memory
-[D6], so the process is expected to see a 20 GiB device:
+[D6], so the process is expected to see an 11 GiB device:
 
-- Expected: vLLM sees 20 GiB, plans for 0.90 x 20 = 18 GiB, loads 7.5 GiB of weights and
-  preallocates roughly 8.5 to 9.5 GiB of KV cache (seven to eight full contexts). 2 GiB
-  stay free inside the quota for allocations vLLM does not account for.
+- Expected: vLLM sees 11 GiB, plans for 0.90 x 11 = 9.9 GiB, loads 7.5 GiB of weights and
+  preallocates what is left after its own overhead, roughly 0.4 to 1.4 GiB, as KV cache.
+  1.1 GiB stay free inside the quota for allocations vLLM does not account for.
 - Failure signature: if vLLM saw the whole card, 0.90 would mean about 43 GiB. HAMi
-  refuses allocations beyond 20 GiB, so the replica would fail at start with a CUDA
+  refuses allocations beyond 11 GiB, so the replica would fail at start with a CUDA
   out-of-memory error while building the KV cache. Whether HAMi-core's interception works
   against the CUDA 13.0 libraries in this image is unknown [D7].
 - Second control: `--kv-cache-memory-bytes` sets the KV cache size explicitly and makes
   vLLM ignore `--gpu-memory-utilization`. If the fraction misbehaves under HAMi, set this
-  (for example 8 GiB) so the allocation no longer depends on what the process believes
+  (for example 1.5 GiB) so the allocation no longer depends on what the process believes
   the device size is.
 
 vLLM v0.34.0 changes this default mechanism (it sizes the cache from measured free memory
@@ -560,7 +639,7 @@ not have added evidence about GPU, Kata or KVM anyway.
 | --- | --- | --- | --- |
 | R1 | HAMi or Kata does not work on K3s's embedded containerd [D3, E5] | With the documented configuration, the HAMi device plugin does not register `nvidia.com/gpu`, or a `kata-qemu-runtime-rs` pod does not start, and the cause is K3s's containerd layout | kubeadm with Kubernetes v1.37.3 and a standalone containerd 2.3 or newer. Everything from the `namespaces` step on is unchanged |
 | R2 | OpenSandbox 1.2.1 misbehaves on Kubernetes 1.37 (gap G1, accepted by decision, section 10) [A11] | Sandboxes are not created or cleaned up, with errors pointing at the Kubernetes API | A newer OpenSandbox release that raises its maximum, if one exists by then. Lowering Kubernetes to 1.34 would leave llm-d's documented range [A7] and would need a new owner decision |
-| R3 | vLLM cannot start inside a 20 GiB HAMi quota [D7] | CUDA out-of-memory at start, or HAMi metrics show the limit not applied | `--kv-cache-memory-bytes`; then one replica; then report that GPU sharing by HAMi does not work with this vLLM image |
+| R3 | vLLM cannot start inside its HAMi quota because the limit is not seen or not applied [D7] | CUDA out-of-memory at start, or HAMi metrics show the limit not applied | `--kv-cache-memory-bytes`; then one replica; then report that GPU sharing by HAMi does not work with this vLLM image |
 | R4 | The L40S plan cannot be deployed [J2] | Vultr rejects the order or lists no region | A40 48 GB or A100 80 GB plan; changes experiment 1's controlled variables; owner decision |
 | R5 | llm-d EPP and Agentgateway v1.7.0 do not interoperate [B11] | The Gateway does not consult the EPP, or `InferencePool` status reports errors | Agentgateway v1.5.0, the version llm-d's v1.0.0 release notes name; same documented Kubernetes and Gateway API ranges |
 | R6 | Embedded seekdb does not run in the PowerContext container [G6] | The server does not become ready with `DATABASE_KIND=seekdb` | PowerContext's default SQLite backend in the same manifest; or external OceanBase with the upstream chart |
@@ -571,6 +650,10 @@ not have added evidence about GPU, Kata or KVM anyway.
 | R11 | Experiment 2's Kata overhead metric may not exist under the Rust runtime [E11] | `kata-monitor` does not export it | Measure the overhead another way, or use the Go shim for that experiment |
 | R12 | A floating image tag in the Kata chart (`quay.io/kata-containers/kubectl:latest`) | - | Resolve to a digest at bootstrap and record it |
 | R13 | First start downloads about 8 GB of weights from Hugging Face | Slow or failed start | Pre-pull into the node cache during `bootstrap` |
+| R14 | **11 GiB is too little for a replica with an 8192-token context** [L26, L27] | vLLM exits at start saying the KV cache cannot hold `max_model_len`; or requests queue because the cache is full | In this order, each a change to a planned parameter that is recorded when made: (1) `--gpu-memory-utilization=0.95`, which adds about 0.55 GiB of cache and leaves 0.55 GiB of slack in the quota; (2) `--max-model-len=4096`, enough for the demo's prompts, a changed controlled variable for experiment 1; (3) move speech off the GPU (option E) and give each replica 12.5 GiB; (4) the other budget options in `deployment-options.md` section 7: one replica (B), a larger GPU (C), image editing through an external API (D). 2 to 4 need the owner |
+| R15 | The image model does not fit or does not run in its 18 GiB slice [L8, L9] | CUDA out-of-memory at load or during an edit; or vLLM-Omni fails under HAMi-core | A smaller output size; vLLM-Omni's CPU offload of the text encoder, at a latency cost; then options C or D |
+| R16 | Image edits starve the LLM replicas of GPU time | Planning calls slow down sharply while an edit runs (experiment 1 measures this) | A `nvidia.com/gpucores` limit on the image pod; or serialise edits in the demo app's queue |
+| R17 | The four quotas exceed what the card reports | The fourth pod stays `Pending` for `nvidia.com/gpumem` | Read NVML first; shrink the unmeasured quotas (speech, image) before the LLM's |
 
 ## 9. Open decisions for the owner
 
@@ -595,7 +678,7 @@ not have added evidence about GPU, Kata or KVM anyway.
 9. **kagent's PostgreSQL** for the `full` profile: where it runs.
 10. **Qwen3 thinking mode**: keep `--reasoning-parser=qwen3` with thinking on, or disable
     thinking for the demo.
-11. **GPU compute sharing**: no `gpucores` limit is planned. Acceptable for experiment 1?
+11. **GPU compute sharing**: no `gpucores` limit is planned, now with four pods on the card, one of them a diffusion model (risk R16). Acceptable for experiment 1?
 12. **kubeadm fallback pin**: keep v1.37.3 (latest patch) or align with K3s's v1.37.2.
 
 Decisions opened by the two deployment options and the new demo are listed where they
@@ -612,4 +695,5 @@ concerns the operator only. Decisions 4, 7 and 10 also affect the demo.
 | 2026-11-27 | Owner | **Two deployment options.** (a) Local: runs on the owner's Mac Mini with no real GPU, as the low-cost entry. (b) Cloud: Vultr with a real GPU, the design in this document. Design: [`deployment-options.md`](deployment-options.md). |
 | 2026-11-27 | Owner | **The main demo is live and interactive, not a chat and not a terminal session.** An audience member scans a QR code, photographs the venue, says or types an instruction, and the edited image appears on the big screen. This replaces the five-step coding-agent task as the representative workload. Design: [`demo.md`](demo.md). |
 | 2026-11-27 | Owner | **In Local, image editing goes through an external API and only a small model runs locally.** Which provider is still open. |
+| 2026-11-27 | Owner | **Cloud GPU budget: option A.** One L40S 48 GB carries two LLM replicas at 11 GiB each, image editing at 18 GiB and speech at 3 GiB: 43 GiB in HAMi quotas (section 6). This replaces two replicas at 20 GiB. It is a paper budget and unmeasured; in particular 11 GiB may be too little for an 8192-token context (risk R14). The other options (one replica, a larger GPU, image editing through an external API, speech off the GPU) stay listed as fallbacks if measurement disagrees: [`deployment-options.md`](deployment-options.md), section 7. |
 | 2026-11-27 | Owner | **Gap G1: stay on Kubernetes 1.37.** OpenSandbox 1.2.1 declares Kubernetes v1.34 as its maximum and llm-d v1.0.0 needs 1.35 or newer, so no version is inside both ranges. The gap is accepted; OpenSandbox on 1.37 is validated on real hardware later, as an early check in the roadmap's P0 phase. Until that test has run it stays **Unknown** [A11], and the virtual test keeps reporting the range check as SKIP. If the test fails, the fallbacks are R2 in section 8. |

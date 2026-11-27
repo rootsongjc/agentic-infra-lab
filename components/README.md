@@ -10,7 +10,8 @@ for that component and nothing else, using official charts and integrations.
 | [opensandbox/](opensandbox/) | Sandbox Management | OpenSandbox |
 | [kata/](kata/) | Container Runtime | Kata Containers |
 | [llm-d/](llm-d/) | Inference Orchestration | llm-d |
-| [vllm/](vllm/) | Inference Engine | vLLM |
+| [vllm/](vllm/) | Inference Engine | vLLM (the small model, and Whisper for speech) |
+| [vllm-omni/](vllm-omni/) | Inference Engine (image output) | vLLM-Omni |
 | [hami/](hami/) | GPU Management | HAMi |
 | [kagent/](kagent/) | Agent Control Plane (optional) | kagent |
 | [monitoring/](monitoring/) | Metrics | Prometheus, Grafana |

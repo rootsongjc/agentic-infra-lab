@@ -289,7 +289,7 @@ questions and now run on demo jobs. That file is updated with the details; in sh
 
 | Experiment | What a "task" is now | What changes |
 | --- | --- | --- |
-| 1. GPU sharing and inference routing | The planning calls of concurrent demo jobs, with image edits running on the same GPU | A third tenant on the card. New metrics: image-edit latency, and LLM time-to-first-token while an edit is running. The concurrency variable becomes concurrent jobs. All jobs share one system prompt, so prefix-cache routing has less to distinguish. The quotas depend on the GPU budget decision |
+| 1. GPU sharing and inference routing | The planning calls of concurrent demo jobs, with image edits running on the same GPU | A third tenant on the card. New metrics: image-edit latency, and LLM time-to-first-token while an edit is running. The concurrency variable becomes concurrent jobs. All jobs share one system prompt, so prefix-cache routing has less to distinguish. The quotas are decided: 11 GiB per replica, 18 GiB image model, 3 GiB speech (unmeasured) |
 | 2. Secure agent execution | One sandbox per job, running the normalise and finish steps on an untrusted upload | Start-up time is now on a path the audience waits on, so "time the sandbox adds to a job" is reported. Local numbers are nested virtualization only |
 | 3. Context continuity | A follow-up instruction ("more dramatic") after a first edit, from the same phone or from a second one that joins the session | Success is whether the follow-up edits the session's current image with a prompt that carries the earlier intent. The fixed fact set becomes a fixed script of sessions |
 
@@ -392,5 +392,6 @@ here is legal advice.
 10. **Experiment changes** in `experiments/README.md`, in particular that experiment 1
     gains a third GPU tenant.
 
-Decisions about where it runs (VM route, image provider, GPU budget) are listed in
+Decisions about where it runs (VM route, image provider, context length under the decided
+GPU budget) are listed in
 [`deployment-options.md`](deployment-options.md), section 10.

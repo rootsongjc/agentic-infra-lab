@@ -30,7 +30,7 @@ destroyed repeatedly.
 | For | Trying the stack without cloud spend | The reference deployment and the stage demo |
 | Hardware | A Mac Mini (Apple M4, 16 GB), no NVIDIA GPU | Two Vultr servers, one L40S 48 GB |
 | Small model | Runs natively on macOS | Two vLLM replicas sharing the GPU through HAMi |
-| Image editing | An external API | A self-hosted open-weight model (proposed) |
+| Image editing | An external API | A self-hosted open-weight model on the same GPU |
 | Not available | HAMi and GPU sharing; inference routing runs against simulators | - |
 | Profile | `local` | `minimal`, `full` |
 
@@ -59,15 +59,15 @@ What is real, simulated, substituted or absent in each, layer by layer, is in
 | Container Runtime | [Kata Containers](https://github.com/kata-containers/kata-containers) | Only for sandbox pods |
 | Inference Orchestration | [llm-d](https://github.com/llm-d/llm-d) | EPP and basic routing only |
 | Inference Engine | [vLLM](https://github.com/vllm-project/vllm) | Two small replicas. Local: [llama.cpp](https://github.com/ggml-org/llama.cpp) on the Mac instead |
-| GPU Management | [HAMi](https://github.com/Project-HAMi/HAMi) | One GPU, split between the replicas. Cloud only |
+| GPU Management | [HAMi](https://github.com/Project-HAMi/HAMi) | One GPU, split between the two replicas, the image model and speech. Cloud only |
 | Orchestration | [K3s](https://github.com/k3s-io/k3s) | Traefik disabled; kubeadm is the fallback if Kata or HAMi misbehave on K3s containerd |
 | Metrics | [Prometheus](https://github.com/prometheus/prometheus) + [Grafana](https://github.com/grafana/grafana) | Short retention; single Grafana instance with preset dashboards |
 | Cloud | [Vultr](https://www.vultr.com/) | Vultr VKE is not used because it cannot take bare-metal workers. Local: a [Lima](https://github.com/lima-vm/lima) VM |
 
-The demo adds an image-editing model and speech to text. In Cloud they are proposed as
-further workloads of the Inference Engine layer (FLUX.2 [klein] 4B on vLLM-Omni, Whisper
-on vLLM); in Local they are an external API and the phone's own dictation. Neither is in
-a profile yet. See [`docs/demo.md`](docs/demo.md).
+The demo adds an image-editing model and speech to text. In Cloud they are further
+workloads of the Inference Engine layer (FLUX.2 [klein] 4B on vLLM-Omni, Whisper on vLLM)
+with their own slices of the GPU; in Local they are an external API and the phone's own
+dictation. See [`docs/demo.md`](docs/demo.md).
 
 Pinned versions, with chart versions and image tags, live in [`versions.yaml`](versions.yaml).
 The evidence that they fit together, and the list of what is still unknown, is in
@@ -111,13 +111,17 @@ server runs what, ports and protocols, install order, and the GPU memory budget.
 | Model | Qwen3-4B, BF16 |
 | Replicas | 2 |
 | GPU | 1x L40S 48 GB |
-| HAMi quota | 20 GiB per replica |
+| HAMi quota | 11 GiB per replica |
+| Also on the GPU | Image editing (FLUX.2 [klein] 4B) 18 GiB, speech (Whisper) 3 GiB; 43 GiB in total |
 | Context length | 8192 |
 | Concurrent agents | 2-4 |
 | Tensor parallelism | 1 |
 | Tool-call parser | Hermes |
 
-These are design targets. None of them has been measured.
+These are design targets. None of them has been measured. The GPU split is the owner's
+decision of 2026-11-27 and a paper budget: on paper an 11 GiB replica has little room for
+an 8192-token context, and may need a smaller one to start
+([`docs/design.md`](docs/design.md), section 6 and risk R14).
 
 ## Profiles
 
@@ -204,7 +208,7 @@ docs/             Architecture, design, deployment options, demo, compatibility 
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
 | Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo). Plans, with open decisions for the owner |
-| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (150 claims: 68 verified by source, 18 by dry-run, 18 by a one-off local probe, 24 inferred, 22 unknown) |
+| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (154 claims: 69 verified by source, 19 by dry-run, 18 by a one-off local probe, 25 inferred, 23 unknown) |
 | Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
 | Local option | Feasibility probed once on a Mac Mini in a throwaway VM; PowerContext not tried; not validated as a whole |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |

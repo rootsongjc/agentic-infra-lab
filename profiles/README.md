@@ -11,7 +11,8 @@ A profile selects which components are deployed. Choose one with
 | [external-api/](external-api/) | - | Vultr, CPU only | No local inference; the model is an external API |
 
 The two deployment options and what each can show are in
-[`../docs/deployment-options.md`](../docs/deployment-options.md). The image model, speech
-and the demo app of [`../docs/demo.md`](../docs/demo.md) are not in any profile yet.
+[`../docs/deployment-options.md`](../docs/deployment-options.md). `minimal` and `full`
+carry the image model and speech to text of [`../docs/demo.md`](../docs/demo.md); the
+demo app is not in any profile yet.
 
 Status: each profile has a `profile.yaml` listing its install steps in order. `make virtual-test` renders and checks them; nothing deploys them yet, and none has run on its target hardware. Most steps of `local` were run once in a throwaway VM on the Mac Mini as a feasibility probe (`docs/deployment-options.md`, section 9).

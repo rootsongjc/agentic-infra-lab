@@ -19,6 +19,8 @@ steps:
      values: [components/agentgateway/values.yaml]}
   - {id: gateway, target: deploy, manifests: [components/agentgateway/manifests/gateway.yaml]}
   - {id: vllm, target: deploy, manifests: [components/vllm/manifests/vllm.yaml]}
+  - {id: image-model, target: deploy, manifests: [components/vllm-omni/manifests/flux2-klein.yaml]}
+  - {id: speech, target: deploy, manifests: [components/vllm/manifests/whisper.yaml]}
   - {id: llm-d, target: deploy, component: llm-d, release: qwen3-4b, namespace: inference,
      values: [components/llm-d/values.yaml]}
   - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,

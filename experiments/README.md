@@ -75,9 +75,13 @@ experiment gains a question it did not have: how much an edit in progress slows 
 planning calls. The planning calls of all jobs share one system prompt and tool list, so
 almost every request has the same prefix; cache-aware routing has less to tell apart
 than with the multi-turn coding sessions it was designed around, and the routing
-hypothesis (b) may show a smaller effect or none. The HAMi quota per replica depends on
-an open decision (`deployment-options.md`, section 7): 20 GiB as written below, or 11
-GiB if the image model shares the card.
+hypothesis (b) may show a smaller effect or none. The HAMi quotas are the owner's
+decision of 2026-11-27: 11 GiB per replica, 18 GiB for the image model, 3 GiB for
+speech. At 11 GiB a replica's KV cache is small on paper (0.4 to 1.4 GiB, a few thousand
+tokens in total; `design.md`, section 6), so queueing on a full cache becomes a likely
+effect at concurrency 4 and is itself a result. If the replica needs a context length
+below 8192 to start (`design.md`, R14), that value replaces 8192 below and is recorded
+with every run.
 
 **Hypothesis (untested).** (a) At concurrency 1 the two configurations have similar
 TTFT; at concurrency 4 two replicas show lower queue depth and lower p95 TTFT than one.
@@ -86,7 +90,7 @@ rate and lower p95 TTFT than round-robin.
 
 **Controlled variables.** Model, weights and precision (Qwen3-4B, BF16); context length
 8192; tensor parallelism 1; vLLM version and flags; GPU (1x L40S 48 GB); prompt set,
-`max_tokens` and sampling parameters; streaming on; HAMi quota (20 GiB per replica)
+`max_tokens` and sampling parameters; streaming on; HAMi quota (11 GiB per replica; 18 GiB image model and 3 GiB speech present on the card)
 whenever splitting is on.
 
 **Independent variables.** Concurrency: 1, 2, 4 concurrent jobs, for every
@@ -101,7 +105,7 @@ between replicas.
 | GPU sharing | One replica, no HAMi splitting | Two replicas, HAMi splitting |
 | Routing (two replicas) | Round-robin | llm-d EPP cache-aware routing |
 
-How round-robin is configured, and whether the one-replica baseline keeps the 20 GiB
+How round-robin is configured, and whether the one-replica baseline keeps the 11 GiB
 memory limit or gets the whole GPU, is TODO.
 
 **Metrics.**

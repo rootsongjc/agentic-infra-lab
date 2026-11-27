@@ -1,0 +1,163 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/deployment-options.md section 7, docs/design.md section 6.
+# Evidence: docs/compatibility.md, rows L4 to L10.
+#
+# The image-editing model of the photo demo (Cloud): FLUX.2 [klein] 4B on vLLM-Omni,
+# answering POST /v1/images/edits. Command, flags and probe timings follow llm-d v1.0.0
+# guides/omni-serving/modelserver/gpu/vllmomni/image-to-image, which serves another model
+# (Qwen-Image-Edit-2511) on a whole H100; this model, a HAMi slice and an L40S are untested.
+#
+# GPU budget (owner decision 2026-11-27; a paper budget, unmeasured): 18 GiB of the card,
+# beside two LLM replicas at 11 GiB and speech at 3 GiB. The weights alone are 14.9 GiB.
+# Whether vLLM-Omni runs under a HAMi quota at all is unknown (row L9).
+#
+# One replica, so no InferencePool and no EPP: the route below sends the one path to the
+# Service. It is an exact-path match, which wins over the llm-d chart's catch-all route.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flux2-klein-edit
+  namespace: inference
+  labels:
+    agentic-infra-lab/model: flux2-klein-4b
+spec:
+  replicas: 1
+  strategy:
+    # One GPU, fully budgeted: a surge pod could never get a second slice.
+    type: Recreate
+  selector:
+    matchLabels:
+      agentic-infra-lab/model: flux2-klein-4b
+  template:
+    metadata:
+      labels:
+        agentic-infra-lab/model: flux2-klein-4b
+    spec:
+      serviceAccountName: vllm
+      runtimeClassName: nvidia
+      nodeSelector:
+        gpu: "on"
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: modelserver
+          image: docker.io/vllm/vllm-omni:v0.30.0
+          command: ["vllm", "serve"]
+          args:
+            # Revision e7b7dc27f91deacad38e78976d1f2b499d76a294 (versions.yaml) is pinned by
+            # pre-pulling it into the node cache at bootstrap; whether `--revision` applies
+            # to a diffusion pipeline in vLLM-Omni was not checked.
+            - "black-forest-labs/FLUX.2-klein-4B"
+            - "--omni"
+            - "--port=8000"
+            - "--disable-access-log-for-endpoints=/health,/metrics,/v1/models"
+            - "--log-stats"
+            - "--shutdown-timeout=45"
+          env:
+            - name: HF_HOME
+              value: /models
+          ports:
+            - name: modelserver
+              containerPort: 8000
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "3"
+              memory: 24Gi
+            limits:
+              memory: 40Gi
+              nvidia.com/gpu: 1
+              # HAMi device memory quota in MiB: 18 GiB.
+              nvidia.com/gpumem: 18432
+          startupProbe:
+            httpGet:
+              path: /v1/models
+              port: modelserver
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: modelserver
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /v1/models
+              port: modelserver
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+            - name: models
+              mountPath: /models
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+        - name: models
+          # The node-local cache the LLM replicas use; about 15 GiB more to pre-pull.
+          hostPath:
+            path: /var/lib/agentic-infra-lab/models
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flux2-klein-edit
+  namespace: inference
+  labels:
+    agentic-infra-lab/model: flux2-klein-4b
+spec:
+  type: ClusterIP
+  selector:
+    agentic-infra-lab/model: flux2-klein-4b
+  ports:
+    - name: modelserver
+      port: 8000
+      targetPort: modelserver
+      protocol: TCP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: image-edit
+  namespace: inference
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /v1/images/edits
+      backendRefs:
+        - name: flux2-klein-edit
+          port: 8000
+      timeouts:
+        request: 300s
+---
+# Which metrics vLLM-Omni exports for a diffusion model was not verified; the upstream
+# recipe keeps /metrics out of the access log, which suggests the endpoint exists.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: flux2-klein-edit
+  namespace: inference
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      agentic-infra-lab/model: flux2-klein-4b
+  podMetricsEndpoints:
+    - port: modelserver
+      path: /metrics
+      interval: 15s

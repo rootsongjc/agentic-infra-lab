@@ -23,7 +23,7 @@ Recorded owner decisions (2026-11-27, [`design.md`](design.md) section 10):
 | Hardware | The owner's Mac Mini: Apple M4, 10 cores, 16 GB RAM, macOS 27.2. No NVIDIA GPU | Vultr: one bare-metal server and one Cloud GPU instance (1x L40S 48 GB), as in `design.md` |
 | Kubernetes | 1.37, one K3s node in a Linux VM | 1.37, two K3s nodes |
 | Small model | Runs natively on macOS (Metal), outside the cluster | Two vLLM replicas on the GPU |
-| Image editing | An external API | A self-hosted open-weight model on the same GPU |
+| Image editing | An external API | A self-hosted open-weight model on the same GPU (18 GiB of it) |
 | Profile | `local` (new) | `minimal`, `full` (existing) |
 
 The existing `external-api` profile (cloud, CPU only) is unchanged. It is not one of the
@@ -45,9 +45,9 @@ two options; see section 8.
 | AI and agent gateway | Agentgateway v1.7.0 | The same; its model backends are outside the cluster [K12] | **Real** |
 | Inference orchestration | llm-d v1.0.0 EPP choosing between two vLLM replicas | The same EPP choosing between two simulators [K13] | **Real routing, simulated backends** |
 | Inference engine | vLLM v0.31.0 on the GPU | llama.cpp on Metal, a native macOS process [K16]; plus `llm-d-inference-sim` pods for the routing path | **Substituted** (real tokens, other engine, quantized weights) and **Simulated** (routing path) |
-| GPU management | HAMi 2.11.0 splitting one L40S | Nothing [K23] | **Absent** |
-| Image-editing model | FLUX.2 [klein] 4B on vLLM-Omni (proposed, section 7) | An external API behind Agentgateway | **Substituted** |
-| Speech to text | Whisper on vLLM (proposed) | Typed or dictated text by default; optional native or external STT (section 6) | **Substituted** |
+| GPU management | HAMi 2.11.0 splitting one L40S four ways (2 x 11, 18, 3 GiB) | Nothing [K23] | **Absent** |
+| Image-editing model | FLUX.2 [klein] 4B on vLLM-Omni, in an 18 GiB slice (section 7) | An external API behind Agentgateway | **Substituted** |
+| Speech to text | Whisper on vLLM, in a 3 GiB slice | Typed or dictated text by default; optional native or external STT (section 6) | **Substituted** |
 | Context runtime and database | PowerContext 1.6.0 + embedded seekdb | The same manifest; the arm64 image build is untried [K20] | **Real, unverified** |
 | Metrics | kube-prometheus-stack 93.11.1 | The same chart, trimmed (section 3) | **Real, trimmed** |
 | Agent harness | DeepSeek Harness | The same | **Real** (its place in the request path changes for both options, see `demo.md`) |
@@ -65,7 +65,7 @@ two options; see section 8.
 | One GPU shared by quota (HAMi) | Yes | **No** |
 | GPU memory split on the big screen | Yes | **No**. The Local screen shows that panel as "not available in Local" |
 | Model and image quality, latency | Measurable | Not comparable: quantized model on Metal, third-party image model |
-| Experiment 1 (GPU sharing and routing) | All of it | Routing mechanics only, labelled simulated. No result from Local counts as an inference measurement |
+| Experiment 1 (GPU sharing and routing) | All of it, at the decided quotas | Routing mechanics only, labelled simulated. No result from Local counts as an inference measurement |
 | Experiment 2 (secure execution) | Yes | Mechanics yes; timings are for nested virtualization only [K9] |
 | Experiment 3 (context continuity) | Yes | Yes, once PowerContext runs on arm64 [K20] |
 | Cost | Vultr hourly prices (`design.md`) | No cloud spend; the image API is pay-per-use (section 6) |
@@ -281,7 +281,7 @@ Limits, stated wherever the simulator appears [K15]:
 | Local, default | **No server-side STT.** The phone page has a text box; "voice" is the phone keyboard's own dictation | Nothing | Works by construction; the audio never reaches the lab |
 | Local, option A | whisper.cpp v1.9.6 natively on Metal, `whisper-large-v3-turbo` quantized (547 MiB file), registered behind Agentgateway like the small model | About 1 GiB more memory (estimate), which the budget does not have; whether its server's response matches the OpenAI transcription format was not checked | Not probed [K28] |
 | Local, option B | An external STT API behind Agentgateway | A key; pay-per-use | Owner decision |
-| Cloud | Whisper `large-v3-turbo` (MIT, 1.51 GiB) on **vLLM v0.31.0**, which serves `/v1/audio/transcriptions` [L3], as a third Deployment with its own HAMi quota | About 3 GiB of GPU memory (assumption) [L23] | Planned |
+| Cloud | Whisper `large-v3-turbo` (MIT, 1.51 GiB) on **vLLM v0.31.0**, which serves `/v1/audio/transcriptions` [L3], as a further Deployment with its own HAMi quota ([`whisper.yaml`](../components/vllm/manifests/whisper.yaml)) | A 3 GiB quota (assumption) [L23]; audio dependencies in the image unknown [L28] | In `minimal` and `full`; unvalidated |
 
 Agentgateway v1.7.0 routes `/v1/audio/transcriptions` and `/v1/images/edits` as model
 traffic [L1], so speech and image calls take the same gateway as chat.
@@ -311,7 +311,7 @@ an adapter in the demo app.
 
 | Candidate | Licence | Size on disk | Verdict |
 | --- | --- | --- | --- |
-| **FLUX.2 [klein] 4B** | **Apache-2.0**, not gated | 14.9 GiB of weights (transformer 7.22, text encoder 7.50, VAE 0.16) [L7] | **Proposed.** Generation and editing in one model, distilled to 4 steps; the model card says about 13 GB of VRAM [L6] |
+| **FLUX.2 [klein] 4B** | **Apache-2.0**, not gated | 14.9 GiB of weights (transformer 7.22, text encoder 7.50, VAE 0.16) [L7] | **In `minimal` and `full`.** Generation and editing in one model, distilled to 4 steps; the model card says about 13 GB of VRAM [L6] |
 | Qwen-Image-Edit-2511 | Apache-2.0, not gated | 53.8 GiB repository | The model llm-d's guide uses on NVIDIA, with an H100 80 GB as reference. Does not fit beside anything on a 48 GB card [L11] |
 | FLUX.2 [klein] 9B, FLUX.1 Kontext [dev] | Non-commercial licences, gated | 49 to 54 GiB | Excluded by licence [L24] |
 
@@ -337,26 +337,49 @@ second is custom code.
 
 ### Single-GPU budget on an L40S
 
-**A plan. Nothing below was measured**, and the card's usable memory has not been read
-(44.7 GiB if "48 GB" is decimal).
+**Decided by the owner on 2026-11-27: option A** ([`design.md`](design.md), section 10).
+**It is a paper budget. Nothing below was measured**, and the card's usable memory has
+not been read (44.7 GiB if "48 GB" is decimal).
 
-What the image model needs: 14.9 GiB of weights if everything stays on the GPU [L7], plus
-working memory for a 1024 x 1024 edit that nobody here has measured. The card's "13 GB"
-is below the weight total, so it presumably counts on moving the text encoder off the GPU
-between steps [L8]. A quota of **18 GiB** is proposed, with 16 GiB as the floor to test.
+| Tenant | HAMi quota |
+| --- | --- |
+| Two LLM replicas (Qwen3-4B on vLLM) | 2 x 11 GiB |
+| Image editing (FLUX.2 [klein] 4B on vLLM-Omni) | 18 GiB |
+| Speech to text (Whisper on vLLM) | 3 GiB |
+| **Total** | **43 GiB** [L10] |
 
-The budget from `design.md` (two LLM replicas at 20 GiB) leaves no room: 40 + 18 + 3 = 61
-GiB. Options:
+The quotas are in the manifests of `minimal` and `full`, and the per-tenant arithmetic is
+in `design.md`, section 6. In short:
 
-| # | Option | LLM | Image | Speech | Total | Trade-off |
+- **Image model.** 14.9 GiB of weights if everything stays on the GPU [L7], plus working
+  memory for a 1024 x 1024 edit that nobody here has measured. The card's "13 GB" is
+  below the weight total, so it presumably counts on moving the text encoder off the GPU
+  between steps [L8]. 18 GiB is the quota; 16 GiB is the floor to test.
+- **LLM replicas.** Before this decision the plan was two replicas at 20 GiB, which with
+  the image model and speech would need 61 GiB. At 11 GiB a replica keeps its 7.5 GiB of
+  weights and, after vLLM's own overhead, about **0.4 to 1.4 GiB of KV cache** on paper
+  [L27]. One full 8192-token context needs 1.13 GiB, and vLLM refuses to start if it
+  cannot hold one [L26]. So the replica may need a smaller context or a higher
+  utilisation setting to start at all (`design.md`, risk R14), and its capacity is a few
+  thousand tokens in total, enough for the demo's short planning calls but not for
+  several long contexts.
+
+  **Correction.** The version of this table the decision was taken from said "about 2.4
+  GiB of KV cache: two full 8192-token contexts" for option A. That left out the 1 to 2
+  GiB that `design.md` assumes for CUDA context and activations. The figure above is the
+  corrected one; it makes option A tighter than it was presented.
+
+**Fallbacks if measurement disagrees**, kept from the options the decision was made
+among. The first steps inside option A (utilisation, context length) are in risk R14.
+
+| # | Fallback | LLM | Image | Speech | Total | Trade-off |
 | --- | --- | --- | --- | --- | --- | --- |
-| A | **Smaller LLM quotas** (proposed) | 2 x 11 GiB | 18 GiB | 3 GiB | **43 GiB** | Fits with about 1.7 GiB spare on paper [L10]. Each replica keeps 7.5 GiB of weights and, at `--gpu-memory-utilization=0.90`, about 2.4 GiB of KV cache: two full 8192-token contexts instead of eight. The demo's prompts are short, so this is enough for it; experiment 1 would run with a different quota than `design.md` planned |
+| E | Speech off the GPU | 2 x 12.5 GiB | 18 GiB | 0 | 43 GiB | The smallest change: dictation on the phone as in Local, or Whisper on CPU. Gives each replica 1.5 GiB more, on paper 1.75 to 2.75 GiB of KV cache |
 | B | One LLM replica | 1 x 20 GiB | 18 GiB | 3 GiB | 41 GiB | Simple, roomy. No replica choice left: EPP routing and the GPU-sharing comparison of experiment 1 lose their subject |
-| C | A larger or second GPU | 2 x 20 GiB | 20 GiB | 4 GiB | 64 GiB | Needs the A100 80 GB plan (listed at 2.397 USD/h against 1.671 for the L40S) or a second GPU instance. Keeps `design.md`'s numbers; changes the hardware the project is named for |
-| D | Image editing through the external API in Cloud too | 2 x 20 GiB | - | 3 GiB | 43 GiB | Keeps `design.md` intact. The headline step of the demo then leaves the cluster in both options |
-| E | Speech off the GPU | as A | 18 GiB | 0 | 40 GiB | Combine with A for margin: dictation on the phone as in Local, or Whisper on CPU |
+| C | A larger or second GPU | 2 x 20 GiB | 20 GiB | 4 GiB | 64 GiB | Needs the A100 80 GB plan (listed at 2.397 USD/h against 1.671 for the L40S) or a second GPU instance. Changes the hardware the project is named for |
+| D | Image editing through the external API in Cloud too | 2 x 20 GiB | - | 3 GiB | 43 GiB | The headline step of the demo then leaves the cluster in both options |
 
-Risks that apply to every option that puts the image model on the shared card:
+Risks of putting the image model on the shared card (`design.md`, R15 to R17):
 
 - **HAMi-core under vLLM-Omni is unknown** [L9], the same kind of gap as vLLM's CUDA 13
   user space (`compatibility.md`, D7).
@@ -370,9 +393,9 @@ Risks that apply to every option that puts the image model on the shared card:
 | Profile | Option | Where | Status in this pull request |
 | --- | --- | --- | --- |
 | `local` (new) | **Local** | Mac Mini, Lima VM | `profile.yaml`, values and manifests added; checked by `make virtual-test` |
-| `minimal` (default) | **Cloud** | Vultr, CPU + 1 GPU | Unchanged. The image model, speech and the demo app are **not added yet**: their GPU quotas depend on the decision in section 7 |
-| `full` | Cloud | as `minimal` | Unchanged (`minimal` plus kagent) |
-| `external-api` | neither | Vultr, CPU only | Unchanged. Still useful for trying the execution and context paths in the cloud without a GPU; whether to keep it now that `local` exists is an owner decision |
+| `minimal` (default) | **Cloud** | Vultr, CPU + 1 GPU | LLM quotas lowered to 11 GiB; steps `image-model` and `speech` added (section 7); a `namespaces` step first. The demo app is **not added yet** |
+| `full` | Cloud | as `minimal` | As `minimal`, plus kagent |
+| `external-api` | neither | Vultr, CPU only | A `namespaces` step first; otherwise unchanged. Still useful for trying the execution and context paths in the cloud without a GPU; whether to keep it now that `local` exists is an owner decision |
 
 `make` selects them the same way as before: `PROFILE=<name>`, default `minimal`.
 
@@ -457,10 +480,12 @@ These came out of the probe and touch files that belong to the Cloud design
    photos of real people.
 4. **Speech in Local:** phone dictation only (default), native Whisper, or an external
    STT API.
-5. **Cloud GPU budget:** option A (2 x 11 GiB LLM), B, C, D or E in section 7. This also
-   changes experiment 1's controlled variables.
+5. **Decided 2026-11-27: Cloud GPU budget is option A** (section 7). Opened by it: **the
+   LLM context length under an 11 GiB quota.** On paper 8192 tokens may not fit; keep
+   8192 and find out, or plan for 4096 from the start (`design.md`, R14).
 6. **vLLM-Omni as part of the Inference Engine layer**, and FLUX.2 [klein] 4B as the image
-   model.
+   model. The budget decision gives the image model its slice; the manifests assume this
+   pair, and the reading of "one layer, one project" has not been confirmed.
 7. **Keep or retire the `external-api` profile.**
 8. **Simulator fidelity in Local:** approximate tokenizer (current) or add the render
    sidecar and its memory.
