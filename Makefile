@@ -8,8 +8,10 @@ PROFILES := external-api minimal full local
 # `sandbox_runtimes` in its profile.yaml: gvisor). kata is an opt-in and needs KVM. See docs/sandbox-options.md.
 SANDBOX_RUNTIME ?=
 SANDBOX_RUNTIMES := gvisor kata runc
-# Distributed tracing (Jaeger). Empty means the profile's default, which is on. Only the local
-# profile can switch it off (TRACING=off), to save memory. See docs/deployment-options.md.
+# Distributed tracing (Jaeger). Empty means the profile's default: on in the Cloud profiles,
+# off in the local profile (owner decision 2026-11-27: memory is tight on the Mac Mini;
+# TRACING=on switches it on there). TRACING=off is accepted for PROFILE=local only.
+# See docs/deployment-options.md.
 TRACING ?=
 TRACING_MODES := on off
 STUB_TARGETS := provision bootstrap deploy verify demo benchmark destroy
@@ -38,7 +40,7 @@ help:
 	@echo ""
 	@echo "Profiles: $(PROFILES)"
 	@echo "Sandbox runtimes: $(SANDBOX_RUNTIMES) (default: gvisor)"
-	@echo "Tracing: $(TRACING_MODES) (default: on; off is accepted for PROFILE=local only)"
+	@echo "Tracing: $(TRACING_MODES) (default: on, except PROFILE=local: off; off is accepted for local only)"
 	@echo "Current PROFILE: $(PROFILE)"
 
 # Runs for every profile and every sandbox runtime, and for the local profile with tracing

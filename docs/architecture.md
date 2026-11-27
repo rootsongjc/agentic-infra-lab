@@ -55,7 +55,7 @@ needs KVM, and to revisit it afterwards.
 | GPU Management | HAMi | Splits the single GPU: two vLLM replicas at 11 GiB, the image model at 18 GiB, speech at 3 GiB (a paper budget). Cloud only |
 | Orchestration | Kubernetes (K3s) | Runs everything in the cluster |
 | Metrics | Prometheus + Grafana | Short retention; preset dashboards |
-| Tracing | Jaeger | New with the three-act demo. One pod, traces in memory; receives OTLP directly, no collector. Local can switch it off |
+| Tracing | Jaeger | New with the three-act demo. One pod, traces in memory; receives OTLP directly, no collector. Off by default in Local |
 | Cloud | Vultr | Servers. Local: an OrbStack machine on the Mac Mini (a Lima VM for the Kata opt-in) |
 
 Two small pieces are not upstream projects: the thin demo application (phone page,
@@ -170,8 +170,10 @@ come from this document:
   replica with an 8192-token context. The split and keeping 8192 were decided on
   2026-11-27 ([`design.md`](design.md), sections 6 and 10).
 - Decided on 2026-11-27, no longer open: MCP traffic goes through Agentgateway.
-- Which tracing backend: Jaeger is designed in; the owner is asked to confirm it
-  ([`demo.md`](demo.md), section 8).
+- Decided on 2026-11-27, no longer open: the tracing backend is Jaeger, and in Local
+  tracing is off by default.
+- Whether other layers change project for the sake of end-to-end tracing
+  ([`observability-options.md`](observability-options.md)).
 - How the stage camera reaches the Cloud cluster ([`demo.md`](demo.md), section 11).
 - Server plans. [`design.md`](design.md) proposes that the bare-metal node hosts the Kata
   sandbox pods (kept on bare metal for the Kata opt-in, to be revisited after experiment 2); the GPU plan and region are open because the L40S plan

@@ -17,7 +17,7 @@ applied once in a throwaway local VM with stand-ins for the missing code (sectio
 | Main line | One flow: scan, upload a photo, instruct, see the result | **Three acts in about 8 minutes**: a group photo, the audience takes over, guardrails. The first flow is now Act 2, unchanged in substance |
 | Tool calls | The harness talked to the OpenSandbox MCP server and to the demo application directly; whether MCP went through Agentgateway was open | **Every tool call goes through Agentgateway**, which authenticates the caller and authorises each tool |
 | Tools of the agent | Two: `sandbox`, `edit_image` | Three: the stage camera is new |
-| Observability | Metrics only | Metrics and **distributed tracing** (Jaeger), which Local can switch off |
+| Observability | Metrics only | Metrics and **distributed tracing** (Jaeger), off by default in Local |
 | New code | One piece, the demo application | **Two small pieces**: the demo application and the camera tool |
 
 The reference for the form is the closing keynote of KubeCon + CloudNativeCon North
@@ -171,7 +171,7 @@ instead of showing a mock.
 | Taps accepted | Demo app: requests that reached `/api/tap` | Same |
 | Taps rejected | Prometheus: `agentgateway_requests_total` with `route="demo/demo-tap"`, `status="429"`, `reason="RateLimit"` [N19], scraped every 5 s; and, live, the sum of the rejections each phone counted itself, labelled "as seen by phones" | Same |
 | Blocked egress | The tool result of the attempt, as returned through the gateway [N22]; the receiving endpoint's hit counter in the demo app | Same |
-| Trace | Jaeger's query API through the demo app [N28] | Same when tracing is on. With `TRACING=off`: the demo app's own stage timings, labelled "timings measured by the demo application, not a trace" |
+| Trace | Jaeger's query API through the demo app [N28] | Same when tracing is switched on (`TRACING=on`). By default it is off in Local: the demo app's own stage timings, labelled "timings measured by the demo application, not a trace" |
 
 A per-request "this image was served by replica B" was an open point in the first
 iteration. The gateway has a field for it, `inferencepool.selected_endpoint`, on its logs
@@ -655,10 +655,13 @@ iteration's list; items 11 to 22 are new.
     exception; the cost is one more hop inside the cluster.*
 12. **The agent's sandbox tool is `command_run` alone** of the 21 the OpenSandbox MCP
     server offers. *Recommendation: yes. Files are placed by the application.*
-13. **Tracing backend: Jaeger**, not Grafana Tempo. Reasons in section 10.
-    *Recommendation: confirm. It makes the stack one project larger.*
-14. **Tracing in Local: on by default, `TRACING=off` to save memory.** *Recommendation:
-    on; switch it off only when PowerContext is in and the Mac is short of memory.*
+13. **Decided 2026-11-27: the tracing backend is Jaeger.** Reasons in section 10. Whether
+    other layers change project to make traces end to end is a new, separate question:
+    [`observability-options.md`](observability-options.md).
+14. **Decided 2026-11-27: tracing in Local is off by default** and switched on with
+    `TRACING=on` when wanted. (The recommendation here was "on"; the owner decided
+    otherwise because only 0.25 GiB would be spare.) A Local show that wants the trace
+    of Act 3 (c) switches it on for the show.
 15. **How Act 3 (b) is staged:** a scripted drill that runs the upload command for the
     agent, or a live instruction to the agent. *Recommendation: the scripted drill, said
     to be one. A live attempt can precede it if rehearsal shows that the model does it
@@ -706,7 +709,7 @@ approves images and can press every presenter control.
 | 2:15 to 4:45 | **Act 2.** "Photograph anything, tell it what to do." Walks through the panels as the wall fills: replicas, GPU split, sandboxes | **Wall** view: gallery, queue length, the three infrastructure panels | Upload view: photo, instruction, queue position, result | Per job 8 to 15 s est.; 15 to 30 images a minute est. | Queue full: the phones say so, by design. Image model down: switch the `image-edit` route to the external API. A bad image: the operator rejects it. Nothing arrives: P uploads from the stage phone |
 | 4:45 to 5:30 | **Act 3 (a).** "Stop uploading. Everybody tap this button as fast as you can, for twenty seconds." Then: "the gateway is letting twenty a second through. Everything else you see in red never reached the application." | **Guardrails** view, left: accepted, rejected, the limit | Tap view: own accepted and rejected counts | Phone counters at once; the gateway's own counter follows within 5 to 10 s est. (scrape interval 5 s) | Too few phones to exceed the limit: P holds the stage phone's button, which alone exceeds it. The gateway's counter lags: the phones' own count is on the screen meanwhile |
 | 5:30 to 6:15 | **Act 3 (b).** "An agent can be talked into things. Say it is told: send this picture to another site." Starts the drill. "The command ran. It did not get out: the sandbox cannot even look up a name." | **Guardrails** view, right: the command, exit code, the message; "received by the other side: 0" | - | Sandbox 2 s, two attempts 5 s and under 1 s [N22]: about 8 s est. | Sandbox does not start: retry once; else the result recorded in rehearsal, labelled. If the counter is ever not 0: stop, say so, pause intake; that is a real failure of the guardrail |
-| 6:15 to 7:00 | **Act 3 (c).** "Where did the time go on the group photo?" Opens its trace. Reads three bars aloud: the model, the sandbox, the image model | **Trace** view: the stage job's waterfall | - | Query under 1 s est. | Tracing off or Jaeger empty: the same view from the application's own timings, labelled as that |
+| 6:15 to 7:00 | **Act 3 (c).** "Where did the time go on the group photo?" Opens its trace. Reads three bars aloud: the model, the sandbox, the image model | **Trace** view: the stage job's waterfall | - | Query under 1 s est. | Tracing off (Local's default) or Jaeger empty: the same view from the application's own timings, labelled as that |
 | 7:00 to 7:40 | **Close.** Types or says: "make the group photo more dramatic." "It was not told which photo." | **Stage** view: steps, then the new image beside the first | - | Follow-up job 8 to 15 s est. | Memory returns nothing: the job fails visibly; P says what should have happened and shows the prepared pair, labelled. This is the least tried part of the stack [L17] |
 | 7:40 to 8:00 | "Everything you sent is deleted now." Presses purge | Wall empties; a count of deleted images | "Your images were deleted" | 1 to 2 s est. | Purge fails: destroy the environment after the talk; say so |
 
@@ -812,7 +815,7 @@ print. The remedy would be a trace header from the harness, which is upstream's 
 
 The waterfall the screen draws, one row per hop:
 
-| Row | From | Cloud | Local, tracing on |
+| Row | From | Cloud | Local with `TRACING=on` |
 | --- | --- | --- | --- |
 | Gateway, public entry | Gateway server span | Yes | Yes |
 | Camera | Gateway server span `tools/call`, tool `capture_frame` | Yes | Yes |
@@ -829,11 +832,12 @@ own interface shows one trace at a time and is not published; the presenter can 
 by port-forward.
 
 **Cost and the Local switch.** Jaeger requests 256 Mi in Cloud and 128 Mi in Local, where
-its store holds 2000 traces; it used 30 to 48 Mi in the probe [N27]. In Local,
-`make <target> PROFILE=local TRACING=off` leaves out Jaeger and the gateway policy;
-PowerContext and the demo application then find no tracing ConfigMap and do not trace.
-The trace view falls back to the application's own stage timings. In Cloud tracing is
-always on. The virtual test renders both ways [N47].
+its store holds 2000 traces; it used 30 to 48 Mi in the probe [N27]. **In Local tracing
+is off by default** (owner decision, 2026-11-27): Jaeger and the gateway policy are not
+installed, PowerContext and the demo application find no tracing ConfigMap and do not
+trace, and the trace view shows the application's own stage timings.
+`make <target> PROFILE=local TRACING=on` adds them. In Cloud tracing is always on. The
+virtual test renders both ways [N47].
 
 ## 11. The stage camera and the vote
 
@@ -946,7 +950,7 @@ The day before, on the real setup:
 - [ ] The drill as on stage: both attempts fail, the counter is 0. Then the control
       with the policy removed: the counter is 1. Then the policy is put back and
       confirmed (`make verify`).
-- [ ] The trace of the stage job: every row present; with `TRACING=off`, the fallback.
+- [ ] The trace of the stage job: every row present; without tracing (Local's default), the fallback.
 - [ ] Each step of the ladder, once.
 - [ ] The whole script against a clock. Cut Act 2 first if it runs over.
 - [ ] Record the run.

@@ -53,7 +53,7 @@ two options; see section 8.
 | Speech to text | Whisper on vLLM, in a 3 GiB slice | Typed or dictated text by default; optional native or external STT (section 6) | **Substituted** |
 | Context runtime and database | PowerContext 1.6.0 + embedded seekdb | The same manifest; the arm64 image build is untried [K20] | **Real, unverified** |
 | Metrics | kube-prometheus-stack 93.11.1 | The same chart, trimmed (section 3) | **Real, trimmed** |
-| Tracing (new) | Jaeger v2.23.0, always on; spans from Agentgateway, the llm-d EPP, vLLM and PowerContext | The same Jaeger with a smaller store [N27]; spans from Agentgateway and PowerContext only. **Can be switched off** (`TRACING=off`) | **Real, optional** |
+| Tracing (new) | Jaeger v2.23.0, always on; spans from Agentgateway, the llm-d EPP, vLLM and PowerContext | The same Jaeger with a smaller store [N27]; spans from Agentgateway and PowerContext only. **Off by default**; `TRACING=on` adds it | **Real, optional, off by default** |
 | Tool calls (MCP) | Through Agentgateway: key, per-tool rule, three tools | The same [N6, N8, N9] | **Real** |
 | Stage camera (new) | The camera tool on a machine on stage, reached through an outbound tunnel; untried [N11] | The camera tool as a native process on the Mac Mini, which is on stage; probed with a stand-in [N9] | **Real**, by a different path in each option |
 | Agent harness | DeepSeek Harness, through its SDK, in the demo application's pod | The same; the SDK bundles an arm64 Linux runtime [L30] | **Real** (untried in both; see `demo.md` section 2) |
@@ -80,7 +80,7 @@ two options; see section 8.
 
 The show is described in [`demo.md`](demo.md), sections 1 and 9.
 
-| | Cloud | Local, tracing on (default) | Local, `TRACING=off` |
+| | Cloud | Local with `TRACING=on` | Local, default (tracing off) |
 | --- | --- | --- | --- |
 | Act 1, the group photo | Yes. The camera path through a tunnel is the least tried hop [N11] | Yes. The camera is on the Mac; the edit is done by the external provider | The same |
 | Act 2, the audience takes over | Yes, 4 jobs at a time | Yes, 2 jobs at a time; expect 10 to 20 images in the act, not 40 to 75 (estimates) | The same |
@@ -156,8 +156,8 @@ probe [M4].
 | llama-server with Qwen3-4B Q4_K_M | 3.5 GiB | **Verified by local probe**: 3.42 GiB resident with an 8192-token context in two slots [K17] |
 | Native speech to text | 0 | Not run by default (section 6). whisper.cpp with the quantized turbo model would add roughly 1 GiB (estimate) |
 | Camera tool (three-act demo) | 0.1 GiB, from the macOS share | **Estimate.** A native Python process with a capture library; not written |
-| **Total, tracing off** | **15.5 GiB of 16** | 0.5 GiB unassigned |
-| **Total, tracing on (the default)** | **15.75 GiB of 16** | The machine's ceiling raised to 6.75 GiB (see below); 0.25 GiB unassigned |
+| **Total, default (tracing off)** | **15.5 GiB of 16** | 0.5 GiB unassigned |
+| **Total with `TRACING=on`** | **15.75 GiB of 16** | The machine's ceiling raised to 6.75 GiB (see below); 0.25 GiB unassigned. This is why the owner decided that tracing is off by default here |
 
 Inside the machine, by Kubernetes memory request:
 
@@ -174,9 +174,9 @@ Inside the machine, by Kubernetes memory request:
 | Two concurrent gVisor sandboxes | 1024 Mi | About 60 MiB of gVisor processes per sandbox on top of the workload | 512 Mi limit each; the gVisor `RuntimeClass` declares no overhead. Verified by local probe, three idle pods [M4] |
 | **Total requests, first iteration of the demo** | **5084 Mi** | | Left about 1.5 GiB of the machine for K3s beyond what requests cover |
 | OpenSandbox MCP server (three-act demo) | 128 Mi | 66 Mi | A placeholder request; the observation is from the third probe, idle after a few calls [N52] |
-| **Total requests, tracing off** | **5212 Mi** | | Leaves 1.4 GiB of a 6.5 GiB machine beyond requests |
-| Jaeger (tracing on) | 128 Mi | 30 to 48 Mi | Request from `profiles/local/jaeger-values.yaml`; observed in the third probe with its store empty and full [N27] |
-| **Total requests, tracing on** | **5340 Mi** | | Leaves 1.3 GiB of a 6.5 GiB machine, 1.5 GiB of a 6.75 GiB one |
+| **Total requests, default (tracing off)** | **5212 Mi** | | Leaves 1.4 GiB of a 6.5 GiB machine beyond requests |
+| Jaeger (only with `TRACING=on`) | 128 Mi | 30 to 48 Mi | Request from `profiles/local/jaeger-values.yaml`; observed in the third probe with its store empty and full [N27] |
+| **Total requests with `TRACING=on`** | **5340 Mi** | | Leaves 1.3 GiB of a 6.5 GiB machine, 1.5 GiB of a 6.75 GiB one |
 
 **What the three-act demo and tracing do to the budget.** Two pods are new: the
 OpenSandbox MCP server, which the demo needs either way, and Jaeger, which only tracing
@@ -184,14 +184,15 @@ needs. Together they request 256 Mi; in the probe they used about 100 Mi [N27, N
 K3s processes themselves took 1.4 GiB under Lima [K21], which is all of what a 6.5 GiB
 machine has left beyond requests once both are in. So, on paper:
 
-- **Tracing off:** the earlier budget holds, with 0.1 GiB less slack.
-- **Tracing on:** raise the machine's ceiling to 6.75 GiB, taken from the unassigned
+- **Tracing off, the default:** the earlier budget holds, with 0.1 GiB less slack.
+- **`TRACING=on`:** raise the machine's ceiling to 6.75 GiB, taken from the unassigned
   half gibibyte. The margin on the Mac drops to 0.25 GiB.
 
-Requests are an upper estimate of use for most of these pods and an unknown for
-PowerContext. That is why the switch exists: if the first real run of the whole `local`
-profile is short of memory, `TRACING=off` gives back Jaeger's share before anything that
-the demo cannot do without. The gateway proxy's memory did not visibly change with
+**Decided by the owner on 2026-11-27: tracing is off by default in Local** and switched
+on when wanted, because 0.25 GiB is too thin a margin to be the default
+([`design.md`](design.md), section 10). Requests are an upper estimate of use for most of
+these pods and an unknown for PowerContext, so whether `TRACING=on` really fits is
+settled by the first run of the whole `local` profile. The gateway proxy's memory did not visibly change with
 tracing on in the probe (25 to 35 Mi), which is one observation.
 
 What the runtime change did to the budget: kata-monitor's 300 Mi request and 640 Mi of
@@ -211,8 +212,9 @@ a little wider than with Kata and still thin.** What Local drops or trims compar
   charts create `ServiceMonitor` and `PodMonitor` objects, so the operator CRDs are needed
   anyway, and a second monitoring project would break "one layer, one project".
 - **Trimmed requests** for the EPP and the OpenSandbox server.
-- **Tracing can be left out.** `make <target> PROFILE=local TRACING=off` installs neither
-  Jaeger nor the gateway's tracing policy, and no component is then told to trace. The
+- **Tracing is left out by default.** Neither Jaeger nor the gateway's tracing policy is
+  installed, and no component is told to trace; `make <target> PROFILE=local TRACING=on`
+  adds them. The
   llm-d EPP of the simulated gateway never traces in Local. The virtual test renders the
   profile both ways [N47].
 - **Two concurrent sandboxes budgeted.** The demo queue enforces it. gVisor sandboxes are
@@ -510,7 +512,7 @@ and `external-api` tracing is always installed; in `local` the two tracing steps
 switch.
 
 `make` selects them the same way as before: `PROFILE=<name>`, default `minimal`. For
-`local`, `TRACING=off` leaves tracing out; `TRACING=on` is the default. The stub targets
+`local`, tracing is off by default and `TRACING=on` adds it. The stub targets
 reject `TRACING=off` with any other profile.
 
 | Target | `minimal`, `full` (Cloud) | `local` |
@@ -520,7 +522,7 @@ reject `TRACING=off` with any other profile.
 | `deploy` | Steps of the profile | Steps of the profile |
 | `verify`, `demo`, `benchmark` | As designed | Same targets; `benchmark` skips what Local cannot measure and labels simulated results |
 | `destroy` | `terraform destroy` | Delete the VM, stop `llama-server` |
-| `virtual-test` | Checks all profiles, including `local`, and `local` once more with tracing off | |
+| `virtual-test` | Checks all profiles, including `local`, and `local` once more with tracing on | |
 
 All targets except `virtual-test` are still stubs. `local` is accepted as a `PROFILE`
 value by the stubs.
@@ -639,10 +641,9 @@ These came out of the probe and touch files that belong to the Cloud design
 7. **Keep or retire the `external-api` profile.**
 8. **Simulator fidelity in Local:** approximate tokenizer (current) or add the render
    sidecar and its memory.
-9. **Tracing in Local: on by default, with `TRACING=off` as the switch.** The owner
-   decided that it can be switched off; which way it defaults is open. Recommendation:
-   on, because the third act's trace is part of the show; off when memory is short.
-   With it on, the machine's ceiling goes to 6.75 GiB (section 3).
+9. **Decided 2026-11-27: tracing in Local is off by default**, switched on with
+   `TRACING=on` when wanted. No longer open. With it on, the machine's ceiling goes to
+   6.75 GiB and 0.25 GiB stays spare (section 3).
 10. **Where the show runs.** The three-act demo's camera is simplest in Local, where the
     Mac is on stage, and least tried in Cloud, where it needs a tunnel from a stage
     machine [N11]. Cloud is the only option that shows the GPU split and real replica

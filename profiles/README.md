@@ -14,8 +14,8 @@ Every profile offers three sandbox runtimes (`sandbox_runtimes` in its `profile.
 `gvisor`, the default, `kata` and `runc`); select one with
 `SANDBOX_RUNTIME=<name>`. See [`../docs/sandbox-options.md`](../docs/sandbox-options.md).
 
-Every profile installs tracing (Jaeger). In `local` it can be left out with
-`TRACING=off`, to save memory; the other profiles do not offer the switch.
+The Cloud profiles always install tracing (Jaeger). In `local` it is off by default, to
+save memory, and `TRACING=on` adds it; the other profiles do not offer the switch.
 
 The two deployment options and what each can show are in
 [`../docs/deployment-options.md`](../docs/deployment-options.md). `minimal` and `full`

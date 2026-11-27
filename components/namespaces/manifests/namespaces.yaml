@@ -14,7 +14,7 @@
 #                       that already exists, so components/opensandbox/values.yaml switches
 #                       that off (`base.fastSandbox.namespaces.createSystem: false`).
 #
-#   tracing             Jaeger. Stays empty when tracing is switched off (local profile).
+#   tracing             Jaeger. Stays empty when tracing is off (the local profile's default).
 #   demo                the demo application and its public routes (docs/demo.md). The
 #                       application is not written yet; its routes, rate limit and
 #                       NetworkPolicy already are (components/demo).

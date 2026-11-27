@@ -18,10 +18,12 @@ platform: linux/arm64
 # (SANDBOX_RUNTIME=kata, needs KVM on the node); runc is the baseline of experiment 2.
 sandbox_runtimes: [gvisor, kata, runc]
 # Tracing: a second switch, for this profile only, because memory is tight on the Mac Mini
-# (docs/deployment-options.md, section 3). The first entry is the default; switch it off with
-# `make <target> PROFILE=local TRACING=off`. Steps marked `tracing: ["on"]` are then left out,
-# and `tracing_values` are values files layered on only when tracing is on.
-tracing: ["on", "off"]
+# (docs/deployment-options.md, section 3). The first entry is the default. Owner decision
+# 2026-11-27: OFF by default here, because only 0.25 GiB of the Mac would be spare with it
+# on; switch it on with `make <target> PROFILE=local TRACING=on`. Steps marked
+# `tracing: ["on"]` are left out when it is off (quoted: a bare on/off is a boolean in
+# YAML), and `tracing_values` are values files layered on only when tracing is on.
+tracing: ["off", "on"]
 steps:
   - {id: namespaces, target: bootstrap, manifests: [components/namespaces/manifests/namespaces.yaml]}
   - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}

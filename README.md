@@ -32,7 +32,7 @@ destroyed repeatedly.
 | Small model | Runs natively on macOS | Two vLLM replicas sharing the GPU through HAMi |
 | Image editing | An external API | A self-hosted open-weight model on the same GPU |
 | Not available | HAMi and GPU sharing; inference routing runs against simulators | - |
-| Tracing | On by default, can be switched off to save memory | Always on |
+| Tracing | Off by default, to save memory; `TRACING=on` switches it on | Always on |
 | Stage camera (the demo) | Plugged into the Mac, which is on stage | On a machine on stage, reached through a tunnel (untried) |
 | Sandbox runtime | gVisor, in OrbStack (default). Opt-in: Kata, which needs a Lima VM | gVisor (default). Opt-in: Kata on the bare-metal node |
 | Profile | `local` | `minimal`, `full` |
@@ -70,7 +70,7 @@ What is real, simulated, substituted or absent in each, layer by layer, is in
 | GPU Management | [HAMi](https://github.com/Project-HAMi/HAMi) | One GPU, split between the two replicas, the image model and speech. Cloud only |
 | Orchestration | [K3s](https://github.com/k3s-io/k3s) | Traefik disabled; kubeadm is the fallback if Kata or HAMi misbehave on K3s containerd |
 | Metrics | [Prometheus](https://github.com/prometheus/prometheus) + [Grafana](https://github.com/grafana/grafana) | Short retention; single Grafana instance with preset dashboards |
-| Tracing | [Jaeger](https://github.com/jaegertracing/jaeger) | Added for the three-act demo. One pod, traces in memory, OTLP in, no collector. `TRACING=off` leaves it out in the `local` profile |
+| Tracing | [Jaeger](https://github.com/jaegertracing/jaeger) | Added for the three-act demo. One pod, traces in memory, OTLP in, no collector. Off by default in the `local` profile; `TRACING=on` adds it there |
 | Cloud | [Vultr](https://www.vultr.com/) | Vultr VKE is not used because it cannot take bare-metal workers. Local: an [OrbStack](https://orbstack.dev) machine, or a [Lima](https://github.com/lima-vm/lima) VM for the Kata opt-in |
 
 The demo adds an image-editing model and speech to text. In Cloud they are further
@@ -143,7 +143,7 @@ is lowered only if a replica fails to start
 
 | Profile | Option | Hardware | Contents |
 | --- | --- | --- | --- |
-| `local` | Local | Mac Mini, no NVIDIA GPU | One K3s node in a VM; native small model and external image API behind Agentgateway; llm-d against simulators; no HAMi; tracing optional |
+| `local` | Local | Mac Mini, no NVIDIA GPU | One K3s node in a VM; native small model and external image API behind Agentgateway; llm-d against simulators; no HAMi; tracing off by default |
 | `minimal` (default) | Cloud | CPU + 1 GPU | The default |
 | `full` | Cloud | CPU + 1 GPU | `minimal` plus kagent and all experiments |
 | `external-api` | - | CPU only, no GPU | The stack without local inference; the model is an external API |
@@ -166,7 +166,8 @@ make destroy                   # tear everything down
 
 `PROFILE` defaults to `minimal`. `SANDBOX_RUNTIME=kata|gvisor|runc` selects the runtime
 of sandbox pods; the default is `gvisor`, and `kata` is an opt-in that needs KVM on the node.
-`TRACING=off` leaves Jaeger out; it is accepted with `PROFILE=local` only. Today `make help` and `make virtual-test` work; every
+Tracing (Jaeger) is always installed in the Cloud profiles and off by default with
+`PROFILE=local`, where `TRACING=on` adds it. Today `make help` and `make virtual-test` work; every
 other target prints that it is not implemented yet and exits non-zero.
 
 ### The virtual test
@@ -178,7 +179,7 @@ values files in this repository, validates the result against Kubernetes and CRD
 schemas, checks that custom resources match the CRD versions installed before them, and
 checks that the referenced image tags exist. It prints a pass/fail/skip table and exits
 non-zero on any failure. It runs on every pull request. Every profile is checked
-once per sandbox runtime, and `local` once more with tracing off. It also checks that
+once per sandbox runtime, and `local` once more with tracing on. It also checks that
 routes, policies and MCP targets reference objects that exist, and that tracing
 endpoints point at the rendered Jaeger. For the `local` profile it also checks that
 every image exists for `linux/arm64`.

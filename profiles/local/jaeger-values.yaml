@@ -3,7 +3,7 @@
 #
 # Layered on top of components/jaeger/values.yaml for the local profile: a smaller trace
 # store and smaller requests, to fit the Mac Mini's memory budget. Only installed when
-# tracing is on (`make <target> PROFILE=local TRACING=off` leaves the whole step out).
+# tracing is switched on (`make <target> PROFILE=local TRACING=on`); it is off by default here.
 userconfig:
   extensions:
     jaeger_storage:

@@ -239,7 +239,7 @@ Tempo, and why no OpenTelemetry Collector: [`demo.md`](demo.md), section 10.
 | Wiring | [`components/jaeger/manifests/tracing-wiring.yaml`](../components/jaeger/manifests/tracing-wiring.yaml): an `AgentgatewayPolicy` that makes the Gateway's proxy export spans to Jaeger and sample every request, except the tap route of the demo's third act at 2% [N33]; and a ConfigMap of environment variables that PowerContext reads if it exists. The llm-d EPP is switched on in its chart values and vLLM by a flag in its manifests (3.6, 3.6b, 3.7) |
 | Who emits traces | Agentgateway, the llm-d EPP, vLLM, PowerContext. **Not** vLLM-Omni, OpenSandbox or the DeepSeek Harness [N40, N41, N44]; so one request is several traces (section 5, risk R26) |
 | Dependencies | The namespaces step; the Agentgateway CRDs and the Gateway, for the policy. No CRDs of its own, no storage |
-| Profiles | All. Always on in `minimal`, `full` and `external-api`; the `local` profile can leave it out (`TRACING=off`) |
+| Profiles | All. Always on in `minimal`, `full` and `external-api`; **off by default in `local`**, where `TRACING=on` adds it (owner decision, section 10) |
 | Resources | 100m / 256Mi (limit 1Gi): an assumption. In a local probe, with the `local` overlay, it used 30 to 48 Mi [N27] |
 | Verified after install | `GET /api/v3/services` on port 16686 lists `agentgateway`; one request through the Gateway appears as a trace [N28] |
 
@@ -798,7 +798,7 @@ it:
    cluster. A Service that first-party code will create later passes only if the profile
    step declares it;
 10. checks tracing both ways: with it, every OTLP endpoint a manifest names is a Service
-    and port of the rendered Jaeger; without it (the `local` profile can switch it off),
+    and port of the rendered Jaeger; without it (the `local` profile's default),
     nothing is rendered into the tracing namespace and no manifest names an endpoint
     there [N47].
 
@@ -901,3 +901,6 @@ MacBook) now concerns the operator only. Decisions 7 and 10 also affect the demo
 | 2026-11-27 | Owner | **All tool calls (MCP) go through Agentgateway**: the stage-camera tool and the sandbox tool. This closes open decision 4 (section 9). The design sends the third tool, the demo application's `edit_image`, the same way, and asks the owner to confirm that ([`demo.md`](demo.md), section 8, item 11). Sections 3.5a and 5. |
 | 2026-11-27 | Owner | **Distributed tracing is added as a new component, and the Local option can switch it off**, because memory is tight there. Chosen backend: Jaeger, without an OpenTelemetry Collector (3.4a; the choice itself is for the owner to confirm, [`demo.md`](demo.md) section 8, item 13). The stack therefore has one more project, and the principle "the only code this lab writes is the demo application" becomes "two small pieces": the demo application and the camera tool. |
 | 2026-11-27 | Constraints stated with the proposal to the owner; kept by this design | **What the three acts do not add.** No vision-language model: the L40S budget is already 43 of 48 GiB, so the vote is by phone buttons and the camera only supplies the image to edit. No identity provider: a static key, with what Agentgateway offers by itself. No pan-tilt camera, lights or other controllable hardware. A camera failure falls back to the presenter uploading a phone photo, so Act 1 still runs. The design keeps all four; nothing found argues against them. One consequence is recorded as a limit, not as a reason to change them: without an identity provider a tool call is authorised per agent, not per job (risk R30). |
+| 2026-11-27 | Owner, on pull request 4 | **Tracing in the Local option is off by default and switched on when wanted** (`TRACING=on`). The design had recommended on by default; with it on only 0.25 GiB of the Mac Mini's 16 GB would be spare ([`deployment-options.md`](deployment-options.md), section 3). In the Cloud profiles tracing stays always on. |
+| 2026-11-27 | Owner, on pull request 4 | **Tracing backend: Jaeger, confirmed.** |
+| 2026-11-27 | Owner, on pull request 4 | **A direction, not yet a choice: for better tracing and observability, components of the original plan may be replaced, and agent-substrate may be installed.** "One layer, one project" stays; which project fills a layer is open again where it improves end-to-end tracing and observability. The variants are compared in [`observability-options.md`](observability-options.md); no manifest and no row of the layer table changes until the owner chooses. |

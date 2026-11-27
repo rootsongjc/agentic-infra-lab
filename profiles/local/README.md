@@ -21,9 +21,9 @@ What differs from `minimal`:
 - **The stage camera is on the Mac.** The local variant of the Gateway's tool endpoint
   ([`manifests/mcp.yaml`](manifests/mcp.yaml)) reaches the camera tool as a native
   process on the Mac, the way it reaches the model server.
-- **Tracing can be switched off.** Jaeger is installed with a smaller store
-  ([`jaeger-values.yaml`](jaeger-values.yaml)); `TRACING=off` leaves it and the gateway's
-  tracing policy out.
+- **Tracing is off by default** (owner decision, 2026-11-27). `TRACING=on` installs
+  Jaeger with a smaller store ([`jaeger-values.yaml`](jaeger-values.yaml)) and the
+  gateway's tracing policy.
 - **Trimmed monitoring and requests**, to fit a 7 GiB VM
   ([`monitoring-values.yaml`](monitoring-values.yaml), [`llm-d-values.yaml`](llm-d-values.yaml),
   [`opensandbox-values.yaml`](opensandbox-values.yaml)).

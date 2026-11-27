@@ -5,8 +5,9 @@ Runs without a cluster and without credentials; it needs network access only to 
 charts, official manifests, JSON schemas and registry metadata. For every profile, and for
 every sandbox runtime the profile offers (`sandbox_runtimes`; the first is the default, the
 others are reported as `<profile>+<runtime>`), it walks the install steps in order. A
-profile that can switch tracing off (`tracing: ["on", "off"]`; the local profile) is walked once
-more with the default runtime and tracing off, reported as `<profile>+notracing`. Checked
+profile that offers both tracing settings (`tracing: [<default>, <other>]`; the local profile,
+where the default is off) is walked once more with the default runtime and the other setting,
+reported as `<profile>+tracing` (or `<profile>+notracing` where the default is on). Checked
 per step:
 
   fetch         the pinned chart / official manifest can be fetched at the pinned version
@@ -593,10 +594,11 @@ TRACING_NAMESPACE = "tracing"
 
 
 def profile_variants(profile: str) -> list[tuple[str, str | None, str]]:
-    """(label, runtime, tracing) for the default, every other runtime, and tracing off.
+    """(label, runtime, tracing) for the default, every other runtime, and the other tracing setting.
 
     Tracing is a second switch, independent of the runtime. It is `on` unless the profile
-    lists `tracing: ["on", "off"]`; the non-default setting is walked once, with the default runtime.
+    lists `tracing: [<default>, <other>]`; the non-default setting is walked once, with the
+    default runtime.
     """
     definition = yaml.safe_load((ROOT / "profiles" / profile / "profile.yaml").read_text())
     runtimes = definition.get("sandbox_runtimes") or [None]
@@ -1133,7 +1135,7 @@ def main() -> int:
         f"Kubernetes {versions['kubernetes_version']} (K3s {versions['infrastructure']['k3s']['version']}); "
         f"helm {helm_version}; kubeconform {kc_version}; profiles: {', '.join(profiles)}",
         "Each profile is checked once per sandbox runtime it offers; '<profile>+<runtime>' is a non-default runtime, "
-        "'<profile>+notracing' the default runtime with tracing switched off.",
+        "'<profile>+tracing' the default runtime with tracing switched on where it is off by default.",
         "",
         results.render(),
         "",

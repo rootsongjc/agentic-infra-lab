@@ -207,7 +207,7 @@ components:
         oci: oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds
         version: "1.0.1"
   jaeger:
-    layer: Tracing (added 2026-11-27 for the three-act demo; can be switched off in the local profile)
+    layer: Tracing (added 2026-11-27 for the three-act demo; confirmed by the owner; off by default in the local profile)
     repo: https://github.com/jaegertracing/jaeger
     version: "v2.23.0"
     # The newest chart and the Jaeger release it ships; no conflict was found. For
