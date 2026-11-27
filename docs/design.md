@@ -349,10 +349,12 @@ demo, embedded through its SDK and running in the cluster. Details and caveats:
 | Settings that matter | Session-log upload to DeepSeek off [L25]; a harness home that is not shared with anything else |
 | Verified after install | The runtime starts; one instruction produces the expected two tool calls; a follow-up in the same session gets its context from PowerContext |
 
-**Version caveat.** The pin of this layer was the CLI `0.2.2-rc.1`, chosen because the
-PowerContext plugin was accepted against it [G8]. No SDK exists for that release; the SDK
-pin is `0.2.2rc2`. The runtime in the request path is therefore not the release the
-plugin was accepted against. Unknown until run [L17]; risks R18 to R21.
+**Version.** By owner decision of 2026-11-27 (section 10) the layer is pinned to what is
+in the request path: the SDK `0.2.2rc2` and its runtime. The earlier pin was the CLI
+`0.2.2-rc.1`, chosen because the PowerContext plugin was accepted against it [G8]; no SDK
+exists for that release. The pinned runtime is therefore **not** the release the plugin
+was accepted against. That stays Unknown until run [L17] and is risk R19; the other
+caveats are R18, R20 and R21.
 
 The earlier design, kept as the record of what was planned before the demo changed: the
 harness ran on the developer's MacBook, not in the cluster. `@deepseek-ai/dsh@0.2.2-rc.1` (needs Node 24.9 or newer), configured
@@ -607,8 +609,9 @@ decimal it is about 44.7 GiB, if binary 48 GiB.
 
 - **The replica may not start.** vLLM checks at start that the KV cache can hold at least
   one request of `--max-model-len` tokens and exits if it cannot [L26]. One 8192-token
-  context needs 1.13 GiB; the paper range above straddles that. See risk R14 for the
-  order of things to change.
+  context needs 1.13 GiB; the paper range above straddles that. The owner's decision is
+  to keep 8192 and find out on real hardware (section 10); risk R14 has the order of
+  things to change if it fails.
 - **Capacity is counted in tokens, not in contexts.** If it starts, a replica holds
   roughly 2,900 to 10,000 tokens of KV cache in total across its running requests. The
   demo's planning calls are short (a few hundred to about 1,500 tokens with tool
@@ -701,15 +704,15 @@ not have added evidence about GPU, Kata or KVM anyway.
 | R7 | Port-forward is not good enough for streaming or concurrency | Streams cut off; errors under 2 to 4 agents | NodePort restricted by the Vultr firewall to the owner's address, an SSH tunnel, or a WireGuard link. Owner decision |
 | R8 | The `kata-qemu-runtime-rs` class does not suit OpenSandbox [E9, E10] | Sandbox pods fail in ways specific to the Rust runtime | Enable the Go `qemu` shim as well and point OpenSandbox at `kata-qemu` |
 | R9 | Routing parameters are uncalibrated | - | The prefix-cache filter's default throughput constant was calibrated upstream for Qwen3-32B on H100; llm-d ships a calibration tool. Affects experiment 1's routing comparison, not correctness |
-| R18 | The SDK's runtime (`0.2.2rc2`) is not the pinned CLI release (`0.2.2-rc.1`) and behaves differently from what was looked up [L17, L30] | Configuration keys, profiles or the MCP setup documented at the pinned tag do not work in the SDK runtime | Read the docs at the runtime's own tag and re-pin the layer to it, with the evidence; or wait for a matching SDK and CLI pair |
-| R19 | The PowerContext plugin does not work in the SDK runtime: it was accepted against the CLI `0.2.2-rc.1` only, and the SDK's minimal profile omits parts of the base profile [G8, L17] | The plugin does not install or load; no memory is written or prepared | The demo application reads and writes turn records through PowerContext's HTTP API [L19]; the harness then runs without the plugin |
+| R18 | The SDK runtime `0.2.2rc2` does not behave as its documentation at tag `dsh-v0.2.2-rc.2` says, or is not built from that tag [L31, L34] | Configuration keys, profiles or the MCP setup documented at the tag do not work in the runtime | Find the runtime's real source revision and read the docs there; a newer SDK release needs new evidence before the pin moves |
+| R19 | **The PowerContext plugin does not work with the pinned harness release.** Upstream accepted it against the CLI `0.2.2-rc.1` only and says not to infer support for other releases; the pin is the SDK `0.2.2rc2`, whose minimal profile also omits parts of the base profile [G8, L17]. Accepted knowingly with the pin decision | The plugin does not install or load; no memory is written or prepared | The demo application reads and writes turn records through PowerContext's HTTP API [L19]; the harness then runs without the plugin |
 | R20 | The harness runtime is too slow to start or too large for the demo application's pod, or does not hold several sessions at once [L32] | First response takes many seconds; memory grows per session; the Local budget is exceeded | Start it with the application; cap concurrent sessions; one runtime per session only if needed. If it cannot be made to fit: fallbacks B (kagent) or C (a loop in the application), `demo.md` section 2, by a new owner decision |
 | R21 | The harness's own shell tool cannot be switched off in the SDK profile, so model-directed commands could run in the demo application's pod [L33] | The profile patch that removes local execution is rejected or ignored | Run the runtime in a separate container without credentials or egress; or fallback C, where the loop has only the two tools by construction |
 | R10 | Upper layers move fast | New DeepSeek Harness or PowerContext releases | Pins change only with new evidence in `compatibility.md` |
 | R11 | Experiment 2's Kata overhead metric may not exist under the Rust runtime [E11] | `kata-monitor` does not export it | Measure the overhead another way, or use the Go shim for that experiment |
 | R12 | A floating image tag in the Kata chart (`quay.io/kata-containers/kubectl:latest`) | - | Resolve to a digest at bootstrap and record it |
 | R13 | First start downloads about 8 GB of weights from Hugging Face | Slow or failed start | Pre-pull into the node cache during `bootstrap` |
-| R14 | **11 GiB is too little for a replica with an 8192-token context** [L26, L27] | vLLM exits at start saying the KV cache cannot hold `max_model_len`; or requests queue because the cache is full | In this order, each a change to a planned parameter that is recorded when made: (1) `--gpu-memory-utilization=0.95`, which adds about 0.55 GiB of cache and leaves 0.55 GiB of slack in the quota; (2) `--max-model-len=4096`, enough for the demo's prompts, a changed controlled variable for experiment 1; (3) move speech off the GPU (option E) and give each replica 12.5 GiB; (4) the other budget options in `deployment-options.md` section 7: one replica (B), a larger GPU (C), image editing through an external API (D). 2 to 4 need the owner |
+| R14 | **11 GiB is too little for a replica with an 8192-token context** [L26, L27]. The owner decided on 2026-11-27 to keep 8192 and test: nothing below is applied unless a replica fails to start | vLLM exits at start saying the KV cache cannot hold `max_model_len`; or requests queue because the cache is full | In this order, each a change to a planned parameter that is recorded when made: (1) `--gpu-memory-utilization=0.95`, which adds about 0.55 GiB of cache and leaves 0.55 GiB of slack in the quota; (2) `--max-model-len=4096`, enough for the demo's prompts, a changed controlled variable for experiment 1; (3) move speech off the GPU (option E) and give each replica 12.5 GiB; (4) the other budget options in `deployment-options.md` section 7: one replica (B), a larger GPU (C), image editing through an external API (D). 2 to 4 need the owner |
 | R15 | The image model does not fit or does not run in its 18 GiB slice [L8, L9] | CUDA out-of-memory at load or during an edit; or vLLM-Omni fails under HAMi-core | A smaller output size; vLLM-Omni's CPU offload of the text encoder, at a latency cost; then options C or D |
 | R16 | Image edits starve the LLM replicas of GPU time | Planning calls slow down sharply while an edit runs (experiment 1 measures this) | A `nvidia.com/gpucores` limit on the image pod; or serialise edits in the demo app's queue |
 | R17 | The four quotas exceed what the card reports | The fourth pod stays `Pending` for `nvidia.com/gpumem` | Read NVML first; shrink the unmeasured quotas (speech, image) before the LLM's |
@@ -726,9 +729,9 @@ not have added evidence about GPU, Kata or KVM anyway.
    and how TCP 6443 on `cp-0` is restricted.
 4. **MCP path**: directly to OpenSandbox (this plan) or through Agentgateway, which can
    also front MCP.
-5. **vLLM v0.31.0 instead of v0.34.0**, and **DeepSeek Harness 0.2.2-rc.1 instead of
-   0.2.3-alpha.2**: both follow the evidence rule; confirm, or accept untested newer
-   versions.
+5. **vLLM v0.31.0 instead of v0.34.0**: it follows the evidence rule; confirm, or accept
+   an untested newer version. (The harness half of this item is decided: SDK `0.2.2rc2`,
+   section 10.)
 6. **PowerContext image**: building our own image with the `seekdb` extra is a deviation
    from "official artifacts only". Alternatives: SQLite (upstream default) or OceanBase
    with the upstream chart.
@@ -746,8 +749,8 @@ Decisions opened by the two deployment options and the new demo are listed where
 arise: [`sandbox-options.md`](sandbox-options.md), section 4 (the default sandbox
 runtime, Kata as an opt-in, the sandbox manager); [`deployment-options.md`](deployment-options.md), section 10 (VM route for Local,
 image provider, Cloud GPU budget with the image model, the `external-api` profile) and
-[`demo.md`](demo.md), section 8 (which harness release to standardise on, public entry,
-approval and privacy terms, the demo application). Decision 3 above (access from the MacBook) now
+[`demo.md`](demo.md), section 8 (public entry, approval and privacy terms, the demo
+application). Decision 3 above (access from the MacBook) now
 concerns the operator only. Decisions 4, 7 and 10 also affect the demo.
 
 ## 10. Recorded decisions
@@ -759,5 +762,7 @@ concerns the operator only. Decisions 4, 7 and 10 also affect the demo.
 | 2026-11-27 | Owner | **In Local, image editing goes through an external API and only a small model runs locally.** Which provider is still open. |
 | 2026-11-27 | Owner | **Cloud GPU budget: option A.** One L40S 48 GB carries two LLM replicas at 11 GiB each, image editing at 18 GiB and speech at 3 GiB: 43 GiB in HAMi quotas (section 6). This replaces two replicas at 20 GiB. It is a paper budget and unmeasured; in particular 11 GiB may be too little for an 8192-token context (risk R14). The other options (one replica, a larger GPU, image editing through an external API, speech off the GPU) stay listed as fallbacks if measurement disagrees: [`deployment-options.md`](deployment-options.md), section 7. |
 | 2026-11-27 | Owner | **Agent loop: the DeepSeek Harness, embedded through its SDK, running in the cluster.** It replaces the harness as a terminal program on the developer's MacBook; the layer table keeps its Agent Harness row (section 3.11, [`demo.md`](demo.md) section 2). Known caveats, kept visible as risks R18 to R21 and to be checked on real hardware: the SDK release (`0.2.2rc2`) is not the pinned CLI pre-release (`0.2.2-rc.1`); the PowerContext plugin was accepted against the CLI only; startup time and memory are unknown. A fourth caveat was added when recording this: the SDK profile's own shell tool (R21). kagent on the required path and a loop written in the demo application stay listed as fallbacks. |
+| 2026-11-27 | Owner | **LLM context length under the 11 GiB quota: keep `--max-model-len=8192`.** Test it on real hardware and lower it only if a replica fails to start. The order of things to change stays as in risk R14, and the start-up check is an early step of real validation ([`roadmap.md`](roadmap.md), P0 inference path). On paper the fit is uncertain (section 6); this decision is to find out rather than to plan around it. |
+| 2026-11-27 | Owner | **Harness release: standardise on the SDK `deepseek-harness-sdk==0.2.2rc2`**, the release actually in the request path, in place of the CLI pin `dsh-v0.2.2-rc.1`. Accepted with it, and kept as an explicit Unknown and risk: PowerContext's plugin was accepted against the CLI `0.2.2-rc.1` only (`compatibility.md` G8, L17; risk R19). |
 | 2026-11-27 | Owner | **Kata Containers is not mandatory.** It is one option for the runtime under the sandbox; a lighter one may be used if it is easier to deploy both locally and in the cloud. A Kubernetes-native sandbox and OpenSandbox were both named as acceptable. Recorded as a direction, not as a choice: the runtime was made selectable (`kata`, `gvisor`, `runc`) with `kata` left as the default, and the default runtime and the sandbox manager are open decisions with a recommendation in [`sandbox-options.md`](sandbox-options.md). |
 | 2026-11-27 | Owner | **Gap G1: stay on Kubernetes 1.37.** OpenSandbox 1.2.1 declares Kubernetes v1.34 as its maximum and llm-d v1.0.0 needs 1.35 or newer, so no version is inside both ranges. The gap is accepted; OpenSandbox on 1.37 is validated on real hardware later, as an early check in the roadmap's P0 phase. Until that test has run it stays **Unknown** [A11], and the virtual test keeps reporting the range check as SKIP. If the test fails, the fallbacks are R2 in section 8. |

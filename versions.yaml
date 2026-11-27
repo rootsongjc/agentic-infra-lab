@@ -321,27 +321,26 @@ harness:
     layer: Agent Harness
     repo: https://github.com/deepseek-ai/deepseek-harness
     # Pre-release. Upstream has published no stable release yet.
-    version: "dsh-v0.2.2-rc.1"
+    # Owner decision 2026-11-27: standardise on the release that is actually in the request
+    # path, the Python SDK 0.2.2rc2 and the runtime it bundles. The earlier pin was the CLI
+    # dsh-v0.2.2-rc.1 (npm @deepseek-ai/dsh@0.2.2-rc.1), which nothing in the design runs any more.
+    version: "dsh-v0.2.2-rc.2"    # the tag the runtime 0.2.2rc2 is taken to be built from (inferred; compatibility.md L31)
+    python_package: "deepseek-harness-sdk==0.2.2rc2"
+    bundles: "deepseek-harness-runtime-bin==0.2.2rc2"   # dsh runtime; wheels for manylinux_2_28 x86_64 and aarch64
     latest_upstream: "dsh-v0.2.3-alpha.2"
+    previous_pin: "dsh-v0.2.2-rc.1"
     pin_reason: >-
-      Not the newest pre-release. PowerContext v1.6.0 documents its DeepSeek Harness plugin
-      acceptance against 0.2.2-rc.1 only and says not to infer support for another DSH
-      release from that result.
-    npm_package: "@deepseek-ai/dsh@0.2.2-rc.1"
-    # How the harness is actually run since the owner's decision of 2026-11-27: embedded in
-    # the demo application through the Python SDK, in the cluster (docs/demo.md, section 2).
-    sdk:
-      python_package: "deepseek-harness-sdk==0.2.2rc2"
-      bundles: "deepseek-harness-runtime-bin==0.2.2rc2"   # dsh runtime; wheels for manylinux_2_28 x86_64 and aarch64
-      pin_reason: >-
-        The SDK release nearest to the pinned CLI. No SDK was published for 0.2.2-rc.1 (PyPI
-        has 0.2.1rc2, then 0.2.2rc2), so the runtime in the request path is one release
-        candidate past the CLI pin above.
-      evidence:
-        exists_with_linux_runtime: "Verified by source (PyPI metadata, 2026-11-27); compatibility.md L30"
-        works_with_powercontext_plugin: "Unknown; the plugin was accepted against the CLI 0.2.2-rc.1 only; compatibility.md L17"
-        startup_time_and_memory: "Unknown; compatibility.md L32"
-        can_run_without_its_shell_tool: "Unknown; compatibility.md L33"
+      Not the newest pre-release. 0.2.2rc2 is the only SDK published for the 0.2.2 line (PyPI
+      has 0.2.1rc2, then 0.2.2rc2), and the SDK is how the harness runs (docs/demo.md, section 2).
+      Known mismatch, kept as a risk: PowerContext v1.6.0 documents its DeepSeek Harness plugin
+      acceptance against the CLI 0.2.2-rc.1 only and says not to infer support for another
+      DSH release from that result (docs/design.md R19).
+    evidence:
+      exists_with_linux_runtime: "Verified by source (PyPI metadata, 2026-11-27); compatibility.md L30"
+      docs_reread_at_this_tag: "Verified by source; the cited guides were re-read at dsh-v0.2.2-rc.2; compatibility.md L34"
+      works_with_powercontext_plugin: "Unknown; the plugin was accepted against the CLI 0.2.2-rc.1 only; compatibility.md L17"
+      startup_time_and_memory: "Unknown; compatibility.md L32"
+      can_run_without_its_shell_tool: "Unknown; compatibility.md L33"
 
 # Cloud GPU budget, decided by the owner on 2026-11-27 (docs/design.md, section 6). A paper
 # budget: nothing was measured. Quotas are HAMi `nvidia.com/gpumem`, in MiB, as set in the

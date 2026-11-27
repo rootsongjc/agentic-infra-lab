@@ -143,11 +143,13 @@ come from this document:
 - Which sandbox runtime is the default, and whether OpenSandbox stays the sandbox
   manager ([`sandbox-options.md`](sandbox-options.md), section 4).
 - How audience phones reach the demo ([`demo.md`](demo.md), section 4).
-- Whether the harness SDK release that exists works with the PowerContext plugin, which
-  was accepted against another release ([`demo.md`](demo.md), section 2). Where the
-  agent loop runs was decided on 2026-11-27.
-- Whether an 11 GiB slice is enough for an LLM replica with an 8192-token context. The
-  GPU split itself was decided on 2026-11-27 ([`design.md`](design.md), section 6).
+- Also a measurement, not a decision: whether the pinned harness SDK release works with
+  the PowerContext plugin, which was accepted against another release
+  ([`demo.md`](demo.md), section 2). Where the agent loop runs and which release is
+  pinned were decided on 2026-11-27.
+- Not a decision but an early measurement: whether an 11 GiB slice is enough for an LLM
+  replica with an 8192-token context. The split and keeping 8192 were decided on
+  2026-11-27 ([`design.md`](design.md), sections 6 and 10).
 - Whether MCP traffic to OpenSandbox transits Agentgateway or goes directly.
 - Server plans. [`design.md`](design.md) proposes that the bare-metal node hosts the Kata
   sandbox pods (Kata needs KVM); the GPU plan and region are open because the L40S plan

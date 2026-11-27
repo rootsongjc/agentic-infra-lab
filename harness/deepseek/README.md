@@ -4,9 +4,13 @@ Configuration for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-har
 the model endpoint (Agentgateway), the MCP server for sandboxed execution
 (OpenSandbox), the PowerContext plugin, and the demo task prompt.
 
-Upstream has only pre-releases so far. `versions.yaml` pins `dsh-v0.2.2-rc.1`, which is not
-the newest one: it is the release PowerContext v1.6.0 documents its plugin acceptance
-against (see [`../../docs/compatibility.md`](../../docs/compatibility.md), row G8).
+Upstream has only pre-releases so far. `versions.yaml` pins the Python SDK
+`deepseek-harness-sdk==0.2.2rc2` and the runtime it bundles (owner decision, 2026-11-27):
+the release that is actually in the request path. It is not the newest pre-release, and
+it is **not** the release PowerContext v1.6.0 documents its plugin acceptance against,
+which is the CLI `0.2.2-rc.1`, the earlier pin (see
+[`../../docs/compatibility.md`](../../docs/compatibility.md), rows G8 and L17). That
+mismatch is accepted and kept as a risk.
 
 ## Placement: in the cluster, through the SDK
 
@@ -21,10 +25,10 @@ Caveats recorded with the decision, to be checked on real hardware
 ([`../../docs/demo.md`](../../docs/demo.md), section 2;
 [`../../docs/design.md`](../../docs/design.md), risks R18 to R21):
 
-- The SDK's runtime is `0.2.2rc2`; the pin above is the CLI `0.2.2-rc.1`, and no SDK was
-  published for that release (`compatibility.md`, L30).
+- That the runtime `0.2.2rc2` is built from the tag `dsh-v0.2.2-rc.2`, whose
+  documentation was read, is inferred (`compatibility.md`, L31, L34).
 - The PowerContext plugin was accepted against the CLI `0.2.2-rc.1` only (G8); nothing
-  covers the SDK runtime (L17).
+  covers the pinned SDK runtime (L17). Unknown until run.
 - Startup time and memory of the runtime are unknown (L32).
 - The SDK's minimal profile includes a shell tool with full access; whether it can be
   removed is unknown (L33).

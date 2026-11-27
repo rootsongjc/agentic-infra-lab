@@ -41,8 +41,7 @@ llm-d behind Agentgateway v1.7.0, Kata overhead metrics), on arm64 only.
 From `deployment-options.md` section 10, `sandbox-options.md` section 4 and `demo.md`
 section 8. The default sandbox runtime decides the Local VM route (OrbStack with gVisor,
 or Lima with Kata), so it comes before bringing Local up. The ones that block
-work: the LLM context length under the 11 GiB quota; which harness release to
-standardise on; the external
+work: the default sandbox runtime; the external
 image provider for Local; how audience phones reach the demo; the privacy terms.
 
 ## P0: Local option end to end
@@ -58,8 +57,9 @@ app. Everything simulated stays labelled as simulated.
 
 The one piece of new code (`demo.md`, section 6). Written against the Local option first.
 Its first milestone is the agent loop on its own: the DeepSeek Harness started through
-its SDK, with the PowerContext plugin, answering one instruction with the expected tool
-calls. That settles the caveats recorded with the decision (SDK release against the
+its SDK at the pinned release (`0.2.2rc2`), with the PowerContext plugin, answering one
+instruction with the expected tool calls. The plugin was accepted upstream against the
+CLI `0.2.2-rc.1` only, so this is the first place that pairing is tried. That settles the caveats recorded with the decision (SDK release against the
 pinned CLI, the plugin under the SDK, startup time and memory, the profile's own shell
 tool; `design.md` R18 to R21)
 before anything is built on top.
@@ -99,8 +99,24 @@ If it fails with errors that point at the Kubernetes API, the options are, in or
 HAMi + vLLM + llm-d + Agentgateway: two vLLM replicas on one split GPU, routed by the
 llm-d EPP behind Agentgateway. With the demo, the same GPU also carries the image model
 (vLLM-Omni) and speech to text. The split is decided (2 x 11, 18 and 3 GiB) but
-unmeasured; the first thing to find out is whether a replica starts in 11 GiB with an
-8192-token context (`design.md`, R14), then whether the image model runs in its slice.
+unmeasured.
+
+**Early check: does an LLM replica start in 11 GiB with `--max-model-len=8192`?** The
+owner decided on 2026-11-27 to keep 8192 and test it. Run this as soon as HAMi has
+registered the GPU, before the image model, speech or llm-d are deployed:
+
+1. Deploy one replica from `components/vllm/manifests/vllm.yaml` as it is.
+2. Pass: the pod becomes `Ready`, `hami_vgpu_memory_limit_bytes` shows 11 GiB, and the
+   start-up log reports a KV cache of at least one 8192-token context. Record the
+   reported KV cache size and the memory in use; they replace the paper figures in
+   `design.md` section 6.
+3. Fail: vLLM exits saying the KV cache cannot hold `max_model_len` (or with a CUDA
+   out-of-memory error, which is risk R3 instead). Then, and only then, apply the steps
+   of `design.md` risk R14 in their order, one at a time, recording each change.
+4. Repeat with the second replica running, then with the image model and speech on the
+   card.
+
+After that: whether the image model runs in its 18 GiB slice.
 
 ## P0: Agent execution path
 

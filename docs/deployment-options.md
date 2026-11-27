@@ -391,7 +391,8 @@ in `design.md`, section 6. In short:
   weights and, after vLLM's own overhead, about **0.4 to 1.4 GiB of KV cache** on paper
   [L27]. One full 8192-token context needs 1.13 GiB, and vLLM refuses to start if it
   cannot hold one [L26]. So the replica may need a smaller context or a higher
-  utilisation setting to start at all (`design.md`, risk R14), and its capacity is a few
+  utilisation setting to start at all. The owner decided to keep 8192 and test it; the
+  order of things to change if it fails is `design.md`, risk R14, and its capacity is a few
   thousand tokens in total, enough for the demo's short planning calls but not for
   several long contexts.
 
@@ -514,9 +515,9 @@ These came out of the probe and touch files that belong to the Cloud design
    photos of real people.
 4. **Speech in Local:** phone dictation only (default), native Whisper, or an external
    STT API.
-5. **Decided 2026-11-27: Cloud GPU budget is option A** (section 7). Opened by it: **the
-   LLM context length under an 11 GiB quota.** On paper 8192 tokens may not fit; keep
-   8192 and find out, or plan for 4096 from the start (`design.md`, R14).
+5. **Decided 2026-11-27: Cloud GPU budget is option A** (section 7), **and the LLM
+   context length stays at 8192** under the 11 GiB quota: test on real hardware, lower it
+   only if a replica fails to start (`design.md`, section 10 and R14). No longer open.
 6. **vLLM-Omni as part of the Inference Engine layer**, and FLUX.2 [klein] 4B as the image
    model. The budget decision gives the image model its slice; the manifests assume this
    pair, and the reading of "one layer, one project" has not been confirmed.

@@ -132,8 +132,8 @@ How it is used:
 
 | Caveat | What is known | Checked by |
 | --- | --- | --- |
-| SDK version against the pinned CLI | The pin is the CLI `0.2.2-rc.1`. No SDK was published for that release; the nearest is `deepseek-harness-sdk==0.2.2rc2`, which bundles runtime `0.2.2rc2` [L30]. The runtime in the request path is therefore one release candidate past the pin | First run of the agent loop [L17] |
-| PowerContext plugin | PowerContext 1.6.0 documents acceptance of its plugin against the CLI `0.2.2-rc.1` only and says not to infer support for other releases (`compatibility.md`, G8). Nothing covers the SDK runtime or the SDK's minimal profile, which leaves out parts of the base profile [L17] | Install the plugin into the SDK's harness home; `/pc doctor` or its equivalent; write and read one memory |
+| The pinned release | Decided on 2026-11-27: the pin is the SDK `deepseek-harness-sdk==0.2.2rc2`, which bundles runtime `0.2.2rc2` [L30], because that is what runs. It replaces the CLI pin `0.2.2-rc.1`, for which no SDK was published. The cited harness documentation was re-read at the `rc.2` tag [L34]; that the runtime is built from that tag is inferred [L31] | First run of the agent loop |
+| PowerContext plugin | **Unknown, and accepted as such with the pin.** PowerContext 1.6.0 documents acceptance of its plugin against the CLI `0.2.2-rc.1` only and says not to infer support for other releases (`compatibility.md`, G8). Nothing covers the pinned SDK runtime or the SDK's minimal profile, which leaves out parts of the base profile [L17] | Install the plugin into the SDK's harness home; `/pc doctor` or its equivalent; write and read one memory |
 | Startup time and memory | Unknown. The runtime wheel is about 95 MiB; nothing is known about its resident memory, its start time, or how either grows with concurrent sessions in one runtime [L32] | Measure in the Local option first: start, first response, memory at 1 and at 4 concurrent sessions |
 | Its own shell tool | The SDK's minimal profile contains local execution and pins full access; upstream says to run it in a disposable checkout or container [L33]. The design wants the agent to have only the two tools of section 3. Whether the profile can be patched to drop local execution was not checked. Until it is, the harness's shell runs in the demo application's pod, next to the application's credentials | Read the bundle reference at the runtime's tag; try a profile patch. If it cannot be removed, run the runtime in its own locked-down container |
 | Fit for the task | A coding harness is heavier than "plan an image edit with two tools". Whether its loop with Qwen3-4B picks the right tools in order is unknown [L18] | A fixed set of instructions through the loop |
@@ -398,10 +398,8 @@ here is legal advice.
 ## 8. Open decisions for the owner
 
 1. **Decided 2026-11-27: the agent loop is the DeepSeek Harness through its SDK, in the
-   cluster** (section 2). Opened by it: **which harness release to standardise on.** The
-   SDK that exists (`0.2.2rc2`) is not the CLI release the PowerContext plugin was
-   accepted against (`0.2.2-rc.1`); accept the mismatch and test it, or wait for a
-   matching pair.
+   cluster, pinned to the SDK `0.2.2rc2`** (section 2). No longer open. What stays
+   unknown is listed there, first of all the PowerContext plugin under that release.
 2. **Public entry:** tunnel or public listener, and for Cloud the change to "nothing is
    published" in `design.md`. Section 4.
 3. **Hold-for-approval by default**, and who approves on stage.
@@ -420,6 +418,5 @@ here is legal advice.
 The default sandbox runtime and the sandbox manager are open decisions with a
 recommendation in [`sandbox-options.md`](sandbox-options.md), section 4.
 
-Decisions about where it runs (VM route, image provider, context length under the decided
-GPU budget) are listed in
+Decisions about where it runs (VM route, image provider) are listed in
 [`deployment-options.md`](deployment-options.md), section 10.

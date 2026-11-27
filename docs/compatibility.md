@@ -30,7 +30,8 @@ working once, in the setting the row describes, and nowhere else.
 Tags used in links: K3s `v1.37.2+k3s1`, HAMi `v2.11.0`, Kata Containers `4.4.0`,
 vLLM `v0.31.0`, llm-d `v1.0.0`, llm-d-router `v1.0.0`, Agentgateway `v1.7.0`, OpenSandbox
 `release-1.2.1`, PowerContext `powercontext-v1.6.0`, kagent `v1.0.1`, DeepSeek Harness
-`dsh-v0.2.2-rc.1`. Sections K and L also use llm-d-inference-sim `v1.2.0`, HAMi
+`dsh-v0.2.2-rc.2` (the harness pin since 2026-11-27; row G8 concerns `0.2.2-rc.1`).
+Sections K and L also use llm-d-inference-sim `v1.2.0`, HAMi
 mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama.cpp
 `v1.1.0`.
 
@@ -54,8 +55,7 @@ mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama
 | kagent | `v1.0.1` | charts `kagent-crds`, `kagent` 1.0.1 (OCI) | No |
 | Monitoring chart | `kube-prometheus-stack` 93.11.1 | ships Prometheus v3.16.0, Grafana 13.3.2 | **New pin** (chart was unresolved) |
 | Prometheus / Grafana | `v3.16.0` / `v13.3.2` | via the chart above | No |
-| DeepSeek Harness | `dsh-v0.2.2-rc.1` | `@deepseek-ai/dsh@0.2.2-rc.1` | **Yes**, was `dsh-v0.2.3-alpha.2` |
-| DeepSeek Harness SDK (how the harness runs since 2026-11-27) | `0.2.2rc2` | `deepseek-harness-sdk==0.2.2rc2`, bundling `deepseek-harness-runtime-bin==0.2.2rc2` | **New pin** (2026-11-27); not the same release as the CLI pin, see L30 |
+| DeepSeek Harness | `dsh-v0.2.2-rc.2`, as the Python SDK `0.2.2rc2` | `deepseek-harness-sdk==0.2.2rc2`, bundling `deepseek-harness-runtime-bin==0.2.2rc2` | **Yes**, twice: `dsh-v0.2.3-alpha.2` to the CLI `dsh-v0.2.2-rc.1`, then to this by owner decision on 2026-11-27 |
 | Qwen3-4B | HF revision `1cfa9a72...` | - | **Resolved** (was empty) |
 | NVIDIA Container Toolkit | `v1.20.2` | host package | **New pin** |
 | NVIDIA driver | branch r580 or newer, exact version TODO | host package | **New constraint** |
@@ -80,7 +80,11 @@ mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama
    memory ([`vllm/config/cache.py` at v0.34.0](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/config/cache.py)),
    which nobody has shown to work under a HAMi memory quota. This is the newest vLLM for
    which there is evidence, not a proven conflict in v0.34.0.
-2. **DeepSeek Harness `dsh-v0.2.3-alpha.2` to `dsh-v0.2.2-rc.1`.** PowerContext v1.6.0
+2. **DeepSeek Harness `dsh-v0.2.3-alpha.2` to `dsh-v0.2.2-rc.1`, and then to the SDK
+   `0.2.2rc2`.** The second step is an owner decision of 2026-11-27: the harness now runs
+   through its Python SDK, no SDK exists for `0.2.2-rc.1`, and the pin follows what is in
+   the request path. It knowingly leaves the release the plugin was accepted against
+   (rows G8, L17). The first step was made because PowerContext v1.6.0
    documents its DSH plugin acceptance against `0.2.2-rc.1` only and says: "Do not infer
    support for another DSH release from this result"
    ([dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md)).
@@ -199,7 +203,7 @@ documents name v1.1.0, v1.4.1, v1.4.x and v1.5.0 in different places, never v1.7
 | F1 | Server, SDKs, MCP server, charts and images ship together at 1.2.1: `opensandbox-server==1.2.1`, `opensandbox==1.2.1`, `opensandbox-mcp==1.2.1`, images `docker.io/opensandbox/*:release-1.2.1` | [Release BOM 1.2.1.yaml](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/releases/1.2.1.yaml); [release notes](https://github.com/opensandbox-group/OpenSandbox/releases/tag/release-1.2.1); `opensandbox-mcp` 1.2.1 is on PyPI | Verified by source |
 | F2 | The five OpenSandbox images we reference exist on Docker Hub | virtual test `image` | Verified by dry-run |
 | F3 | The charts are not published to a chart repository; they are installed from the repository at the release tag | BOM comment: "Charts ship in-repo at the release tag"; [manifests/README.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/manifests/README.md) | Verified by source |
-| F4 | The MCP server speaks stdio (default) or Streamable HTTP, and DeepSeek Harness 0.2.2-rc.1 can use either | [MCP README](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/sdks/mcp/sandbox/python/README.md); [DSH mcp-memory.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/mcp-memory.md) | Verified by source |
+| F4 | The MCP server speaks stdio (default) or Streamable HTTP, and DeepSeek Harness 0.2.2-rc.2 can use either | [MCP README](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/sdks/mcp/sandbox/python/README.md); [DSH mcp-memory.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/mcp-memory.md) | Verified by source |
 | F5 | DeepSeek Harness driving OpenSandbox through that MCP server works end to end | Neither project documents the other | Inferred |
 | F6 | Reaching sandboxes through the lifecycle server (`--use-server-proxy`) over a `kubectl port-forward` works. Upstream moved this data path to maintenance mode in 1.2.1 and recommends the ingress gateway | [release notes](https://github.com/opensandbox-group/OpenSandbox/releases/tag/release-1.2.1), "Server" | Inferred |
 | F7 | Every namespace a profile uses is created before it is used, and no chart renders a namespace that an earlier step created. A `namespaces` step is first in every profile, and the OpenSandbox chart is told not to create `opensandbox-system`. The namespace OpenSandbox uses only at runtime (`opensandbox`) is declared in the profile step, because no rendered manifest names it | virtual test `namespace`, all four profiles. Before the fix the same check failed in the Cloud profiles for `monitoring`, `agentgateway-system`, `inference`, `powercontext` and `kagent`, and, with the namespaces created but the chart value unset, with "chart renders Namespace 'opensandbox-system'". It does not see Secrets created at deploy time, and it cannot discover a runtime namespace that is not declared | Verified by dry-run |
@@ -215,9 +219,9 @@ documents name v1.1.0, v1.4.1, v1.4.x and v1.5.0 in different places, never v1.7
 | G5 | There is no published PowerContext 1.6.0 container image, and the upstream Dockerfile does not install the `seekdb` extra | Docker Hub `oceanbase/powercontext` and `oceanbase/powercontext-server` return no tags (2026-11-26); [Dockerfile](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docker/Dockerfile) installs `cli`, `server`, `tracing-otlp` | Verified by source |
 | G6 | An image built from that Dockerfile with the `seekdb` extra added runs embedded seekdb in a container on the bare-metal node | Upstream documents embedded seekdb for Linux hosts, not for its container image | Unknown |
 | G7 | PowerContext 1.6.0 with OceanBase `v4.6.0_CE_BP1` (the alternative database). The docs mention behaviour on "OceanBase 4.6 or newer" and on CE 4.4.2.1 but state no supported range; Docker Hub `oceanbase/oceanbase-ce` has no 4.6 tag yet | [configuration.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/operate/configuration.md). Not used by any profile | Unknown |
-| G8 | The PowerContext DeepSeek Harness plugin was accepted against DSH `0.2.2-rc.1`, and upstream says not to infer support for other DSH releases | [dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md) | Verified by source |
+| G8 | The PowerContext DeepSeek Harness plugin was accepted against DSH `0.2.2-rc.1`, and upstream says not to infer support for other DSH releases. The harness pin is now `0.2.2-rc.2` through the SDK, so this acceptance does not cover it (row L17) | [dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md) | Verified by source |
 | G9 | The plugin (`powercontext-dsh`) at the 1.6.0 version is installable. It is not on npm (registry lookup returned nothing on 2026-11-26); the documented alternative is `powercontext setup dsh --source <checkout>` | [dsh.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/integrations/dsh.md); whether that path works at this tag was not tried | Inferred |
-| G10 | DeepSeek Harness 0.2.2-rc.1 can use a custom OpenAI-compatible endpoint (`api: openai-completions`, `baseURL`) | [providers.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/providers.md) | Verified by source |
+| G10 | DeepSeek Harness 0.2.2-rc.2 can use a custom OpenAI-compatible endpoint (`api: openai-completions`, `baseURL`) | [providers.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/providers.md) | Verified by source |
 | G11 | DeepSeek Harness tool calling works against Qwen3-4B served by vLLM through Agentgateway | No source covers this chain | Inferred |
 | G12 | PowerContext exposes Prometheus metrics at `/metrics`; in `enforced` access mode the scrape must authenticate | [observability.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/operate/observability.md) | Verified by source |
 | G13 | Which generation and embedding models PowerContext should use in this lab. Vector search needs an embedding model, and the stack has none | [chart README](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/deploy/helm/powercontext/README.md), "Secrets and configuration" | Unknown |
@@ -309,8 +313,8 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 | L13 | Whisper `large-v3-turbo` is MIT-licensed with 1.51 GiB of weights | Hugging Face API at revision `41f01f3f` | Verified by source |
 | L14 | How long a FLUX.2 [klein] 4B edit takes on an L40S, alone or beside the LLM replicas | No source for this GPU; the card's "sub-second" names no hardware | Unknown |
 | L15 | Prices and latencies of the external image-editing API candidates | Only third-party comparison pages were read; no provider price list was checked, no account created, no call made | Unknown |
-| L16 | DeepSeek Harness 0.2.2-rc.1 has a headless mode and an SDK mode over stdio JSON-RPC, and a Python SDK that bundles the runtime for Linux x64 and arm64 | [cli-help.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/cli-help.md) (`dsh headless`, `dsh --profile sdk`); [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md) | Verified by source |
-| L17 | The harness SDK `0.2.2rc2` works for this use with the PowerContext plugin (decided placement, owner, 2026-11-27). The pinned CLI is `0.2.2-rc.1`, the plugin's acceptance (row G8) was against that CLI only, and the SDK's minimal profile omits parts of the base profile | PyPI `deepseek-harness-sdk`; G8; [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md). Never run | Unknown |
+| L16 | DeepSeek Harness 0.2.2-rc.2 has a headless mode and an SDK mode over stdio JSON-RPC, and a Python SDK that bundles the runtime for Linux x64 and arm64 | [cli-help.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/cli-help.md) (`dsh headless`, `dsh --profile sdk`); [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/python-sdk.md) | Verified by source |
+| L17 | The harness SDK `0.2.2rc2`, the pinned release, works for this use with the PowerContext plugin. The plugin's acceptance (row G8) was against the CLI `0.2.2-rc.1` only, and the SDK's minimal profile omits parts of the base profile | PyPI `deepseek-harness-sdk`; G8; [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/python-sdk.md). Never run | Unknown |
 | L18 | The harness loop with Qwen3-4B plans this task reliably: the right two tools, in order, with usable prompts | One correct single tool call was seen (K16). No run of the loop | Unknown |
 | L19 | PowerContext 1.6.0 has an HTTP API for scopes, sources, artifacts and prepared context | [http-api.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/develop/http-api.md); [interfaces.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/develop/interfaces.md) (`POST /v1/context/prepare`) | Verified by source |
 | L20 | How the CNCF keynote photo demo the owner refers to was built | No public description found (searched 2026-11-27). The design follows the owner's description | Unknown |
@@ -318,7 +322,7 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 | L22 | A Cloudflare Quick Tunnel needs no account, gives an HTTPS URL, is limited to 200 in-flight requests and does not support Server-Sent Events | [Cloudflare docs, Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) (read through a search result, 2026-11-27). Not tried | Verified by source |
 | L23 | Whisper `large-v3-turbo` on vLLM fits a 3 GiB HAMi quota | 1.51 GiB of weights (L13) plus an assumed margin; how vLLM sizes memory for an encoder-decoder model under `--gpu-memory-utilization` was not checked | Inferred |
 | L24 | FLUX.2 [klein] 9B and FLUX.1 Kontext [dev] are gated and under non-commercial licences | Hugging Face API: `flux-non-commercial-license`, `flux-1-dev-non-commercial-license`, `gated: auto` | Verified by source |
-| L25 | The harness SDK's minimal profile uploads session-log events to DeepSeek by default and can be told not to | [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md): "set `session-log-deepseek.enabled: false`" | Verified by source |
+| L25 | The harness SDK's minimal profile uploads session-log events to DeepSeek by default and can be told not to | [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/python-sdk.md): "set `session-log-deepseek.enabled: false`" | Verified by source |
 | L26 | vLLM v0.31.0 refuses to start when the KV cache cannot hold one request of `--max-model-len` tokens | `check_enough_kv_cache_memory` in [`vllm/v1/core/kv_cache_utils.py`](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/v1/core/kv_cache_utils.py): "Raises: ValueError: If there is not enough memory available for the KV cache" | Verified by source |
 | L27 | Inside an 11 GiB quota a Qwen3-4B replica has about 0.4 to 1.4 GiB of KV cache, against 1.13 GiB for one 8192-token context; so with L26 it may not start at `--max-model-len=8192` | 0.90 x 11 GiB, minus 7.5 GiB of weights, minus the 1 to 2 GiB `design.md` assumes for CUDA context and activations. The assumed overhead decides the outcome and was never measured | Inferred |
 | L28 | The `vllm-openai:v0.31.0` image contains the audio dependencies Whisper serving needs | The Dockerfile at v0.31.0 was searched for an audio extra and none was found; what the published image contains was not inspected | Unknown |
@@ -326,7 +330,8 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 | L30 | `deepseek-harness-sdk` `0.2.2rc2` exists, requires `deepseek-harness-runtime-bin==0.2.2rc2`, and that runtime is published for `manylinux_2_28` x86_64 and aarch64 (and macOS, Windows). No SDK release `0.2.2rc1` exists: PyPI lists `0.2.1rc2`, then `0.2.2rc2` | PyPI JSON metadata of both packages, read 2026-11-27 | Verified by source |
 | L31 | The runtime `0.2.2rc2` is the build of the upstream tag `dsh-v0.2.2-rc.2` | The tag exists and the version numbers match; no document states the mapping | Inferred |
 | L32 | Startup time and resident memory of the harness SDK runtime, alone and with several concurrent sessions | The runtime wheel is about 95 MiB; nothing else is known | Unknown |
-| L33 | The harness SDK's minimal profile can be run without its local execution tool. Upstream: the profile contains "local execution", "pins `danger-full-access`, so the platform-selected persistent shell can modify any path visible to the runtime; use a disposable checkout or container" | [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md). Whether a profile patch can remove it was not looked up | Unknown |
+| L33 | The harness SDK's minimal profile can be run without its local execution tool. Upstream: the profile contains "local execution", "pins `danger-full-access`, so the platform-selected persistent shell can modify any path visible to the runtime; use a disposable checkout or container" | [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/python-sdk.md). Whether a profile patch can remove it was not looked up | Unknown |
+| L34 | What rows F4, G10, L16, L25 and L33 cite from the harness documentation also holds at the pinned tag `dsh-v0.2.2-rc.2`. Those rows were first read at `dsh-v0.2.2-rc.1` | Re-read on 2026-11-27 at `dsh-v0.2.2-rc.2`: `cli-help.md` is identical; `providers.md` still documents `openai-completions` and `baseURL`; `mcp-memory.md` still documents stdio and Streamable HTTP; `python-sdk.md` still states Linux x64 and arm64, the minimal profile's local execution with `danger-full-access`, and `session-log-deepseek.enabled: false`. The links in those rows now point at this tag | Verified by source |
 
 ## M. Sandbox runtime and sandbox manager options
 
@@ -400,9 +405,9 @@ are fallback triggers in [`design.md`](design.md).
 
 | Status | Rows A to J | Rows K to M | All |
 | --- | --- | --- | --- |
-| Verified by source | 49 | 30 | 79 |
+| Verified by source | 49 | 31 | 80 |
 | Verified by dry-run | 15 | 5 | 20 |
 | Verified by local probe | 0 | 25 | 25 |
 | Inferred | 19 | 9 | 28 |
 | Unknown | 14 | 13 | 27 |
-| **Total** | 97 | 82 | 179 |
+| **Total** | 97 | 83 | 180 |

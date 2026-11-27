@@ -124,7 +124,8 @@ server runs what, ports and protocols, install order, and the GPU memory budget.
 
 These are design targets. None of them has been measured. The GPU split is the owner's
 decision of 2026-11-27 and a paper budget: on paper an 11 GiB replica has little room for
-an 8192-token context, and may need a smaller one to start
+an 8192-token context. The owner decided to keep 8192 and test it on real hardware; it
+is lowered only if a replica fails to start
 ([`docs/design.md`](docs/design.md), section 6 and risk R14).
 
 ## Profiles
@@ -215,7 +216,7 @@ docs/             Architecture, design, deployment options, sandbox options, dem
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
 | Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo). Plans, with open decisions for the owner |
-| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (179 claims: 79 verified by source, 20 by dry-run, 25 by a one-off local probe, 28 inferred, 27 unknown) |
+| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (180 claims: 80 verified by source, 20 by dry-run, 25 by a one-off local probe, 28 inferred, 27 unknown) |
 | Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
 | Local option | Feasibility probed once on a Mac Mini in a throwaway VM; PowerContext not tried; not validated as a whole |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |
