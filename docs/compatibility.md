@@ -6,8 +6,10 @@ offline virtual test say about the versions pinned in
 [`../versions.yaml`](../versions.yaml), looked up on 2026-11-26. Sections K, L and M, added on
 2026-11-27, cover the Local option ([`deployment-options.md`](deployment-options.md)) and
 the photo-editing demo ([`demo.md`](demo.md)) and the sandbox runtime and manager options
-([`sandbox-options.md`](sandbox-options.md)); some K and M rows were executed once on the
-owner's Mac Mini, on arm64.
+([`sandbox-options.md`](sandbox-options.md)). Section N, added the same day, covers the
+second iteration of the demo: tool calls through Agentgateway, the two staged
+interceptions, tracing and the stage camera. Some K, M and N rows were executed once on
+the owner's Mac Mini, on arm64.
 
 ## How to read it
 
@@ -18,7 +20,7 @@ one of five statuses:
 | --- | --- |
 | **Verified by source** | An upstream document, chart metadata, release note or source file at the pinned tag states it. Linked. |
 | **Verified by dry-run** | A check in `make virtual-test` executed and passed. The check name is given. This is rendering and schema validation, not a running system. |
-| **Verified by local probe** | A check was executed once on the owner's Mac Mini on 2026-11-27 (a throwaway Lima VM or OrbStack machine, or a native process), and the observed output is given. Sections K, L and M only. One run on one arm64 machine: not validation of the Vultr target, and no figure in such a row is a benchmark. |
+| **Verified by local probe** | A check was executed once on the owner's Mac Mini on 2026-11-27 (a throwaway Lima VM or OrbStack machine, or a native process), and the observed output is given. Sections K to N only. One run on one arm64 machine: not validation of the Vultr target, and no figure in such a row is a benchmark. |
 | **Inferred** | No source states it directly; it follows from sourced facts by reasoning. The reasoning is given. It may be wrong. |
 | **Unknown** | No evidence was found either way. Listed again under [Unknowns](#unknowns). |
 
@@ -33,7 +35,8 @@ vLLM `v0.31.0`, llm-d `v1.0.0`, llm-d-router `v1.0.0`, Agentgateway `v1.7.0`, Op
 `dsh-v0.2.2-rc.2` (the harness pin since 2026-11-27; row G8 concerns `0.2.2-rc.1`).
 Sections K and L also use llm-d-inference-sim `v1.2.0`, HAMi
 mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama.cpp
-`v1.1.0`.
+`v1.1.0`. Section N also uses Jaeger `v2.23.0` and the K3s fork of kube-router
+`v2.11.1-k3s1`.
 
 ## Final version set
 
@@ -68,6 +71,7 @@ mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama
 | FLUX.2 [klein] 4B (`minimal`, `full`) | HF revision `e7b7dc27...` | - | **New pin** (2026-11-27) |
 | gVisor (sandbox runtime, the default in all profiles since 2026-11-27) | `release-20261123.1` | node binaries from the release tarball; no chart, no image | **New pin** (2026-11-27) |
 | Whisper large-v3-turbo (`minimal`, `full`) | HF revision `41f01f3f...` | - | **New pin** (2026-11-27) |
+| Jaeger (tracing; all profiles, can be switched off in `local`) | `v2.23.0` | chart `jaeger` 4.20.1; image `jaegertracing/jaeger:2.23.0` | **New pin** (2026-11-27), a new component |
 
 ### Changes from the previous pins and why
 
@@ -204,7 +208,7 @@ documents name v1.1.0, v1.4.1, v1.4.x and v1.5.0 in different places, never v1.7
 | F2 | The five OpenSandbox images we reference exist on Docker Hub | virtual test `image` | Verified by dry-run |
 | F3 | The charts are not published to a chart repository; they are installed from the repository at the release tag | BOM comment: "Charts ship in-repo at the release tag"; [manifests/README.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/manifests/README.md) | Verified by source |
 | F4 | The MCP server speaks stdio (default) or Streamable HTTP, and DeepSeek Harness 0.2.2-rc.2 can use either | [MCP README](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/sdks/mcp/sandbox/python/README.md); [DSH mcp-memory.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/mcp-memory.md) | Verified by source |
-| F5 | DeepSeek Harness driving OpenSandbox through that MCP server works end to end | Neither project documents the other | Inferred |
+| F5 | DeepSeek Harness driving OpenSandbox through that MCP server works end to end | Neither project documents the other. Since 2026-11-27 Agentgateway sits between them; the gateway-to-server half was probed (N8), the harness half was not (N16) | Inferred |
 | F6 | Reaching sandboxes through the lifecycle server (`--use-server-proxy`) over a `kubectl port-forward` works. Upstream moved this data path to maintenance mode in 1.2.1 and recommends the ingress gateway | [release notes](https://github.com/opensandbox-group/OpenSandbox/releases/tag/release-1.2.1), "Server" | Inferred |
 | F7 | Every namespace a profile uses is created before it is used, and no chart renders a namespace that an earlier step created. A `namespaces` step is first in every profile, and the OpenSandbox chart is told not to create `opensandbox-system`. The namespace OpenSandbox uses only at runtime (`opensandbox`) is declared in the profile step, because no rendered manifest names it | virtual test `namespace`, all four profiles. Before the fix the same check failed in the Cloud profiles for `monitoring`, `agentgateway-system`, `inference`, `powercontext` and `kagent`, and, with the namespaces created but the chart value unset, with "chart renders Namespace 'opensandbox-system'". It does not see Secrets created at deploy time, and it cannot discover a runtime namespace that is not declared | Verified by dry-run |
 
@@ -242,7 +246,7 @@ documents name v1.1.0, v1.4.1, v1.4.x and v1.5.0 in different places, never v1.7
 | I1 | `kube-prometheus-stack` 93.11.1 ships Prometheus `v3.16.0-distroless` and Grafana `13.3.2` (grafana chart 14.6.1), the versions pinned | Published chart 93.11.1 (`values.yaml`, `charts/grafana/Chart.yaml`) | Verified by source |
 | I2 | Every `ServiceMonitor`/`PodMonitor` in the stack (Agentgateway chart, llm-d chart, our vLLM, PowerContext, HAMi and kata-monitor manifests) uses `monitoring.coreos.com/v1`, is served by the operator CRDs of that chart, validates, and is applied after the CRDs exist | virtual test `crd-versions`, `schema` for steps `agentgateway`, `llm-d`, `vllm`, `powercontext`, `scrape-bootstrap` | Verified by dry-run |
 | I3 | All monitoring images exist at the tags the chart renders | virtual test `image` | Verified by dry-run |
-| I4 | OpenSandbox metrics reach Prometheus. It exports OTLP, not a scrape endpoint; no collector is planned yet | [telemetry.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/telemetry.md) | Unknown |
+| I4 | OpenSandbox metrics reach Prometheus. It exports OTLP, not a scrape endpoint; no collector is planned yet. Jaeger, added for traces, is configured with a traces pipeline only and does not change this | [telemetry.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/telemetry.md) | Unknown |
 
 ## J. Infrastructure
 
@@ -299,7 +303,7 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 | ID | Claim | Evidence | Status |
 | --- | --- | --- | --- |
 | L1 | Agentgateway v1.7.0 treats `/v1/images/edits`, `/v1/images/generations` and `/v1/audio/transcriptions` as model routes | Route table in [model_router.rs](https://github.com/agentgateway/agentgateway/blob/v1.7.0/crates/agentgateway/src/llm/model_router.rs) | Verified by source |
-| L2 | Agentgateway v1.7.0 has local rate limits and prompt guards (regex, webhook, provider moderation) as policy fields | `LocalRateLimit` in [agentgateway_policy_types.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_policy_types.go); `AIPromptGuard`, `PromptguardRequest` in [ai_policy.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/ai_policy.go). No policy was written or rendered | Verified by source |
+| L2 | Agentgateway v1.7.0 has local rate limits and prompt guards (regex, webhook, provider moderation) as policy fields | `LocalRateLimit` in [agentgateway_policy_types.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_policy_types.go); `AIPromptGuard`, `PromptguardRequest` in [ai_policy.go](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/ai_policy.go). Rate-limit policies are now written and were probed (rows N17, N18); no prompt guard has been written | Verified by source |
 | L3 | vLLM v0.31.0 serves Whisper models for transcription | "Transcription" table in [supported_models.md](https://github.com/vllm-project/vllm/blob/v0.31.0/docs/models/supported_models.md): `WhisperForConditionalGeneration`, `openai/whisper-large-v3-turbo` | Verified by source |
 | L4 | llm-d v1.0.0 documents image-to-image serving on vLLM-Omni behind its router, answering `/v1/images/edits`, with image `docker.io/vllm/vllm-omni:v0.30.0`. The guide is marked "community" and its NVIDIA recipe serves Qwen-Image-Edit-2511 with an H100 80 GB as reference | [guides/omni-serving/README.md](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/omni-serving/README.md); [kustomization](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/recipes/modelserver/components/images/gpu-vllm-omni/release/kustomization.yaml); virtual test `source: llm-d-guide-vllm-omni-image` | Verified by source |
 | L5 | vLLM-Omni v0.30.0 supports FLUX.2 [klein] 4B on NVIDIA GPUs, with image input, and has an image edit API | `Flux2KleinPipeline` row in [supported_models.md](https://github.com/vllm-project/vllm-omni/blob/v0.30.0/docs/models/supported_models.md); `support_image_input = True` in [pipeline_flux2_klein.py](https://github.com/vllm-project/vllm-omni/blob/v0.30.0/vllm_omni/diffusion/models/flux2_klein/pipeline_flux2_klein.py); [image_edit_api.md](https://github.com/vllm-project/vllm-omni/blob/v0.30.0/docs/serving/image_edit_api.md) | Verified by source |
@@ -317,7 +321,7 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 | L17 | The harness SDK `0.2.2rc2`, the pinned release, works for this use with the PowerContext plugin. The plugin's acceptance (row G8) was against the CLI `0.2.2-rc.1` only, and the SDK's minimal profile omits parts of the base profile | PyPI `deepseek-harness-sdk`; G8; [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/python-sdk.md). Never run | Unknown |
 | L18 | The harness loop with Qwen3-4B plans this task reliably: the right two tools, in order, with usable prompts | One correct single tool call was seen (K16). No run of the loop | Unknown |
 | L19 | PowerContext 1.6.0 has an HTTP API for scopes, sources, artifacts and prepared context | [http-api.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/develop/http-api.md); [interfaces.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/develop/interfaces.md) (`POST /v1/context/prepare`) | Verified by source |
-| L20 | How the CNCF keynote photo demo the owner refers to was built | No public description found (searched 2026-11-27). The design follows the owner's description | Unknown |
+| L20 | How the CNCF keynote photo demo the owner first referred to was built | No public description found (searched 2026-11-27). The design follows the owner's description. The owner's later reference, the KubeCon NA 2026 closing keynote, does have one: rows N48 and N49 | Unknown |
 | L21 | Recording audio in a web page (`getUserMedia`) works only in a secure context (HTTPS) | [MDN, MediaDevices.getUserMedia](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) | Verified by source |
 | L22 | A Cloudflare Quick Tunnel needs no account, gives an HTTPS URL, is limited to 200 in-flight requests and does not support Server-Sent Events | [Cloudflare docs, Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) (read through a search result, 2026-11-27). Not tried | Verified by source |
 | L23 | Whisper `large-v3-turbo` on vLLM fits a 3 GiB HAMi quota | 1.51 GiB of weights (L13) plus an assumed margin; how vLLM sizes memory for an encoder-decoder model under `--gpu-memory-utilization` was not checked | Inferred |
@@ -368,6 +372,98 @@ K3s `v1.37.2+k3s1`, which was deleted afterwards. The same limits apply as in se
 | M22 | From a pod on K3s in an OrbStack machine, a process listening only on the Mac's `127.0.0.1` is reachable as `host.orb.internal` | Probe of 2026-11-27 in a throwaway OrbStack machine: the name resolved in a pod and `curl http://host.orb.internal:18080/` returned the body served by a listener bound to `127.0.0.1` on the Mac. K3s alone used 0.95 GiB there | Verified by local probe |
 | M23 | The `local` profile as a whole works in OrbStack as it did under Lima: Agentgateway reaching the native model through `host.orb.internal`, the rest of the stack, and the memory budget under OrbStack's memory ceiling | K12, K13 and K21 were observed under Lima; in OrbStack only M3 to M8, M15 and M22 were. OrbStack's behaviour at a lowered `memory_mib` was not tried | Inferred |
 
+## N. The three-act demo: MCP through the gateway, guardrails, tracing, the stage camera
+
+Background for the second iteration of [`demo.md`](demo.md). "Local probe" rows in this
+section were executed on 2026-11-27 on the same Mac Mini, in a third throwaway **OrbStack
+machine** (Ubuntu 24.04, arm64) with K3s `v1.37.2+k3s1`: Gateway API CRDs v1.6.3,
+Agentgateway v1.7.0 with this repository's values, Jaeger with this repository's values and
+its `local` overlay, OpenSandbox 1.2.1 with the `runc` runtime file, and these manifests as
+they are in the repository: the Gateway, `profiles/local/manifests/mcp.yaml`,
+`components/demo/manifests/demo-entry.yaml`, `components/jaeger/manifests/tracing-wiring.yaml`
+and the sandbox `NetworkPolicy`. Three things stood in for code that does not exist: a
+40-line MCP server with two tools playing the demo application, the same server run as a
+native process on the Mac playing the camera tool, and `opensandbox-mcp==1.2.1` started in
+a `python:3.12-slim` pod. The machine was deleted afterwards. No model, no llm-d EPP, no
+gVisor and no PowerContext were in this probe. The same limits apply as in sections K and M:
+one run, arm64, not the Vultr target, no figure is a benchmark.
+
+Source paths are in `agentgateway/agentgateway` at `v1.7.0` unless another repository is
+named.
+
+### MCP through Agentgateway
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| N1 | An MCP backend is an `AgentgatewayBackend` with `spec.mcp.targets`; a target is a static host (or a Service of the same namespace) with port, path and protocol, or a label selector over Services whose port has `appProtocol: agentgateway.dev/mcp`. An `HTTPRoute` names the backend in `backendRefs` | [`agentgateway_backend_types.go`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_backend_types.go) (`MCPBackend`, `McpTargetSelector`, `McpTarget`); [`testdata/mcp/static.yaml`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/test/e2e/testdata/mcp/static.yaml) | Verified by source |
+| N2 | Towards an MCP server the Kubernetes API offers two transports, `StreamableHTTP` (default path `/mcp`) and `SSE` (default path `/sse`). There is no stdio target in it, so a stdio-only MCP server cannot sit behind the gateway | `MCPProtocol` and `McpTarget.path` in the same file | Verified by source |
+| N3 | Several targets are served as one MCP endpoint. With more than one target, tool names are prefixed with the target name and `_`. `failureMode: FailOpen` skips a target that fails instead of failing the session (the default is `FailClosed`) | `PrefixMode`, `FailureMode` in the same file; `DELIMITER` in [`mcp/handler.rs`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/crates/agentgateway/src/mcp/handler.rs) | Verified by source |
+| N4 | Agentgateway authenticates with static API keys by itself: `traffic.apiKeyAuthentication`, keys in a Secret, each optionally with metadata that later policies read as `apiKey.<field>`. (JWT, basic and external authorisation exist as well; none is used) | `APIKeyAuthentication` in [`agentgateway_policy_types.go`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_policy_types.go); `apiKey` in [`schema/cel.md`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/schema/cel.md) | Verified by source |
+| N5 | Authorisation per tool exists: `backend.mcp.authorization`, CEL over `mcp.tool.name` and `mcp.tool.target`. List operations are filtered item by item; a call to an item that does not pass is rejected | `BackendMCP.Authorization` in the same types file; `mcp.tool.*` in `schema/cel.md` | Verified by source |
+| N6 | N1 to N5 work together with this repository's manifest. Without a key: HTTP 401 `authentication failed`. With the `agent` key: `tools/list` returned exactly `camera_capture_frame`, `sandbox_command_run`, `image_edit_image`, of the 25 tools the three servers offer. With the `operator` key: `sandbox_command_run` only. A call to a tool outside the rule: HTTP 400 with JSON-RPC error `-32602 unknown resource` | Probe, `profiles/local/manifests/mcp.yaml` as committed (the `image` target then on port 8080); both policies `Accepted` and `Attached` | Verified by local probe |
+| N7 | The OpenSandbox MCP server 1.2.1 speaks stdio by default or Streamable HTTP (`--transport streamable-http`, port 8000, path `/mcp`), offers 21 tools, and is a Python package only: the repository has no Dockerfile for it and the release lists no image | [MCP README](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/sdks/mcp/sandbox/python/README.md); [`pyproject.toml`](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/sdks/mcp/sandbox/python/pyproject.toml); tree at `release-1.2.1` | Verified by source |
+| N8 | `opensandbox-mcp` 1.2.1 over Streamable HTTP works behind Agentgateway v1.7.0: `sandbox_command_run` with `connect_if_missing: true`, on a sandbox created through the SDK, returned the command's output | Probe: `uname -r` returned the node's kernel, exit code 0. The sandbox ran under **runc** here, not gVisor; the SDK create call took 2.0 s with images on the node | Verified by local probe |
+| N9 | A small custom MCP server outside the cluster can be a target of the same backend: a native process on the Mac, listening on `127.0.0.1`, stateless and answering with plain JSON, reached as `host.orb.internal`, with an `Authorization` header the gateway adds from a Secret | Probe: the stand-in (Python `mcp` 2.3.0) logged the gateway's requests with `auth=yes`; `camera_capture_frame` returned its JSON text. The client's own API key was not forwarded to the targets | Verified by local probe |
+| N10 | With `FailOpen`, a target that is down does not take the others with it, but it can cost time. With the camera and the image target down, `tools/list` returned the sandbox tool alone and a call to the camera tool failed with JSON-RPC `-32603`. A target that refused the connection failed in about 20 ms; a target whose address accepted no connection cost **10 s on every `initialize` and `tools/list`** | Probe; span durations in the trace of that session | Verified by local probe |
+| N11 | The stage-camera tool for Cloud: on a machine on stage, reached by the gateway through an outbound tunnel as a TLS target, with a 2 s connect timeout | Schema-valid (`mcp` step). Never tried. JSON-only responses are chosen because a Quick Tunnel does not carry Server-Sent Events [L22]; whether `tcp.connectTimeout` shortens the 10 s of N10 is not known | Unknown |
+| N12 | Agentgateway's **egress-gateway role** in the keynote is Substrate actor egress. It needs Substrate's control API (`GetActor`, `GetActorEgressPolicy`) and is not available without agent-substrate | [`http/substrate/README.md`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/crates/agentgateway/src/http/substrate/README.md): "Configure `substrateEgressActorResolution` on the CONNECT frontend. Its control API backend handles both `GetActor` ... and `GetActorEgressPolicy`"; the keynote post: "Egress gateway (as part of agent-substrate)" | Verified by source |
+| N13 | Agentgateway could carry sandbox egress without Substrate, as an ordinary forward proxy with an allow-list | The API has a CONNECT frontend mode and a `dynamicForwardProxy` backend ([`FrontendConnect`, `DynamicForwardProxyBackend`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_backend_types.go)). Not designed, not tried; the demo's sandboxes need no egress at all | Unknown |
+| N14 | Routing MCP through the gateway leaves the sandbox `NetworkPolicy` unchanged. The MCP server sits in `opensandbox-system`, which that policy already admits; a new policy admits only the gateway's proxy pods to the MCP server, and another does the same for the demo application | Probe: from a pod in another namespace, connections to the MCP server and to the application stand-in failed, while the same calls through the gateway worked; commands reached the sandbox | Verified by local probe |
+| N15 | The pinned harness can be an MCP client of this endpoint: it connects to a Streamable HTTP URL with configured `headers` and exposes tools as `mcp__<serverName>__<tool>` | [mcp-memory.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/mcp-memory.md) at the pinned tag. The headers are static configuration | Verified by source |
+| N16 | The harness, through its SDK, calls the three tools through the gateway and Qwen3-4B picks them by their prefixed names | Never run. Adds to L17, L18 and F5 | Unknown |
+
+### Guardrails (Act 3)
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| N17 | A local rate limit is a traffic policy: requests (or tokens) per second, minute or hour, a burst, and an optional CEL key that gives each value its own bucket. Requests over it fail with 429 | `LocalRateLimit` in `agentgateway_policy_types.go` | Verified by source |
+| N18 | What a client sees when it is rejected: HTTP 429, body `rate limit exceeded`, `content-type: text/plain`, headers `x-ratelimit-limit`, `x-ratelimit-remaining`, `x-ratelimit-reset` and `retry-after` | Probe with `demo-entry.yaml` as committed (`requests: 20`, `unit: Seconds`, `burst: 20`): of 120 requests sent at once, 40 reached the application (204) and 80 were rejected; first rejection carried `x-ratelimit-limit: 40`, `retry-after: 1` | Verified by local probe |
+| N19 | The gateway counts rejections in `agentgateway_requests_total`, labelled `status`, `reason`, `route` and `listener` among others | Probe, proxy `/metrics` on port 15020: `agentgateway_requests_total{...,status="429",reason="RateLimit",...,listener="public",route="demo/demo-tap",...} 80`. Labels defined in [`telemetry/metrics.rs`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/crates/agentgateway/src/telemetry/metrics.rs) (`HTTPLabels`), reasons in `proxy/mod.rs` (`ProxyResponseReason`) | Verified by local probe |
+| N20 | A rejected request that is sampled appears as a span with `http.response.status_code` 429, `reason` `RateLimit` and `error.type` `RateLimit` | Probe: two such spans in Jaeger for the 120 requests, at the 2% sampling of that route (N33) | Verified by local probe |
+| N21 | K3s enforces `NetworkPolicy` with the kube-router network policy controller (v2.11.1-k3s1 in the pinned K3s). A packet a policy does not allow is rejected, and logged through NFLOG group 100 at no more than 10 a minute. It produces no Kubernetes Event and no per-policy drop counter | [K3s docs, Network Policy Controller](https://docs.k3s.io/networking/networking-services); [`go.mod`](https://github.com/k3s-io/k3s/blob/v1.37.2%2Bk3s1/go.mod) of the pinned K3s; [`netpol/pod.go`](https://github.com/k3s-io/kube-router/blob/v2.11.1-k3s1/pkg/controllers/netpol/pod.go) (`NFLOG`, `--nflog-group 100`, `--limit 10/minute`, `REJECT`); [`metrics_controller.go`](https://github.com/k3s-io/kube-router/blob/v2.11.1-k3s1/pkg/metrics/metrics_controller.go) lists only sync-time and chain-count metrics | Verified by source |
+| N22 | A blocked upload attempt comes back through the gateway as an ordinary tool result that carries the failure. To a literal address: `exit_code` 7, `curl: (7) Failed to connect to 1.1.1.1 port 80 after 0 ms`. To a name: `exit_code` 28, `curl: (28) Resolving timed out after 5008 milliseconds` (DNS is closed too) | Probe: `sandbox_command_run` through the gateway, in a sandbox under the committed `NetworkPolicy`; `curl -m 5`. Under runc; the same block was seen under gVisor without the MCP path [M7] | Verified by local probe |
+| N23 | The Gateway's second listener keeps the audience away from the model and tool routes: on `public` (port 8080) `/v1/models` and `/v1/chat/completions` answered 404, and on `default` (port 80) `/api/tap` answered 404 | Probe, Gateway and routes as committed. The Gateway was `Programmed` and its Service carried both ports | Verified by local probe |
+| N24 | The demo application must not serve its MCP tool on the port its public routes point at. In the probe the stand-in served both on 8080, and a request to `/mcp` on the public listener reached its MCP endpoint through the catch-all route | Probe. The manifests were changed afterwards: the `image` target and the `NetworkPolicy` name a second port, 8081. That arrangement was not probed | Inferred |
+
+### Tracing
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| N25 | Jaeger v2.23.0 receives OTLP over gRPC (4317) and HTTP (4318) itself: it is built as an OpenTelemetry Collector distribution, with receivers, processors and exporters in its configuration. One image runs everything; traces can be kept in memory, bounded by `max_traces` | [`all-in-one.yaml`](https://github.com/jaegertracing/jaeger/blob/v2.23.0/cmd/jaeger/internal/all-in-one.yaml) at v2.23.0; chart `jaeger` 4.20.1 (`appVersion: 2.23.0`, one Deployment) | Verified by source |
+| N26 | The Jaeger chart renders with this repository's values in every profile, accepts Kubernetes 1.37 (`>= 1.21-0`), and its image exists, for `linux/arm64` too | virtual test `kube-version`, `render`, `schema`, `image`, `image-arch` for step `tracing` | Verified by dry-run |
+| N27 | Jaeger runs with these values on arm64 and stays small: 30 Mi with 26 traces stored, 48 Mi with the store at the `local` overlay's limit of 2000 traces (two spans each) | Probe: `kubectl top pod` after 4000 requests through the gateway; no restart. Memory depends on spans per trace and attribute size; this is one observation | Verified by local probe |
+| N28 | What the big screen can query in Jaeger 2.23.0: `GET /api/v3/services`, `GET /api/v3/traces` (search; OTLP JSON) and `GET /api/traces/{id}` answered. `GET /api/services` and the search form `GET /api/traces?service=...` answered 404 | Probe, against the Service on port 16686 | Verified by local probe |
+| N29 | The Tempo alternative: the single-binary chart in `grafana/helm-charts` is marked deprecated (1.24.4, Tempo 2.9.0); its successor is in a community repository (`grafana-community/helm-charts`, 3.2.1, Tempo 3.1.1). Tempo has no interface of its own; traces are read in Grafana | `helm show chart tempo` against both repositories, 2026-11-27 | Verified by source |
+| N30 | llm-d v1.0.0's own tracing guide uses Jaeger (`jaegertracing/jaeger:2.15.0`), behind an OpenTelemetry Collector (contrib 0.120.0) that drops `/metrics` spans and batches | [tracing.md](https://github.com/llm-d/llm-d/blob/v1.0.0/docs/operations/observability/tracing.md); [`guides/recipes/observability/tracing/`](https://github.com/llm-d/llm-d/tree/v1.0.0/guides/recipes/observability/tracing) | Verified by source |
+| N31 | Using Jaeger 2.23.0 without that Collector is equivalent for the lab's purposes | Jaeger takes OTLP itself (N25) and the gateway and vLLM exported to it or are documented to export OTLP/gRPC. Nobody ran the EPP or vLLM against it | Inferred |
+| N32 | Agentgateway v1.7.0 traces through a `frontend.tracing` policy: OTLP over gRPC or HTTP, sampling by CEL. It reads an incoming W3C `traceparent`, emits one server span per request and a child span per outbound call (model, MCP, ext-proc callout, plain HTTP), and writes `traceparent` into the upstream request, HTTP headers or gRPC metadata | `Tracing` in `agentgateway_policy_types.go`; [`telemetry/trc.rs`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/crates/agentgateway/src/telemetry/trc.rs); `start_outbound_span`, `start_grpc_span` in [`proxy/httpproxy.rs`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/crates/agentgateway/src/proxy/httpproxy.rs); `start_mcp_outbound_span` in [`mcp/upstream/mod.rs`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/crates/agentgateway/src/mcp/upstream/mod.rs) | Verified by source |
+| N33 | N32 holds with this repository's policy. Spans reached Jaeger through a `url:` in another namespace; a request sent with a `traceparent` was continued (its span is a child of the supplied parent); both MCP stand-ins received a `traceparent` carrying the trace id of the request; and `randomSampling: 'request.path == "/api/tap" ? 0.02 : 1.0'` kept 2 of 120 tap requests while every other request was traced | Probe, `tracing-wiring.yaml` as committed; policy `Accepted` and `Attached` | Verified by local probe |
+| N34 | For a tool call, the span to read is the gateway's **server** span `tools/call`, with `gen_ai.tool.name` and `mcp.target`: it lasted as long as the tool (228 ms to 5.2 s in the probe). The child span to the target ended after about 1 ms and does not show the tool's duration | Probe: three `sandbox_command_run` traces | Verified by local probe |
+| N35 | The gateway can name the replica that served one request: its log and trace fields include `inferencepool.selected_endpoint` | `telemetry/log.rs` at v1.7.0. Not seen: the probe had no `InferencePool` | Verified by source |
+| N36 | The llm-d EPP v1.0.0 emits spans (`request`, `request_orchestration`, `run_scheduler_profile`, `filter_endpoints`, `scoring`, `pick_endpoints` and others) when `router.tracing.enabled` is set, exports OTLP/gRPC, and takes its parent from the `traceparent` among the request headers it is sent | Chart `llm-d-router-gateway` v1.0.0 (`router.tracing.*`, `--tracing`); [`pkg/epp/handlers/server.go`](https://github.com/llm-d/llm-d-router/blob/v1.0.0/pkg/epp/handlers/server.go) ("Re-parent the server span to the upstream trace context"); span names in [tracing.md](https://github.com/llm-d/llm-d/blob/v1.0.0/docs/operations/observability/tracing.md) | Verified by source |
+| N37 | The EPP's spans land in the gateway's trace for the same request | N32 and N36 fit together. The pair was not run | Inferred |
+| N38 | vLLM v0.31.0 emits a span `llm_request` per request when started with `--otlp-traces-endpoint`; the OpenTelemetry packages are among its base requirements; it takes its parent from the request's `traceparent`, on the transcription endpoint as well; the exporter defaults to gRPC | [`vllm/tracing/otel.py`](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/tracing/otel.py); [`requirements/common.txt`](https://github.com/vllm-project/vllm/blob/v0.31.0/requirements/common.txt); [`vllm/engine/arg_utils.py`](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/engine/arg_utils.py); `speech_to_text/base/serving.py` | Verified by source |
+| N39 | vLLM keeps serving when the trace endpoint is unreachable | The exporter is a batch processor in the background. Not tried | Inferred |
+| N40 | vLLM-Omni v0.30.0 does **not** emit traces: `is_tracing_enabled()` returns `False`, and the image endpoints pass no trace headers on | [`vllm_omni/entrypoints/async_omni.py`](https://github.com/vllm-project/vllm-omni/blob/v0.30.0/vllm_omni/entrypoints/async_omni.py); `vllm_omni/entrypoints/openai/images/` | Verified by source |
+| N41 | OpenSandbox 1.2.1 does **not** emit traces from its server, controller or `execd`: they install a no-op tracer provider, and upstream's instrumentation proposal puts distributed tracing out of scope. They export OTLP metrics only; the SDK can trace pool warm-up, nothing else | [`components/internal/telemetry/init.go`](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/components/internal/telemetry/init.go); [OSEP-0010](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/oseps/0010-opentelemetry-instrumentation.md); [SDK observability](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/sdks/observability.md) | Verified by source |
+| N42 | PowerContext 1.6.0 emits traces with `POWERCONTEXT_SERVER_TRACING_ENABLED=true` and the `tracing-otlp` extra, which the upstream Dockerfile installs; it exports OTLP over HTTP and continues a W3C context found on an incoming HTTP request. Upstream does not claim that host integrations, such as the harness plugin, pass a context on | [observability.md](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docs/en/docs/operate/observability.md), "Tracing" and "Worker execution traces and integration coverage"; [Dockerfile](https://github.com/oceanbase/powercontext/blob/powercontext-v1.6.0/docker/Dockerfile) | Verified by source |
+| N43 | PowerContext starts and traces in this lab's image when the optional ConfigMap `tracing-env` is present, and starts without it | The server has never been run here (G6, K20) | Unknown |
+| N44 | The DeepSeek Harness at `dsh-v0.2.2-rc.2` neither emits trace spans nor sends `traceparent`. Its OpenTelemetry channels carry log events; the headers it can be given for a model provider or an MCP server are static | The source tree at the tag contains no `traceparent` and no tracer provider (searched); [otel.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/subsystems/otel.md); [config-catalog.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/config-catalog.md) (`headers?: Record<string, string>`) | Verified by source |
+| N45 | So one audience request is **not** one trace. The trace context breaks at the harness: what the demo application calls itself stays in the request's trace; each model call and each tool call the harness makes starts a trace of its own at the gateway. The application can line them up by time, exactly only while one job runs | Follows from N32, N44 and the design of `demo.md` section 10. Nothing was run with the harness | Inferred |
+| N46 | Whether the Local model server (llama.cpp v1.1.0) emits traces or continues a `traceparent` | Not looked up. The gateway's span around the call shows its duration either way | Unknown |
+| N47 | Every profile renders with tracing, and the `local` profile also without: with it, every OTLP endpoint a manifest names is a Service and port the Jaeger chart renders; without it, nothing is rendered into the `tracing` namespace and no manifest names an endpoint there. Every route, policy target and in-cluster MCP target resolves to a rendered object, or to a Service declared as not built yet | virtual test `tracing` and `gateway-refs`, 13 profile variants (12 runtime variants and `local+notracing`) | Verified by dry-run |
+
+### The stage camera, the keynote and the probe itself
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| N48 | What the reference keynote used, as far as its author says: agents on agent-substrate and kagent; Agentgateway as LLM gateway (rate limiting, model access), egress gateway "as part of agent-substrate", and MCP gateway (authentication and authorisation of tool calls with an identity provider, "for example, Keycloak"); OpenTelemetry and Jaeger showing "rate-limiting errors, the duration of each tool call, and where agents spend most of their time" | [CNCF blog, 2026-11-25](https://www.cncf.io/blog/2026/11/25/%F0%9F%9A%80-the-story-behind-drone-2-my-kubecon-cloudnativecon-north-america-2026-keynote/) | Verified by source |
+| N49 | What the agents made the drone do on stage | The post does not say. A recording is listed ([YouTube](https://www.youtube.com/watch?v=Ec2Dm5de8Ys), found through a search result with the session abstract); it was not watched | Unknown |
+| N50 | A camera plugged into the Mac can be read by a pod in the OrbStack machine | Not tried. The design avoids the question: the camera tool is a native process, like the model server [K1] | Unknown |
+| N51 | The camera tool can capture a frame on macOS unattended. macOS asks for camera permission per application the first time | Not tried; nothing was written | Unknown |
+| N52 | The Local option still fits in 16 GB with the three-act demo: 128 Mi more in requests for the OpenSandbox MCP server, and with tracing on another 128 Mi for Jaeger | Arithmetic in `deployment-options.md` section 3, from the manifests' requests and N27; the MCP server used 66 Mi and the gateway proxy 35 Mi in the probe. Inherits every unknown of K22 | Inferred |
+| N53 | A proxy setting inherited into the K3s service environment (`HTTP_PROXY`, `HTTPS_PROXY`) stops K3s v1.37.2+k3s1 from starting in an OrbStack machine; with only `CONTAINERD_HTTP_PROXY`, `CONTAINERD_HTTPS_PROXY` and `CONTAINERD_NO_PROXY` set, it starts and pulls images through the proxy | Probe: with the first, K3s restarted in a loop with `failed waiting on CRD 'addons.k3s.cattle.io'`; after a clean install with the second, the node was Ready and system pods ran. Sharpens K24 | Verified by local probe |
+
 ## Unknowns
 
 Each of these needs a real run to settle. None blocks writing the automation; several
@@ -402,16 +498,24 @@ are fallback triggers in [`design.md`](design.md).
 | L33 | Removing the shell tool from the harness SDK profile | Read the bundle reference at the runtime's tag; try a profile patch |
 | L18 | Reliability of the harness loop with Qwen3-4B | Same, over a fixed set of instructions |
 | L20 | Implementation of the keynote demo the owner refers to | Owner, if a reference exists |
+| N11 | The stage-camera tool for Cloud, behind a tunnel, and whether a connect timeout bounds a dead target's cost | A rehearsal with the camera tool on a second machine; then stop it and time `tools/list` |
+| N13 | Agentgateway as a plain forward proxy for sandbox egress | Only if a later demo needs sandboxes with partial egress |
+| N16 | The harness calling the three tools through the gateway, with Qwen3-4B | First run of the demo app's agent loop, with L17 and L18 |
+| N43 | PowerContext with and without the tracing ConfigMap | P0 context path, once the image is built |
+| N46 | Tracing in llama.cpp | Read its documentation at the pinned release; only matters for the Local trace view |
+| N49 | What the agents did with the drone in the reference keynote | Watching the recording; does not change the design |
+| N50 | A USB camera from inside the OrbStack machine | Not needed by the design |
+| N51 | Unattended camera capture on macOS | Writing the camera tool; a rehearsal on the stage machine |
 
 ## Counts by status
 
 <!-- counted by: grep -cE '\| (Verified by source|Verified by dry-run|Verified by local probe|Inferred|Unknown) \|$' -->
 
-| Status | Rows A to J | Rows K to M | All |
-| --- | --- | --- | --- |
-| Verified by source | 49 | 31 | 80 |
-| Verified by dry-run | 15 | 5 | 20 |
-| Verified by local probe | 0 | 26 | 26 |
-| Inferred | 19 | 10 | 29 |
-| Unknown | 14 | 13 | 27 |
-| **Total** | 97 | 85 | 182 |
+| Status | Rows A to J | Rows K to M | Rows N | All |
+| --- | --- | --- | --- | --- |
+| Verified by source | 49 | 31 | 22 | 102 |
+| Verified by dry-run | 15 | 5 | 2 | 22 |
+| Verified by local probe | 0 | 26 | 15 | 41 |
+| Inferred | 19 | 10 | 6 | 35 |
+| Unknown | 14 | 13 | 8 | 35 |
+| **Total** | 97 | 85 | 53 | 235 |

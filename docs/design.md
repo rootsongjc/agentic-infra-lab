@@ -22,6 +22,15 @@ All values and manifests referenced below exist in this repository and are label
 > 3.11 leads with the new placement; the request paths in section 5 still start from the
 > MacBook and are to be redrawn when the demo application exists.
 >
+> **Second iteration of the demo (owner decisions of 2026-11-27, section 10).** The demo
+> is now a three-act show; **all tool calls of the agent go through Agentgateway**, which
+> closes the long-open "MCP path" decision; and the stack gains one component,
+> **distributed tracing (Jaeger)**, which the Local option can switch off. This document
+> carries the parts that concern the Cloud deployment: Jaeger (3.4a), the Gateway's second
+> listener and its MCP endpoint (3.5, 3.5a), the install steps (4), the execution path and
+> the traces (5). The show itself is in [`demo.md`](demo.md). Wherever an older passage
+> says that MCP goes directly to OpenSandbox, it is marked as superseded.
+>
 > **The sandbox runtime is a pluggable choice, and the default is gVisor** (owner
 > decisions of 2026-11-27, section 10). Kata Containers is an opt-in
 > (`SANDBOX_RUNTIME=kata`). Sandbox pods are therefore gVisor containers on `cp-0` unless
@@ -90,7 +99,9 @@ substitute GPU changes a controlled variable of experiment 1.
   ServiceLB and Traefik are disabled, and the Gateway's Service is `ClusterIP` [B13].
   The photo-editing demo needs one public HTTPS entry for audience phones; how to
   provide it is an open decision in [`demo.md`](demo.md), section 4. Until it is made,
-  this statement stands.
+  this statement stands. What will be published is decided: the Gateway's `public`
+  listener (port 8080) and nothing else. Model routes and the MCP endpoint are on the
+  other listener and stay inside [N23].
 - The MacBook reaches the Kubernetes API on `cp-0`, TCP 6443. **Assumption:** a Vultr
   firewall group allows 6443 and 22 from the owner's address only. Not confirmed.
 
@@ -211,7 +222,26 @@ The virtual test renders every profile for all three [M20].
 | CRDs | Brings the Prometheus Operator CRDs (`monitoring.coreos.com/v1`). **Must be installed before** Agentgateway, llm-d, vLLM and PowerContext, which create `ServiceMonitor`/`PodMonitor` objects |
 | Extra manifest | [`components/monitoring/manifests/scrape-bootstrap-components.yaml`](../components/monitoring/manifests/scrape-bootstrap-components.yaml): monitors for HAMi and kata-monitor, which are installed before these CRDs exist |
 | Resources | Prometheus 250m / 1Gi (limit 3Gi); Grafana 100m / 256Mi (limit 512Mi) |
+| With tracing | [`components/jaeger/grafana-datasource-values.yaml`](../components/jaeger/grafana-datasource-values.yaml) is layered on: Grafana gets Jaeger as a data source (built in, no plugin) |
 | Verified after install | Every expected target is `up` in Prometheus (`/api/v1/targets`) |
+
+### 3.4a Tracing: Jaeger
+
+A new component, by owner decision of 2026-11-27 (section 10). Why Jaeger and not Grafana
+Tempo, and why no OpenTelemetry Collector: [`demo.md`](demo.md), section 10.
+
+| | |
+| --- | --- |
+| Install | Helm chart `jaeger` `4.20.1`, repo `https://jaegertracing.github.io/helm-charts`, release name `jaeger`, app version `2.23.0` [N25, N26] |
+| Image | `jaegertracing/jaeger:2.23.0`, one image for collector, storage and query |
+| Namespace | `tracing` |
+| Values | [`components/jaeger/values.yaml`](../components/jaeger/values.yaml): Jaeger's own all-in-one configuration cut down to OTLP in (gRPC 4317, HTTP 4318), memory storage bounded at 20000 traces, the query API and interface (16686). Nothing is persisted: a restart loses every trace |
+| Wiring | [`components/jaeger/manifests/tracing-wiring.yaml`](../components/jaeger/manifests/tracing-wiring.yaml): an `AgentgatewayPolicy` that makes the Gateway's proxy export spans to Jaeger and sample every request, except the tap route of the demo's third act at 2% [N33]; and a ConfigMap of environment variables that PowerContext reads if it exists. The llm-d EPP is switched on in its chart values and vLLM by a flag in its manifests (3.6, 3.6b, 3.7) |
+| Who emits traces | Agentgateway, the llm-d EPP, vLLM, PowerContext. **Not** vLLM-Omni, OpenSandbox or the DeepSeek Harness [N40, N41, N44]; so one request is several traces (section 5, risk R26) |
+| Dependencies | The namespaces step; the Agentgateway CRDs and the Gateway, for the policy. No CRDs of its own, no storage |
+| Profiles | All. Always on in `minimal`, `full` and `external-api`; the `local` profile can leave it out (`TRACING=off`) |
+| Resources | 100m / 256Mi (limit 1Gi): an assumption. In a local probe, with the `local` overlay, it used 30 to 48 Mi [N27] |
+| Verified after install | `GET /api/v3/services` on port 16686 lists `agentgateway`; one request through the Gateway appears as a trace [N28] |
 
 ### 3.5 Agentgateway
 
@@ -221,11 +251,28 @@ The virtual test renders every profile for all three [M20].
 | Images | `cr.agentgateway.dev/controller:v1.7.0` (control plane), `cr.agentgateway.dev/agentgateway:v1.7.0` (proxy, created by the controller for each Gateway) |
 | Namespace | `agentgateway-system` (controller); the Gateway and its proxy live in `inference` |
 | Values | [`components/agentgateway/values.yaml`](../components/agentgateway/values.yaml): `inferenceExtension.enabled: true` (default is `false`) [B9]; Istio RBAC off; monitoring on |
-| Manifest | [`components/agentgateway/manifests/gateway.yaml`](../components/agentgateway/manifests/gateway.yaml): `Gateway` `inference-gateway`, class `agentgateway`, HTTP listener on port 80, and `AgentgatewayParameters` making its Service `ClusterIP` [B13] |
+| Manifest | [`components/agentgateway/manifests/gateway.yaml`](../components/agentgateway/manifests/gateway.yaml): `Gateway` `inference-gateway`, class `agentgateway`, and `AgentgatewayParameters` making its Service `ClusterIP` [B13]. Two HTTP listeners since the second iteration of the demo: `default` on port 80, for model traffic and the MCP endpoint, admitting routes of its own namespace; `public` on port 8080, for the demo application, admitting routes of the `demo` namespace only [N23] |
 | Dependencies | Gateway API CRDs v1.6.3; Inference Extension CRDs v1.6.2 (for `InferencePool` backends); Prometheus Operator CRDs (for its monitors) |
 | CRDs it brings | `agentgateway.dev/v1alpha1`: `AgentgatewayBackend`, `AgentgatewayModel`, `AgentgatewayParameters`, `AgentgatewayPolicy` |
 | Resources | Controller 100m / 128Mi (chart default). Proxy: chart default, not set here |
 | Verified after install | `kubectl get gatewayclass agentgateway` is `Accepted`; `kubectl get gateway inference-gateway -n inference` is `Programmed` |
+
+### 3.5a Agentgateway as MCP gateway, and the demo's public routes
+
+By owner decision of 2026-11-27 (section 10) every tool call of the agent goes through
+Agentgateway. The reasoning, the tools and the limits: [`demo.md`](demo.md), section 3.
+
+| | |
+| --- | --- |
+| Install | Two plain manifests, after the Gateway: steps `mcp` and `demo-entry` |
+| MCP endpoint | [`components/agentgateway/manifests/mcp.yaml`](../components/agentgateway/manifests/mcp.yaml): `AgentgatewayBackend` `tools` with three MCP targets over Streamable HTTP (`sandbox`, `image`, `camera`), `failureMode: FailOpen`; `HTTPRoute` `tools` for `/mcp` on the `default` listener [N1 to N3] |
+| Authentication | `AgentgatewayPolicy` `tools-authn`: Agentgateway's API-key check against the Secret `mcp-api-keys`, created at deploy time. No identity provider [N4] |
+| Authorisation | `AgentgatewayPolicy` `tools-authz`: a CEL rule per tool. Key role `agent` may call `capture_frame`, `command_run` and `edit_image`; key role `operator` may call `command_run`. Everything else the three servers offer is hidden and refused [N5, N6] |
+| Network | `NetworkPolicy` `opensandbox-mcp-from-gateway`: the OpenSandbox MCP server accepts connections from the Gateway's proxy pods only. The sandbox `NetworkPolicy` is unchanged [N14] |
+| Public routes | [`components/demo/manifests/demo-entry.yaml`](../components/demo/manifests/demo-entry.yaml), namespace `demo`: `HTTPRoute`s on the `public` listener for the demo application; local rate limits of 20 requests a second on `/api/tap` and 30 a minute on `POST /api/jobs` [N17, N18]; a `NetworkPolicy` admitting the Gateway's proxy pods and Prometheus to the application |
+| Not there yet | The three MCP servers. The OpenSandbox MCP server has no upstream image [N7] and is to run from the demo application's image; the `image` target is the demo application; the `camera` target is the camera tool on a machine on stage, here a placeholder host to be replaced by a tunnel's name at deploy time [N11]. The profiles declare these Services as `unbuilt` so that the virtual test accepts the references |
+| Probed | The local variant of the MCP manifest and the public routes were applied once on K3s v1.37.2 with stand-ins for the missing servers [N6, N8, N9, N18] |
+| Verified after install | `tools/list` on `/mcp` with the `agent` key returns three tools, and without a key the Gateway answers 401; `/v1/models` on the `public` listener answers 404 |
 
 ### 3.6 vLLM
 
@@ -297,7 +344,8 @@ Unknown: whether the `vllm-openai` image carries the audio dependencies Whisper 
 | CRDs it brings | `sandbox.opensandbox.io/v1alpha1` (and the `sandbox.fast.io` CRDs, unused) |
 | Dependencies | The RuntimeClass of the selected sandbox runtime (none for `runc`); the namespaces `opensandbox-system` and `opensandbox` from the `namespaces` step |
 | Network | [`sandbox-network-policy.yaml`](../components/opensandbox/manifests/sandbox-network-policy.yaml): sandbox pods have no egress and accept connections only from `opensandbox-system`, whatever the runtime. Enforced by K3s's built-in NetworkPolicy controller; seen working with gVisor in the probe [M7] |
-| MacBook side | `opensandbox-mcp==1.2.1` (MCP server, stdio) and `opensandbox==1.2.1` [F1] |
+| MCP server | `opensandbox-mcp==1.2.1`, as a Deployment in `opensandbox-system` speaking Streamable HTTP, behind Agentgateway (3.5a). Not in any profile yet: upstream publishes no image for it [N7]. Was: a stdio process beside the harness on the MacBook |
+| SDK | `opensandbox==1.2.1`, used by the demo application to create, fill and delete sandboxes [F1] |
 | Resources | Server 250m / 512Mi (limit 1 CPU / 2Gi), reduced from the chart's 1 CPU / 4Gi; controller 10m / 64Mi (chart default) |
 | Verified after install | `GET /health` on the server; create a sandbox, run `uname -r` in it, delete it; the pod had `runtimeClassName: kata-qemu-runtime-rs` and ran on `cp-0` |
 
@@ -347,7 +395,8 @@ demo, embedded through its SDK and running in the cluster. Details and caveats:
 | Install | Python package `deepseek-harness-sdk==0.2.2rc2`, a dependency of the demo application. It pulls `deepseek-harness-runtime-bin==0.2.2rc2`, which carries the `dsh` runtime for Linux x64 and arm64 [L30]. No chart, no image of its own |
 | Where it runs | As a child process of the demo application, in that application's pod (not yet in any profile). The SDK starts `dsh` in its SDK profile and talks to it over stdio JSON-RPC [L16] |
 | Model | Agentgateway, `http://inference-gateway.inference.svc.cluster.local/v1`, OpenAI-compatible [G10] |
-| Tools | The OpenSandbox MCP server and the demo application's `edit_image` tool, over MCP. Intended: no shell or file tools of its own; the SDK's minimal profile includes local execution, and whether it can be removed is unknown [L33] |
+| Tools | One MCP server: Agentgateway's `/mcp` endpoint, with a static key in a header [N15]. Behind it, three tools: the stage camera, the sandbox, image editing (3.5a). Was: two MCP servers reached directly. Intended: no shell or file tools of its own; the SDK's minimal profile includes local execution, and whether it can be removed is unknown [L33] |
+| Tracing | None: the harness emits no spans and passes no trace context on [N44] |
 | Memory | The PowerContext plugin, installed into the harness home on the pod's volume [G9] |
 | Settings that matter | Session-log upload to DeepSeek off [L25]; a harness home that is not shared with anything else |
 | Verified after install | The runtime starts; one instruction produces the expected two tool calls; a follow-up in the same session gets its context from PowerContext |
@@ -406,7 +455,11 @@ flowchart TD
     SCRAPE[Monitors for HAMi and kata-monitor]
     AGWCRD[agentgateway-crds v1.7.0]
     AGW[agentgateway v1.7.0]
-    GW[Gateway inference-gateway]
+    GW[Gateway inference-gateway, two listeners]
+    JG[Jaeger 2.23.0]
+    TRW[Tracing wiring: gateway policy, PowerContext ConfigMap]
+    MCP[MCP endpoint: backend, route, key and tool policies]
+    DEMO[Demo routes and rate limits]
     VLLM[vLLM x2]
     IMG[Image model: vLLM-Omni, FLUX.2 klein]
     STT[Speech: Whisper on vLLM]
@@ -426,6 +479,12 @@ flowchart TD
   GWAPI --> AGWCRD --> AGW
   GAIE --> AGW
   MON --> AGW --> GW
+  NS --> JG
+  GW --> TRW
+  JG --> TRW
+  GW --> MCP & DEMO
+  TRW -.ConfigMap.-> PC
+  JG -.OTLP endpoint.-> VLLM & STT & LLMD
   HAMI --> VLLM & IMG & STT
   GW --> IMG & STT
   VLLM -.ServiceAccount.-> IMG & STT
@@ -460,6 +519,8 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | 12 | `scrape-bootstrap` | `deploy` | nothing by default; kata-monitor with the `kata` opt-in | HAMi; kata-monitor only with the `kata` opt-in | as `minimal` |
 | 13 | `agentgateway-crds`, `agentgateway` | `deploy` | yes, Inference Extension support off | yes | yes |
 | 14 | `gateway` | `deploy` | Gateway plus an `AgentgatewayModel` for the external provider | yes | yes |
+| 14a | `tracing` (Jaeger), `tracing-wiring` | `deploy` | yes | yes | yes |
+| 14b | `mcp` (the Gateway's MCP endpoint), `demo-entry` (public routes, rate limits) | `deploy` | yes | yes | yes |
 | 15 | `vllm` | `deploy` | no | yes | yes |
 | 16 | `image-model` (FLUX.2 [klein] 4B on vLLM-Omni) | `deploy` | no | yes | yes |
 | 17 | `speech` (Whisper on vLLM) | `deploy` | no | yes | yes |
@@ -477,8 +538,12 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 steps from `namespaces` to `kagent` on paper for these three profiles, and the corresponding steps of the `local`
 profile ([`deployment-options.md`](deployment-options.md), section 8).
 
-Not yet in any profile: the demo application. The image-editing model and speech to text
-were added to `minimal` and `full` with the GPU budget decision of 2026-11-27 (section 6).
+Not yet in any profile: the two pieces of first-party code, the demo application (which
+also provides the image the OpenSandbox MCP server runs from) and the camera tool, which
+runs outside the cluster. The steps `mcp` and `demo-entry` already carry the Gateway's
+side of them. The image-editing model and speech to text were added to `minimal` and
+`full` with the GPU budget decision of 2026-11-27 (section 6); Jaeger, the MCP endpoint
+and the public routes with the second iteration of the demo the same day.
 
 ## 5. Request paths
 
@@ -519,6 +584,27 @@ HTTPS using a key held in a Secret.
 
 ### Execution
 
+**Since the owner's decision of 2026-11-27 the execution path is this one**; the path
+below it is the earlier design and is kept as its record.
+
+```text
+DeepSeek Harness (demo application's pod)
+  -> http://inference-gateway.inference.svc.cluster.local/mcp
+                                         MCP over Streamable HTTP + API key (role "agent")
+  -> Agentgateway proxy pod              authenticates the key, authorises the tool, emits a span
+  -> opensandbox-mcp.opensandbox-system:8000
+                                         MCP over Streamable HTTP; admits the proxy pods only
+  -> OpenSandbox lifecycle server        HTTP + API key; proxies the command to the sandbox
+  -> sandbox pod on cp-0                 runtimeClassName gvisor; no egress (NetworkPolicy)
+```
+
+The other two tools take the same first two hops and then go to the demo application
+(`edit_image`) or out to the camera tool on stage (`capture_frame`). Creating and deleting
+sandboxes is not a tool call: the demo application does it through the OpenSandbox SDK,
+straight to the lifecycle server.
+
+The earlier design, superseded:
+
 ```text
 DeepSeek Harness (MacBook)
   -> opensandbox-mcp (MacBook)           MCP over stdio
@@ -532,8 +618,8 @@ DeepSeek Harness (MacBook)
 Commands and file operations go the same way, through the lifecycle server's proxy
 (`--use-server-proxy`), because only that Service is port-forwarded. Upstream has put the
 server-proxied data path in maintenance mode and recommends its ingress gateway [F6]; the
-port `execd` listens on inside the pod was not looked up. MCP traffic does not go through
-Agentgateway in this plan (open decision, section 9).
+port `execd` listens on inside the pod was not looked up. In that earlier design MCP
+traffic did not go through Agentgateway; it does now (above, and 3.5a).
 
 ### Context
 
@@ -568,9 +654,30 @@ All pulls originate from the Prometheus pod in namespace `monitoring`.
 | kata-monitor | pod `:8090/metrics` on `cp-0` | `PodMonitor` in the same file |
 | PowerContext | `svc/powercontext:8000/metrics`, bearer token | `ServiceMonitor` in the PowerContext manifest |
 | kubelet and cAdvisor, node-exporter, kube-state-metrics | chart defaults | `kube-prometheus-stack` |
-| OpenSandbox | **not scraped**: it exports OTLP only, and no collector is planned yet [I4] | - |
+| OpenSandbox | **not scraped**: it exports OTLP only, and no collector is planned yet [I4]. Jaeger receives traces only | - |
+| Jaeger | not scraped in this plan; it exposes its own metrics on port 8888 | - |
+
+The Agentgateway proxy is scraped every 5 s instead of the chart's 15 s, because the
+demo's rate-limit counter reads it [N19].
 
 Grafana is reached by port-forward to its `ClusterIP` Service.
+
+### Traces
+
+Spans are pushed, not pulled, over OTLP to `jaeger.tracing.svc.cluster.local`: gRPC on
+4317 from the Agentgateway proxy, the llm-d EPP and the vLLM pods; HTTP on 4318 from
+PowerContext.
+
+| Hop | Span from | In one trace with the hop before it |
+| --- | --- | --- |
+| Phone to demo application | Agentgateway (server span, `public` listener) | Starts the trace |
+| Demo application to speech or image model | Agentgateway; vLLM for speech; nothing from vLLM-Omni [N40] | Yes, if the application passes the context on (to be written) |
+| Harness to model | Agentgateway, the EPP, vLLM | **No**: the harness passes no context, so each model turn is a new trace [N44]. Within it the three join (the EPP inferred [N37]) |
+| Harness to a tool | Agentgateway (`tools/call`, with the tool's name and duration [N34]) | **No**, a new trace per call. Nothing from OpenSandbox [N41] |
+| Harness to PowerContext | PowerContext, if it traces [N43] | **No** |
+
+So one audience request is several traces. The demo application lines them up by time,
+which is exact only while one job runs ([`demo.md`](demo.md), section 10; risk R26).
 
 ## 6. GPU memory budget
 
@@ -685,11 +792,20 @@ it:
    at the pinned tags to confirm that the components agree on API versions;
 7. checks anonymously that every image tag referenced exists in its registry;
 8. for a profile that declares a platform (`local`: `linux/arm64`), checks that every
-   image it uses is published for that platform.
+   image it uses is published for that platform;
+9. checks that every Gateway API reference resolves within what the profile renders: a
+   route's Gateway, listener and backend, a policy's target, an MCP target inside the
+   cluster. A Service that first-party code will create later passes only if the profile
+   step declares it;
+10. checks tracing both ways: with it, every OTLP endpoint a manifest names is a Service
+    and port of the rendered Jaeger; without it (the `local` profile can switch it off),
+    nothing is rendered into the tracing namespace and no manifest names an endpoint
+    there [N47].
 
 It **cannot** prove: that the GPU is detected, that the driver and toolkit work with
 HAMi, that `runsc` is installed and gVisor pods start, that KVM is available, that a Kata guest boots, that HAMi schedules or limits
-anything, that any controller behaves correctly at runtime, that requests flow, or any
+anything, that any controller behaves correctly at runtime, that requests flow, that a
+policy is enforced, that a span is emitted or joins a trace, or any
 performance figure. A local kind or k3d cluster was not used for a server-side dry-run:
 Docker was not running on the machine where this was prepared, and such a cluster would
 not have added evidence about GPU, Kata or KVM anyway.
@@ -722,6 +838,12 @@ not have added evidence about GPU, Kata or KVM anyway.
 | R22 | With gVisor, the default sandbox runtime, the demo's image code hits a system call gVisor does not implement, or runs much slower [M12] | A sandbox script fails or times out under `gvisor` and passes under `runc` | Another image library or build; then `SANDBOX_RUNTIME=kata` on a node with KVM |
 | R23 | A command sent right after a sandbox reports running fails [M8] | `BACKEND_CONNECTION_FAILED` from the OpenSandbox server | The demo application retries for a few seconds before giving up |
 | R24 | gVisor does not behave on the x86_64 cloud nodes as it did on arm64 in the probe [M11, M19] | Pods with RuntimeClass `gvisor` do not start on `cp-0`, or the containerd drop-in is not picked up | Check gVisor's platform choice for that kernel and its documented requirements; then `SANDBOX_RUNTIME=kata`, which `cp-0` can run because it stays bare metal |
+| R26 | **One request is not one trace.** The pinned harness emits no spans and passes no trace context on, so its model turns and tool calls are separate traces [N44, N45] | The trace view shows requests mixed, or cannot attribute a model turn to a job | The demo application lines traces up by time and shows the trace of a job that ran alone (the stage job). A harness release that propagates context would remove the gap; the pin moves only with evidence |
+| R27 | The stage camera cannot be reached from the Cloud cluster, or its tunnel does not carry MCP [N11] | `capture_frame` fails or the tool is missing from the list | The first act continues from a photo the presenter uploads (`demo.md`, section 12). If the tunnel cannot be made to work at all: the Local option at the venue |
+| R28 | A tool server that does not answer slows every agent session: 10 s on each `initialize` and `tools/list` in the probe, despite `FailOpen` [N10] | Agent runs start slowly when the camera machine is off or the tunnel is down | A connect timeout on the target (set, untested); check before the show and remove the target if it cannot be fixed |
+| R29 | The public entry, not the gateway, rejects the room's taps in the third act: a Quick Tunnel is capped at 200 requests in flight [L22] | Rejections that the gateway's counter does not show | A named tunnel or a public listener for the show; the per-phone tap rate is capped in the page |
+| R30 | A static key identifies the agent, not the job: an agent could address another job's sandbox if it learned its id [N4, N5] | - | Sandbox ids are random and short-lived, and the agent cannot list sandboxes. A per-job credential needs an identity provider, which the owner's constraints leave out; accepted for the demo |
+| R31 | Jaeger keeps traces in memory, bounded by count: a restart or a flood loses the trace the show needs | The trace view is empty in the third act | The tap route is sampled at 2%; the store's bound is far above the show's volume; the view falls back to the application's own timings |
 | R25 | Sandbox egress now rests on one `NetworkPolicy` instead of OpenSandbox's per-sandbox sidecar [M6, M7] | A sandbox reaches an address outside the cluster; or the policy is missing after a redeploy | `make verify` runs the egress test from inside a sandbox (the probe's control test) every time; the policy is its own profile step. A finer per-sandbox allow-list is not available under gVisor |
 
 ## 9. Open decisions for the owner
@@ -733,8 +855,8 @@ not have added evidence about GPU, Kata or KVM anyway.
    That `cp-0` is bare metal at all is decided until experiment 2 has run (section 10).
 3. **Access from the MacBook**: confirm port-forward as the path (still an assumption),
    and how TCP 6443 on `cp-0` is restricted.
-4. **MCP path**: directly to OpenSandbox (this plan) or through Agentgateway, which can
-   also front MCP.
+4. **Decided 2026-11-27: MCP goes through Agentgateway** (section 10, 3.5a). No longer
+   open. It was: directly to OpenSandbox, or through Agentgateway.
 5. **vLLM v0.31.0 instead of v0.34.0**: it follows the evidence rule; confirm, or accept
    an untested newer version. (The harness half of this item is decided: SDK `0.2.2rc2`,
    section 10.)
@@ -755,8 +877,9 @@ Decisions opened by the two deployment options and the new demo are listed where
 arise: [`deployment-options.md`](deployment-options.md), section 10 (image
 provider, the `external-api` profile) and
 [`demo.md`](demo.md), section 8 (public entry, approval and privacy terms, the demo
-application). Decision 3 above (access from the MacBook) now
-concerns the operator only. Decisions 4, 7 and 10 also affect the demo.
+application; and, for the second iteration, items 11 to 22 there: the tracing backend,
+how the third act is staged, the camera in Cloud). Decision 3 above (access from the
+MacBook) now concerns the operator only. Decisions 7 and 10 also affect the demo.
 
 ## 10. Recorded decisions
 
@@ -774,3 +897,7 @@ concerns the operator only. Decisions 4, 7 and 10 also affect the demo.
 | 2026-11-27 | Owner | **Sandbox manager: keep OpenSandbox.** `kubernetes-sigs/agent-sandbox` is the named first fallback if OpenSandbox fails on Kubernetes 1.37 (risk R2), ahead of lowering the Kubernetes version. |
 | 2026-11-27 | Owner | **`cp-0` stays bare metal until experiment 2 (isolation) has run.** The default runtime no longer needs KVM, but the Kata arm of that experiment does. To be revisited afterwards: a regular instance would be enough for gVisor and cheaper. |
 | 2026-11-27 | Owner | **Gap G1: stay on Kubernetes 1.37.** OpenSandbox 1.2.1 declares Kubernetes v1.34 as its maximum and llm-d v1.0.0 needs 1.35 or newer, so no version is inside both ranges. The gap is accepted; OpenSandbox on 1.37 is validated on real hardware later, as an early check in the roadmap's P0 phase. Until that test has run it stays **Unknown** [A11], and the virtual test keeps reporting the range check as SKIP. If the test fails, the fallbacks are R2 in section 8. |
+| 2026-11-27 | Owner | **The demo becomes a three-act live show of about 8 minutes.** Act 1, group photo: the presenter asks the agent to look at the room; the agent calls a stage-camera tool and takes one frame; the audience votes on a theme on their phones; the agent edits the image; the big screen shows it. Act 2, the audience takes over: the existing flow (scan, upload, instruct, gallery wall), where concurrency makes GPU sharing, replica routing and sandbox creation visible. Act 3, guardrails: the room taps and the gateway rate-limits, visibly; an instruction to send a photo to an external site is blocked at the sandbox's egress; the trace of one request is opened and shows time per hop. The close uses memory: "make the group photo more dramatic" continues from the Act 1 image. The single flow is not deleted; it is Act 2. Design: [`demo.md`](demo.md). |
+| 2026-11-27 | Owner | **All tool calls (MCP) go through Agentgateway**: the stage-camera tool and the sandbox tool. This closes open decision 4 (section 9). The design sends the third tool, the demo application's `edit_image`, the same way, and asks the owner to confirm that ([`demo.md`](demo.md), section 8, item 11). Sections 3.5a and 5. |
+| 2026-11-27 | Owner | **Distributed tracing is added as a new component, and the Local option can switch it off**, because memory is tight there. Chosen backend: Jaeger, without an OpenTelemetry Collector (3.4a; the choice itself is for the owner to confirm, [`demo.md`](demo.md) section 8, item 13). The stack therefore has one more project, and the principle "the only code this lab writes is the demo application" becomes "two small pieces": the demo application and the camera tool. |
+| 2026-11-27 | Owner, on the proposal's constraints | **What the three acts do not add.** No vision-language model: the L40S budget is already 43 of 48 GiB, so the vote is by phone buttons and the camera only supplies the image to edit. No identity provider: a static key, with what Agentgateway offers by itself. No pan-tilt camera, lights or other controllable hardware. A camera failure falls back to the presenter uploading a phone photo, so Act 1 still runs. The design keeps all four; nothing found argues against them. One consequence is recorded as a limit, not as a reason to change them: without an identity provider a tool call is authorised per agent, not per job (risk R30). |
