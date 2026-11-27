@@ -46,3 +46,17 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: demo
+    # The egress listener: an HTTP proxy for sandbox pods and nothing else (docs/demo.md
+    # section 10). The sandbox NetworkPolicy admits sandboxes to this port only, so the
+    # other two listeners stay closed to them. Its routes are in
+    # components/agentgateway/manifests/sandbox-egress.yaml: a catch-all that refuses, and
+    # one route per allowed host name, of which the demo has none.
+    - name: egress
+      port: 3128
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same
+        kinds:
+          - group: gateway.networking.k8s.io
+            kind: HTTPRoute

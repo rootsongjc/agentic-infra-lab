@@ -32,6 +32,8 @@ steps:
   # names Services that first-party code will create and that do not exist yet.
   - {id: mcp, target: deploy, manifests: [components/agentgateway/manifests/mcp.yaml],
      unbuilt: [opensandbox-mcp.opensandbox-system, demo-app.demo]}
+  # Sandbox HTTP egress through the gateway (docs/demo.md section 10).
+  - {id: sandbox-egress, target: deploy, manifests: [components/agentgateway/manifests/sandbox-egress.yaml]}
   - {id: demo-entry, target: deploy, manifests: [components/demo/manifests/demo-entry.yaml],
      unbuilt: [demo-app.demo]}
   - {id: sandbox-network-policy, target: deploy, manifests: [components/opensandbox/manifests/sandbox-network-policy.yaml]}

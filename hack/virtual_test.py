@@ -33,6 +33,10 @@ and once per profile variant, over everything it rendered:
                 AgentgatewayPolicy's target and an MCP target inside the cluster exist. A
                 Service this repository does not create yet (the demo application, the
                 OpenSandbox MCP server) passes only if the step declares it as `unbuilt`
+  sandbox-egress  the sandbox NetworkPolicy lets sandbox pods out to one place only, the
+                port of the gateway listener `egress`; that listener has a catch-all route
+                with no backend, answered by the gateway with a 4xx direct response; and
+                every route on it that does forward names a host
   tracing       with tracing on, every OTLP endpoint a manifest names is a Service and port
                 the tracing step renders; with tracing off, nothing is rendered into the
                 tracing namespace and no manifest names an endpoint in it
@@ -591,6 +595,9 @@ SANDBOX_RUNTIMES = {
 
 
 TRACING_NAMESPACE = "tracing"
+# Where sandbox pods run, and the gateway listener that is their only way out.
+SANDBOX_NAMESPACE = "opensandbox"
+EGRESS_LISTENER = "egress"
 
 
 def profile_variants(profile: str) -> list[tuple[str, str | None, str]]:
@@ -835,6 +842,75 @@ def check_gateway_refs(docs: list[dict], unbuilt: set[str], results: Results, pr
                     f"{counted} reference(s) resolve to rendered objects{note}", profile)
 
 
+def check_sandbox_egress(docs: list[dict], results: Results, profile: str) -> None:
+    """Sandbox HTTP egress goes through the gateway, and nowhere else.
+
+    The NetworkPolicy is the enforcement and the gateway listener is where a refusal becomes
+    visible; the two manifests are in different components and must agree on the port and
+    on which pods are the gateway.
+    """
+    policies = [d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"].get("namespace") == SANDBOX_NAMESPACE]
+    if not policies:
+        return
+    subject, problems = "sandbox NetworkPolicy and the gateway's egress listener", []
+    found = [(g, l) for g in docs if g["kind"] == "Gateway" for l in g["spec"].get("listeners", [])
+             if l["name"] == EGRESS_LISTENER]
+    if len(found) != 1:
+        results.add("sandbox-egress", subject, FAIL,
+                    f"expected one Gateway listener '{EGRESS_LISTENER}', found {len(found)}", profile)
+        return
+    gateway, listener = found[0]
+    gw_name, gw_ns, port = gateway["metadata"]["name"], gateway["metadata"]["namespace"], listener["port"]
+    for policy in policies:
+        spec = policy["spec"]
+        if spec.get("podSelector") or "Egress" not in spec.get("policyTypes", []):
+            problems.append(f"NetworkPolicy/{policy['metadata']['name']} does not restrict egress of every pod")
+        for rule in spec.get("egress", []):
+            ports = [(p.get("protocol", "TCP"), p.get("port")) for p in rule.get("ports", [])]
+            peers = rule.get("to", [])
+            ok = ports == [("TCP", port)] and len(peers) == 1 and (
+                (peers[0].get("namespaceSelector") or {}).get("matchLabels") == {"kubernetes.io/metadata.name": gw_ns}
+                and (peers[0].get("podSelector") or {}).get("matchLabels")
+                == {"gateway.networking.k8s.io/gateway-name": gw_name})
+            if not ok:
+                problems.append(f"NetworkPolicy/{policy['metadata']['name']} allows egress other than to "
+                                f"{gw_name}.{gw_ns} pods on TCP {port}")
+    if not any(p["spec"].get("egress") for p in policies):
+        problems.append(f"no sandbox NetworkPolicy lets sandboxes reach the listener on TCP {port}")
+    routes = [d for d in docs if d["kind"] == "HTTPRoute" and any(
+        r.get("name") == gw_name and r.get("namespace", d["metadata"].get("namespace")) == gw_ns
+        and r.get("sectionName") == EGRESS_LISTENER for r in d["spec"].get("parentRefs", []))]
+    direct = {}
+    for doc in docs:
+        if doc["kind"] != "AgentgatewayPolicy":
+            continue
+        status = ((doc["spec"].get("traffic") or {}).get("directResponse") or {}).get("status")
+        for ref in doc["spec"].get("targetRefs", []):
+            if ref["kind"] == "HTTPRoute" and status:
+                direct[(doc["metadata"].get("namespace"), ref["name"])] = status
+    catch_all, forwarding = [], []
+    for route in routes:
+        key = (route["metadata"].get("namespace"), route["metadata"]["name"])
+        backends = [b for rule in route["spec"].get("rules", []) for b in rule.get("backendRefs", [])]
+        if backends:
+            forwarding.append(route["metadata"]["name"])
+            if not route["spec"].get("hostnames"):
+                problems.append(f"HTTPRoute/{key[1]} forwards sandbox traffic without naming a host")
+        elif key not in direct:
+            problems.append(f"HTTPRoute/{key[1]} has no backend and no direct response")
+        elif not route["spec"].get("hostnames"):
+            catch_all.append(direct[key])
+    if len(catch_all) != 1 or not 400 <= catch_all[0] < 500:
+        problems.append(f"the listener needs exactly one catch-all route refused with a 4xx direct response, "
+                        f"found {catch_all}")
+    if problems:
+        results.add("sandbox-egress", subject, FAIL, "; ".join(problems)[:300], profile)
+    else:
+        results.add("sandbox-egress", subject, PASS,
+                    f"sandboxes may reach only {gw_name}.{gw_ns} on TCP {port}; {len(routes)} route(s) on the listener, "
+                    f"{len(forwarding)} forwarding; everything else is refused with {catch_all[0]}", profile)
+
+
 def process_profile(profile: str, runtime: str | None, tracing: str, label: str, versions: dict, fetcher: Fetcher,
                     out_dir: Path, tools: dict, results: Results, images: dict[str, set[str]]) -> None:
     """Walk one profile for one sandbox runtime and tracing setting. `label` is what the table shows."""
@@ -961,6 +1037,7 @@ def process_profile(profile: str, runtime: str | None, tracing: str, label: str,
 
     check_gateway_refs(all_docs, unbuilt, results, profile)
     check_tracing(tracing, all_docs, results, profile)
+    check_sandbox_egress(all_docs, results, profile)
 
 
 def check_namespaces(step: dict, docs: list[dict], known: dict[str, str], results: Results,
