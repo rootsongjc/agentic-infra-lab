@@ -28,6 +28,13 @@ There are **two separate questions**, on two different layers:
 They are independent: either manager can use any of the runtimes, because the runtime
 is selected through a Kubernetes `RuntimeClass` on the pod.
 
+Since the three-act demo (2026-11-27) there is a third thing in front of both, which
+changes neither: the agent reaches the manager's MCP server through Agentgateway, which
+decides which of its tools the agent may call ([`demo.md`](demo.md), section 3). Sandbox
+egress is still closed by the `NetworkPolicy` below, not by the gateway; the policy is
+unchanged, and a blocked attempt was seen coming back through the gateway as a failed
+tool result [N22].
+
 ## 1. (a) The runtime under the sandbox
 
 What runs in a sandbox: image-processing code written by the agent, on a photo uploaded

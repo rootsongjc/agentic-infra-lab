@@ -14,9 +14,14 @@ Every profile offers three sandbox runtimes (`sandbox_runtimes` in its `profile.
 `gvisor`, the default, `kata` and `runc`); select one with
 `SANDBOX_RUNTIME=<name>`. See [`../docs/sandbox-options.md`](../docs/sandbox-options.md).
 
+Every profile installs tracing (Jaeger). In `local` it can be left out with
+`TRACING=off`, to save memory; the other profiles do not offer the switch.
+
 The two deployment options and what each can show are in
 [`../docs/deployment-options.md`](../docs/deployment-options.md). `minimal` and `full`
-carry the image model and speech to text of [`../docs/demo.md`](../docs/demo.md); the
-demo app is not in any profile yet.
+carry the image model and speech to text of [`../docs/demo.md`](../docs/demo.md). Every
+profile carries the Gateway's side of the demo (steps `mcp` and `demo-entry`: the tool
+endpoint, the public routes, the rate limits); the demo app and the camera tool
+themselves are not written and are in no profile.
 
 Status: each profile has a `profile.yaml` listing its install steps in order. `make virtual-test` renders and checks them; nothing deploys them yet, and none has run on its target hardware. Most steps of `local` were run once in a throwaway VM on the Mac Mini as a feasibility probe (`docs/deployment-options.md`, section 9).

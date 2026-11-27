@@ -7,7 +7,9 @@ a paper check of the pinned versions, and a one-off feasibility probe of the Loc
 By owner decision on 2026-11-27 there are two deployment options, Cloud and Local
 ([`deployment-options.md`](deployment-options.md)), and the representative workload is a
 live photo-editing demo ([`demo.md`](demo.md)) that replaces the earlier coding-agent
-task. The phases below are the Cloud path unless they say otherwise.
+task. Since the same day that demo is a show in three acts, with every tool call through
+Agentgateway, a stage camera and distributed tracing. The phases below are the Cloud
+path unless they say otherwise.
 
 ## Done: design and paper compatibility check
 
@@ -36,12 +38,32 @@ This is not validation either. It shows that the Local option is feasible on tha
 machine. It also gave first evidence for three Cloud unknowns (OpenSandbox on 1.37,
 llm-d behind Agentgateway v1.7.0, Kata overhead metrics), on arm64 only.
 
+## Done: design of the three-act demo; third local probe
+
+- [`demo.md`](demo.md), second iteration: the three acts, a timed script, the tools
+  through Agentgateway, the two staged interceptions, the trace, the stage camera and
+  the vote.
+- Jaeger pinned and added to every profile, with a switch in `local`; the Gateway's MCP
+  endpoint with key and per-tool policies; a public listener with the demo's routes and
+  rate limits. All rendered by `make virtual-test`, which gained two checks and a
+  tracing-off variant.
+- A third probe on the Mac Mini (2026-11-27), in a throwaway VM: those manifests applied
+  with stand-ins for the code that does not exist. Tool calls through the gateway, the
+  rate limit, the blocked egress as a tool result and the gateway's traces in Jaeger were
+  seen working (`compatibility.md`, section N). One run; the VM was deleted.
+
+Not validation: no model, no harness, no EPP, no gVisor and no PowerContext were in that
+probe, and the two pieces of code the demo needs are not written.
+
 ## P0: Decisions the next steps wait for
 
 From `deployment-options.md` section 10 and `demo.md` section 8. The sandbox questions
 are decided (gVisor by default, OpenSandbox kept, `cp-0` on bare metal for now). The
 ones that block work: the external
-image provider for Local; how audience phones reach the demo; the privacy terms.
+image provider for Local; how audience phones reach the demo; the privacy terms. From the
+three-act demo (`demo.md` section 8, items 11 to 22), the ones that block work: the
+tracing backend (Jaeger is designed in); how the egress interception is staged; the
+camera in Cloud; the size and place of the two pieces of code.
 
 ## P0: Local option end to end
 
@@ -54,9 +76,13 @@ point of the gVisor default is settled first: run the demo's two sandbox scripts
 and normalise an uploaded photo; label and thumbnail the result) in a gVisor sandbox
 (`compatibility.md`, M12).
 
-## P0: The demo application
+## P0: The demo application and the camera tool
 
-The one piece of new code (`demo.md`, section 6). Written against the Local option first.
+The two pieces of new code (`demo.md`, section 6). Written against the Local option first.
+The camera tool is the smaller one and can be tried on its own: one MCP tool behind the
+gateway, on the Mac, taking a frame and uploading it (`compatibility.md`, N9, N50, N51).
+With the application's image exists the image for the OpenSandbox MCP server, and the
+first run of the harness against the gateway's tool endpoint (N16).
 Its first milestone is the agent loop on its own: the DeepSeek Harness started through
 its SDK at the pinned release (`0.2.2rc2`), with the PowerContext plugin, answering one
 instruction with the expected tool calls. The plugin was accepted upstream against the
@@ -127,8 +153,10 @@ After that: whether the image model runs in its 18 GiB slice.
 
 ## P0: Agent execution path
 
-Harness + MCP + OpenSandbox + the selected sandbox runtime: the agent loop executes image-processing
-code in an on-demand sandbox pod. (Was: the harness on the MacBook executes code for the
+Harness + Agentgateway (MCP) + OpenSandbox + the selected sandbox runtime: the agent loop
+executes image-processing code in an on-demand sandbox pod, calling its tools through the
+gateway. The gateway-to-sandbox half was probed with runc; with gVisor, and with the
+harness as the client, it has not run. (Was: the harness on the MacBook executes code for the
 coding task.)
 
 ## P0: Context runtime
@@ -136,7 +164,18 @@ coding task.)
 PowerContext + seekdb + the harness plugin: memory and session handoff, now in the form
 of follow-up instructions that continue from the last image.
 
+## P0: The show
+
+Rehearse the three acts against a clock (`demo.md`, sections 9 and 12): the stage job
+with each theme, the follow-up, the camera and its fallback, the tap with real phones,
+the egress drill with its control, the trace of the stage job, each step of the failure
+ladder; then record one run. In Cloud, first the camera tool through a tunnel (N11) and
+the public entry under the tap (risk R29).
+
 ## P1: Observability and experiments
+
+Tracing joins the metrics here: what the EPP's and vLLM's spans add to the gateway's is
+first seen on the Cloud cluster (`compatibility.md`, N37).
 
 Experiment 2 has a consequence beyond its own result: `cp-0` stays bare metal until it
 has run, because its Kata arm needs KVM. **Afterwards, revisit whether `cp-0` needs to be

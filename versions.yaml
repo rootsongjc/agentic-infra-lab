@@ -10,6 +10,8 @@
 #   - Pins added on 2026-11-27 for the Local option and the photo-editing demo are marked.
 #     Some of them were used once in a feasibility probe on a Mac Mini
 #     (docs/deployment-options.md, section 9); that is not validation.
+#   - Jaeger was added the same day for the three-act demo (docs/demo.md): one new
+#     component, tracing.
 #
 # Schema used by hack/virtual_test.py:
 #   chart:      {oci: <ref>} | {repo: <url>, name: <chart>} | {git: <repo url>, ref: <tag>, path: <dir>}
