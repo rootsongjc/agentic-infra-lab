@@ -32,6 +32,7 @@ destroyed repeatedly.
 | Small model | Runs natively on macOS | Two vLLM replicas sharing the GPU through HAMi |
 | Image editing | An external API | A self-hosted open-weight model on the same GPU |
 | Not available | HAMi and GPU sharing; inference routing runs against simulators | - |
+| Sandbox runtime | Kata under Lima (default), or gVisor under OrbStack | Kata on bare metal (default), or gVisor |
 | Profile | `local` | `minimal`, `full` |
 
 What is real, simulated, substituted or absent in each, layer by layer, is in
@@ -40,6 +41,8 @@ What is real, simulated, substituted or absent in each, layer by layer, is in
 ## Design principles
 
 - **One Layer, One Project**: each layer of the stack is filled by exactly one project.
+  One exception, by the owner's direction: the runtime under the sandbox is a selectable
+  option with a default.
 - **Minimal Integration**: official integrations, standard protocols and Helm charts; no custom adapters.
 - **Small Footprint**: one GPU, a single-replica control plane, no high availability.
 - **Reproducibility First**: pinned versions, automated deploy and destroy.
@@ -56,7 +59,7 @@ What is real, simulated, substituted or absent in each, layer by layer, is in
 | Context Runtime | [PowerContext](https://github.com/oceanbase/powercontext) | Single instance, accessed directly by the harness |
 | Database | [seekdb](https://github.com/oceanbase/seekdb) / [OceanBase](https://github.com/oceanbase/oceanbase) | Embedded seekdb preferred |
 | Sandbox Management | [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) | Sandboxes created on demand |
-| Container Runtime | [Kata Containers](https://github.com/kata-containers/kata-containers) | Only for sandbox pods |
+| Sandbox runtime (selectable) | [Kata Containers](https://github.com/kata-containers/kata-containers) (current default), [gVisor](https://github.com/google/gvisor), or runc | Only for sandbox pods. Kata is not mandatory: the runtime is a choice per deployment, `SANDBOX_RUNTIME=kata\|gvisor\|runc`. gVisor is recommended as the default; the decision is open ([`docs/sandbox-options.md`](docs/sandbox-options.md)) |
 | Inference Orchestration | [llm-d](https://github.com/llm-d/llm-d) | EPP and basic routing only |
 | Inference Engine | [vLLM](https://github.com/vllm-project/vllm) | Two small replicas. Local: [llama.cpp](https://github.com/ggml-org/llama.cpp) on the Mac instead |
 | GPU Management | [HAMi](https://github.com/Project-HAMi/HAMi) | One GPU, split between the two replicas, the image model and speech. Cloud only |
@@ -90,7 +93,8 @@ application hands each request to the agent loop, which uses three paths:
 
 - **Inference**: Harness → Agentgateway → llm-d EPP → vLLM replica → GPU slice (HAMi).
   Image editing and speech to text go through the same gateway.
-- **Execution**: Harness → MCP → OpenSandbox → sandbox pod on Kata Containers.
+- **Execution**: Harness → MCP → OpenSandbox → sandbox pod on the selected sandbox
+  runtime (Kata Containers by default; gVisor or runc selectable).
 - **Context**: Harness → PowerContext → seekdb.
 
 This replaces the earlier arrangement, in which a person drove the harness from a
@@ -140,7 +144,7 @@ See [`profiles/`](profiles/).
 make help                      # list targets (default)
 make virtual-test              # offline compatibility check; works today
 make provision PROFILE=minimal # create the Vultr servers (PROFILE=local: the VM on the Mac)
-make bootstrap                 # install Kubernetes, Kata Containers and HAMi
+make bootstrap                 # install Kubernetes, the sandbox runtime and HAMi
 make deploy                    # deploy the components of the profile
 make verify                    # check that every layer is healthy
 make demo                      # run the live photo-editing demo
@@ -148,7 +152,8 @@ make benchmark                 # run the experiments and collect metrics
 make destroy                   # tear everything down
 ```
 
-`PROFILE` defaults to `minimal`. Today `make help` and `make virtual-test` work; every
+`PROFILE` defaults to `minimal`. `SANDBOX_RUNTIME=kata|gvisor|runc` selects the runtime
+of sandbox pods; the default is the profile's, currently `kata`. Today `make help` and `make virtual-test` work; every
 other target prints that it is not implemented yet and exits non-zero.
 
 ### The virtual test
@@ -159,8 +164,9 @@ cluster and no credentials. For each profile it fetches every pinned chart, chec
 values files in this repository, validates the result against Kubernetes and CRD
 schemas, checks that custom resources match the CRD versions installed before them, and
 checks that the referenced image tags exist. It prints a pass/fail/skip table and exits
-non-zero on any failure. It runs on every pull request. For the `local` profile it also
-checks that every image exists for `linux/arm64`.
+non-zero on any failure. It runs on every pull request. Every profile is checked
+once per sandbox runtime. For the `local` profile it also checks that every image exists
+for `linux/arm64`.
 
 It is a paper check. It cannot show that the GPU, the NVIDIA driver, KVM or Kata work,
 that anything schedules or routes at runtime, or how anything performs. It also sees
@@ -199,7 +205,8 @@ harness/          Agent harness configuration (runs in the cluster through its S
 profiles/         local, minimal, full, external-api: ordered install steps per profile
 experiments/      The three experiments
 dashboards/       Grafana dashboards
-docs/             Architecture, design, deployment options, demo, compatibility matrix, roadmap
+docs/             Architecture, design, deployment options, sandbox options, demo, compatibility
+                  matrix, roadmap
 ```
 
 ## Status
@@ -208,7 +215,7 @@ docs/             Architecture, design, deployment options, demo, compatibility 
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
 | Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo). Plans, with open decisions for the owner |
-| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (158 claims: 70 verified by source, 19 by dry-run, 18 by a one-off local probe, 26 inferred, 25 unknown) |
+| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (179 claims: 79 verified by source, 20 by dry-run, 25 by a one-off local probe, 28 inferred, 27 unknown) |
 | Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
 | Local option | Feasibility probed once on a Mac Mini in a throwaway VM; PowerContext not tried; not validated as a whole |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |

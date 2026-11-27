@@ -8,7 +8,8 @@ for that component and nothing else, using official charts and integrations.
 | [agentgateway/](agentgateway/) | AI & Agent Gateway | Agentgateway |
 | [powercontext/](powercontext/) | Context Runtime, Database | PowerContext, seekdb |
 | [opensandbox/](opensandbox/) | Sandbox Management | OpenSandbox |
-| [kata/](kata/) | Container Runtime | Kata Containers |
+| [kata/](kata/) | Sandbox runtime (option, current default) | Kata Containers |
+| [gvisor/](gvisor/) | Sandbox runtime (option) | gVisor |
 | [llm-d/](llm-d/) | Inference Orchestration | llm-d |
 | [vllm/](vllm/) | Inference Engine | vLLM (the small model, and Whisper for speech) |
 | [vllm-omni/](vllm-omni/) | Inference Engine (image output) | vLLM-Omni |

@@ -38,14 +38,18 @@ llm-d behind Agentgateway v1.7.0, Kata overhead metrics), on arm64 only.
 
 ## P0: Decisions the next steps wait for
 
-From `deployment-options.md` section 10 and `demo.md` section 8. The ones that block
+From `deployment-options.md` section 10, `sandbox-options.md` section 4 and `demo.md`
+section 8. The default sandbox runtime decides the Local VM route (OrbStack with gVisor,
+or Lima with Kata), so it comes before bringing Local up. The ones that block
 work: the LLM context length under the 11 GiB quota; which harness release to
 standardise on; the external
 image provider for Local; how audience phones reach the demo; the privacy terms.
 
 ## P0: Local option end to end
 
-Needs no cloud spend, so it can go first. Install Lima and llama.cpp on the Mac Mini,
+Needs no cloud spend, so it can go first. Install llama.cpp on the Mac Mini (and Lima,
+if the sandbox runtime is Kata; with gVisor, OrbStack is enough and the gVisor binaries
+go into its machine),
 bring up the `local` profile, build the PowerContext image on arm64 (untried), and run
 one job by hand through every hop of `demo.md` section 3 with a stand-in for the demo
 app. Everything simulated stays labelled as simulated.
@@ -100,7 +104,7 @@ unmeasured; the first thing to find out is whether a replica starts in 11 GiB wi
 
 ## P0: Agent execution path
 
-Harness + MCP + OpenSandbox + Kata Containers: the agent loop executes image-processing
+Harness + MCP + OpenSandbox + the selected sandbox runtime: the agent loop executes image-processing
 code in an on-demand sandbox pod. (Was: the harness on the MacBook executes code for the
 coding task.)
 

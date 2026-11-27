@@ -40,7 +40,7 @@ flowchart LR
     DSH[DeepSeek Harness<br/>agent loop, SDK runtime<br/>in the demo app's pod]
     PC[PowerContext + seekdb]
     OSB[OpenSandbox]
-    SB[Sandbox pod<br/>Kata Containers]
+    SB[Sandbox pod<br/>selected runtime: Kata, or gVisor]
     EPP[llm-d EPP]
     PROM[Prometheus]
   end
@@ -175,7 +175,7 @@ sequenceDiagram
   participant E as llm-d EPP
   participant L as Small model
   participant O as OpenSandbox
-  participant K as Sandbox pod (Kata)
+  participant K as Sandbox pod (Kata or gVisor)
   participant I as Image-editing model
   participant B as Big-screen page
 
@@ -190,7 +190,7 @@ sequenceDiagram
   end
   par while the agent plans
     A->>O: create sandbox (HTTP, API key)
-    O->>K: BatchSandbox, pod with the Kata RuntimeClass
+    O->>K: BatchSandbox, pod with the RuntimeClass of the selected runtime
     A->>O: upload the photo into the sandbox
   and
     A->>H: run(instruction, session id) (stdio JSON-RPC)
@@ -233,7 +233,7 @@ Notes on individual hops:
 - **Sandbox per job.** Created when the job starts, deleted when it ends, so the audience
   sees sandboxes come and go. The uploaded file is decoded for the first time **inside**
   the sandbox: parsing an untrusted image is exactly the kind of work the sandbox is for.
-  The sandbox has no network egress; the image model is called by the demo app, not from
+  The sandbox has no network egress (a `NetworkPolicy` on its namespace [M7]); the image model is called by the demo app, not from
   inside it.
 - **Image editing** goes through Agentgateway in both options [L1]. In Local the gateway
   holds the provider's key; neither the demo app nor the sandbox sees it.
@@ -287,12 +287,15 @@ setting.
 | Upload after in-browser downscale | 1 to 3 s | 1 to 3 s | A few hundred kB over mobile data |
 | Speech to text | 1 to 2 s | 0 (dictation on the phone) | Unmeasured |
 | Planning, two to three model turns | 2 to 5 s | 5 to 8 s | Local: one turn with a tool call took 2.4 s in the probe [K17]. Cloud unmeasured |
-| Sandbox ready | 1 to 3 s | **about 20 s cold** | Local: measured [K9]. Cloud unmeasured. Runs in parallel with planning |
+| Sandbox ready, Kata (current default) | 1 to 3 s | **about 20 s cold** | Local: measured [K9]. Cloud unmeasured. Runs in parallel with planning |
+| Sandbox ready, gVisor (if chosen) | about 2 s | about 2 s | Local: OpenSandbox create call measured at 2.0 to 2.2 s [M5]. Cloud inferred [M11] |
 | Sandbox steps (normalise, finish) | 1 to 2 s | 1 to 2 s | Unmeasured |
 | Image edit | 2 to 6 s | 5 to 20 s | Unknown in both [L14, L15] |
-| **One job, no queue** | **about 8 to 15 s** | **about 25 to 35 s cold; 12 to 30 s with a warm sandbox** | Sum of the above |
+| **One job, no queue** | **about 8 to 15 s** | **With Kata: about 25 to 35 s cold; 12 to 30 s with a warm sandbox. With gVisor: about 12 to 30 s without any pool** | Sum of the above |
 
-Local's 20-second sandbox start dominates. The demo app therefore keeps a small pool of
+With Kata, Local's 20-second sandbox start dominates. With gVisor it is about 2 s and the
+pool below is unnecessary, which is one reason gVisor is recommended as the default
+([`sandbox-options.md`](sandbox-options.md)). With Kata, the demo app keeps a small pool of
 pre-created sandboxes (Local: 2) and replaces each one after use; the audience still sees
 one sandbox destroyed and one created per job. At these rates the system serves roughly 4
 to 8 images per minute in Local and 15 to 30 in Cloud; a room of a few hundred people
@@ -362,6 +365,7 @@ decision; the PowerContext image already sets the precedent of building on the n
 | **Privacy of audience faces** | See below |
 | **Abuse**: floods, oversized or malformed uploads, prompt injection | Rate limits and caps (section 4); body size limit; uploads are parsed only inside a sandbox with no egress; the agent has two tools and no credentials; the presenter can pause intake and rotate the event code |
 | **The harness runtime** is slow to start, heavy, or its PowerContext plugin does not load under the SDK | Start the runtime when the demo app starts, not on the first job. Measure memory before choosing the concurrency limit. If the plugin does not load, read and write the turn records through PowerContext's HTTP API from the demo app [L19]. Fallbacks B and C in section 2 |
+| **The sandbox runtime** is weaker or less compatible than assumed | Whichever runtime is chosen is named on the big screen as what it is: a VM (Kata) or a user-space kernel (gVisor), never more. Egress is closed for all of them. Under gVisor, run the demo's sandbox scripts in rehearsal first [M12]; a command sent right after creation is retried [M8] |
 | **A component fails on stage** | Rehearse a ladder: image model down in Cloud, switch the `image-edit` route to the external API; harness fails, show the recorded run |
 | **Recorded fallback** | Record one complete run in rehearsal: the phone, the wall and the infrastructure view. The big-screen page has a replay mode that shows stored results and their recorded events, **labelled "recorded"**. Never present the replay as live |
 
@@ -412,6 +416,9 @@ here is legal advice.
 9. **The recorded fallback:** who records it and when.
 10. **Experiment changes** in `experiments/README.md`, in particular that experiment 1
     gains a third GPU tenant.
+
+The default sandbox runtime and the sandbox manager are open decisions with a
+recommendation in [`sandbox-options.md`](sandbox-options.md), section 4.
 
 Decisions about where it runs (VM route, image provider, context length under the decided
 GPU budget) are listed in

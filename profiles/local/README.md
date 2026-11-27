@@ -2,7 +2,9 @@
 
 The **Local** deployment option: the stack on the owner's Mac Mini (Apple M4, 16 GB, no
 NVIDIA GPU), as the low-cost entry. One K3s node in a Lima VM with nested virtualization,
-so that sandbox pods are still Kata VMs.
+so that sandbox pods are still Kata VMs with the default sandbox runtime. With
+`SANDBOX_RUNTIME=gvisor` no nested virtualization is needed and OrbStack is enough
+([`../../docs/sandbox-options.md`](../../docs/sandbox-options.md)).
 
 What differs from `minimal`:
 
@@ -13,7 +15,7 @@ What differs from `minimal`:
 - **llm-d routes to simulators.** `sim-gateway` fronts an `InferencePool` of two
   `llm-d-inference-sim` pods ([`manifests/llm-d-sim.yaml`](manifests/llm-d-sim.yaml)).
   The EPP's decisions are real; the tokens and latencies are synthetic.
-- **Kata needs two overrides** under nested virtualization
+- **Kata, when selected, needs two overrides** under nested virtualization
   ([`kata-values.yaml`](kata-values.yaml)).
 - **Trimmed monitoring and requests**, to fit a 7 GiB VM
   ([`monitoring-values.yaml`](monitoring-values.yaml), [`llm-d-values.yaml`](llm-d-values.yaml),

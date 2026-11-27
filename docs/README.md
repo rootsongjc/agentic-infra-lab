@@ -9,6 +9,9 @@ Design documentation.
 - [deployment-options.md](deployment-options.md): the two options, Local (Mac Mini) and
   Cloud (Vultr): per layer what is real, simulated, substituted or absent; the Local
   memory budget; the Cloud GPU budget with the image model; the local feasibility probe.
+- [sandbox-options.md](sandbox-options.md): the runtime under the sandbox (Kata, gVisor,
+  runc) and the sandbox manager (OpenSandbox, agent-sandbox) compared, with a
+  recommendation and the open decisions.
 - [demo.md](demo.md): the live photo-editing demo, client to backend: pages, request
   sequence, reachability, risks, privacy, the thin demo app, open decisions.
 - [compatibility.md](compatibility.md): the compatibility matrix for the pinned versions,

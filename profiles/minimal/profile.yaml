@@ -2,12 +2,21 @@
 # UNVALIDATED ON REAL HARDWARE. Steps are in install order; see docs/design.md.
 profile: minimal
 description: CPU + 1 GPU. Inference, execution and context paths. The default.
+# Sandbox runtime: which container runtime OpenSandbox gives sandbox pods. A pluggable choice,
+# not a fixed layer (docs/design.md, section 3.2). The first entry is the default; select
+# another with `make <target> SANDBOX_RUNTIME=<name>`. Steps marked `runtime: [...]` are
+# installed only for those runtimes, and `<runtime>` in a path is replaced by the selection.
+# The default is still `kata`, as before; the recommendation to make `gvisor` the default is
+# an open owner decision (docs/deployment-options.md, section 10).
+sandbox_runtimes: [kata, gvisor, runc]
 steps:
   - {id: namespaces, target: bootstrap, manifests: [components/namespaces/manifests/namespaces.yaml]}
   - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
   - {id: inference-extension-crds, target: bootstrap, crds: gateway-api-inference-extension}
   - {id: kata, target: bootstrap, component: kata-containers, release: kata-deploy, namespace: kube-system,
+     runtime: [kata],
      values: [components/kata/values.yaml]}
+  - {id: gvisor, target: bootstrap, manifests: [components/gvisor/manifests/runtimeclass.yaml], runtime: [gvisor]}
   - {id: hami, target: bootstrap, component: hami, release: hami, namespace: kube-system,
      values: [components/hami/values.yaml]}
   - {id: monitoring, target: deploy, component: monitoring, release: monitoring, namespace: monitoring,
@@ -23,7 +32,8 @@ steps:
   - {id: speech, target: deploy, manifests: [components/vllm/manifests/whisper.yaml]}
   - {id: llm-d, target: deploy, component: llm-d, release: qwen3-4b, namespace: inference,
      values: [components/llm-d/values.yaml]}
+  - {id: sandbox-network-policy, target: deploy, manifests: [components/opensandbox/manifests/sandbox-network-policy.yaml]}
   - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,
      runtime_namespaces: [opensandbox],
-     values: [components/opensandbox/values.yaml]}
+     values: [components/opensandbox/values.yaml, components/opensandbox/runtime-<runtime>.yaml]}
   - {id: powercontext, target: deploy, manifests: [components/powercontext/manifests/powercontext.yaml]}

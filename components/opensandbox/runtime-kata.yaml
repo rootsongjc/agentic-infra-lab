@@ -1,0 +1,39 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/design.md section 3.2. Evidence: docs/compatibility.md, section M.
+#
+# Sandbox runtime: Kata Containers (a QEMU guest per sandbox; needs KVM on the node).
+# Layered on top of components/opensandbox/values.yaml when the profile's sandbox runtime is
+# `kata`. The three runtime-*.yaml files are identical except for [secure_runtime]; the
+# virtual test checks that (check `sandbox-runtime`). `configToml` replaces the chart's
+# complete default config.
+# Every sandbox pod gets RuntimeClass kata-qemu-runtime-rs, installed by the `kata` step.
+opensandbox-server:
+  configToml: |
+    [server]
+    host = "0.0.0.0"
+    port = 80
+    api_key = ""
+
+    [log]
+    level = "INFO"
+
+    [runtime]
+    type = "kubernetes"
+    execd_image = "docker.io/opensandbox/execd:release-1.2.1"
+
+    [kubernetes]
+    kubeconfig_path = ""
+    namespace = "opensandbox"
+    informer_resync_seconds = 300
+    informer_watch_timeout_seconds = 60
+    workload_provider = "batchsandbox"
+    batchsandbox_template_file = "/etc/opensandbox/example.batchsandbox-template.yaml"
+
+    [egress]
+    image = "docker.io/opensandbox/egress:release-1.2.1"
+    mode = "dns+nft"
+
+    [secure_runtime]
+    type = "kata"
+    docker_runtime = "kata-runtime"
+    k8s_runtime_class = "kata-qemu-runtime-rs"

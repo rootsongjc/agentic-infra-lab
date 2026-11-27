@@ -10,6 +10,10 @@ A profile selects which components are deployed. Choose one with
 | [full/](full/) | Cloud | Vultr, CPU + 1 GPU | `minimal` plus kagent and all experiments |
 | [external-api/](external-api/) | - | Vultr, CPU only | No local inference; the model is an external API |
 
+Every profile offers three sandbox runtimes (`sandbox_runtimes` in its `profile.yaml`:
+`kata`, the current default, `gvisor` and `runc`); select one with
+`SANDBOX_RUNTIME=<name>`. See [`../docs/sandbox-options.md`](../docs/sandbox-options.md).
+
 The two deployment options and what each can show are in
 [`../docs/deployment-options.md`](../docs/deployment-options.md). `minimal` and `full`
 carry the image model and speech to text of [`../docs/demo.md`](../docs/demo.md); the

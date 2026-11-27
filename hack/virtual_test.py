@@ -2,8 +2,10 @@
 """Virtual test: paper compatibility checks for the versions pinned in versions.yaml.
 
 Runs without a cluster and without credentials; it needs network access only to fetch
-charts, official manifests, JSON schemas and registry metadata. For every profile it walks the install
-steps in order and checks, per step:
+charts, official manifests, JSON schemas and registry metadata. For every profile, and for
+every sandbox runtime the profile offers (`sandbox_runtimes`; the first is the default, the
+others are reported as `<profile>+<runtime>`), it walks the install steps in order and
+checks, per step:
 
   fetch         the pinned chart / official manifest can be fetched at the pinned version
   kube-version  Chart.yaml kubeVersion constraints (chart and subcharts) accept the pinned
@@ -13,6 +15,9 @@ steps in order and checks, per step:
                 (kubeconform, strict); custom resources validate against the schemas of the
                 CRDs installed by this or an earlier step, never ignored
   crd-versions  every custom resource uses a group/version/kind served by one of those CRDs
+  sandbox-runtime  the OpenSandbox server config a step renders names the selected runtime,
+                and the RuntimeClass it names is created by an earlier step; once per run,
+                the runtime-*.yaml config variants differ only in [secure_runtime]
   namespace     every namespace a step uses (a chart's release namespace, and the namespace
                 of every rendered or hand-written resource) is created by a Namespace object
                 of an earlier step or of the step itself; and no chart renders a Namespace
@@ -43,6 +48,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -86,6 +92,7 @@ class Results:
     """Check results. A check with the same outcome in several profiles is one row."""
 
     def __init__(self) -> None:
+        self.labels: list[str] = []   # every profile/runtime variant of this run
         self.rows: dict[tuple[str, str, str, str], dict] = {}
         self.order: list[tuple[str, str, str, str]] = []
 
@@ -111,7 +118,8 @@ class Results:
         for i, key in enumerate(self.order, 1):
             r = self.rows[key]
             profiles = "-" if r["profiles"] == ["-"] else (
-                "all" if set(r["profiles"]) == set(PROFILES) else ",".join(r["profiles"]))
+                "all" if len(self.labels) > 1 and set(r["profiles"]) == set(self.labels)
+                else ",".join(r["profiles"]))
             table.append([str(i), r["check"], r["subject"], profiles, r["status"], r["detail"]])
         widths = [max(len(row[c]) for row in table) for c in range(len(header) - 1)]
         lines = []
@@ -560,17 +568,113 @@ def kubeconform(binary: str, manifest: Path, docs: list[dict], kube_version: str
     return PASS, "; ".join(parts) or "nothing to validate"
 
 
-def process_profile(profile: str, versions: dict, fetcher: Fetcher, out_dir: Path, tools: dict,
-                    results: Results, images: dict[str, set[str]]) -> None:
+# What each sandbox runtime means for the OpenSandbox server config: (type, RuntimeClass).
+SANDBOX_RUNTIMES = {
+    "kata": ("kata", "kata-qemu-runtime-rs"),
+    "gvisor": ("gvisor", "gvisor"),
+    "runc": ("", None),
+}
+
+
+def profile_variants(profile: str) -> list[tuple[str, str | None]]:
+    """(label, runtime) for the default runtime and every alternative a profile offers."""
+    definition = yaml.safe_load((ROOT / "profiles" / profile / "profile.yaml").read_text())
+    runtimes = definition.get("sandbox_runtimes") or [None]
+    return [(profile if i == 0 else f"{profile}+{rt}", rt) for i, rt in enumerate(runtimes)]
+
+
+def steps_for(definition: dict, runtime: str | None) -> list[dict]:
+    """The steps that apply to a sandbox runtime, with `<runtime>` substituted in paths."""
+    out = []
+    for step in definition["steps"]:
+        if "runtime" in step and runtime not in step["runtime"]:
+            continue
+        step = dict(step)
+        for key in ("values", "manifests"):
+            if key in step:
+                step[key] = [v.replace("<runtime>", runtime or "") for v in step[key]]
+        out.append(step)
+    return out
+
+
+def sandbox_server_configs(docs: list[dict]) -> list[dict]:
+    """Parsed OpenSandbox server config files found in rendered ConfigMaps."""
+    found = []
+    for doc in docs:
+        if doc["kind"] != "ConfigMap":
+            continue
+        for value in (doc.get("data") or {}).values():
+            if isinstance(value, str) and "execd_image" in value and "[kubernetes]" in value:
+                found.append(tomllib.loads(value))
+    return found
+
+
+def check_sandbox_runtime(runtime: str | None, docs: list[dict], runtime_classes: dict[str, str],
+                          results: Results, subject: str, profile: str) -> None:
+    configs = sandbox_server_configs(docs)
+    if not configs:
+        return
+    if runtime not in SANDBOX_RUNTIMES:
+        results.add("sandbox-runtime", subject, FAIL, f"profile selects unknown sandbox runtime {runtime!r}", profile)
+        return
+    want_type, want_class = SANDBOX_RUNTIMES[runtime]
+    for config in configs:
+        secure = config.get("secure_runtime") or {}
+        got_type, got_class = secure.get("type", ""), secure.get("k8s_runtime_class")
+        if got_type != want_type or got_class != want_class:
+            results.add("sandbox-runtime", subject, FAIL,
+                        f"runtime '{runtime}' selected, but the server config has type={got_type!r}, "
+                        f"k8s_runtime_class={got_class!r}", profile)
+        elif want_class and want_class not in runtime_classes:
+            results.add("sandbox-runtime", subject, FAIL,
+                        f"server config names RuntimeClass '{want_class}', which no step up to this one creates",
+                        profile)
+        elif want_class:
+            results.add("sandbox-runtime", subject, PASS,
+                        f"{runtime}: sandbox pods get RuntimeClass {want_class} <- {runtime_classes[want_class]}", profile)
+        else:
+            results.add("sandbox-runtime", subject, PASS, "runc: no [secure_runtime], sandbox pods get no RuntimeClass",
+                        profile)
+
+
+def check_runtime_variants(results: Results) -> None:
+    """The per-runtime OpenSandbox config files must differ only in [secure_runtime]."""
+    base, problems, seen = None, [], []
+    for path in sorted((ROOT / "components" / "opensandbox").glob("runtime-*.yaml")):
+        name = path.stem.removeprefix("runtime-")
+        config = tomllib.loads(yaml.safe_load(path.read_text())["opensandbox-server"]["configToml"])
+        secure = config.pop("secure_runtime", {})
+        seen.append(name)
+        if name not in SANDBOX_RUNTIMES:
+            problems.append(f"{path.name}: unknown runtime")
+        elif (secure.get("type", ""), secure.get("k8s_runtime_class")) != SANDBOX_RUNTIMES[name]:
+            problems.append(f"{path.name}: [secure_runtime] does not describe '{name}'")
+        if base is None:
+            base = config
+        elif config != base:
+            problems.append(f"{path.name}: differs from the others outside [secure_runtime]")
+    if problems or set(seen) != set(SANDBOX_RUNTIMES):
+        problems = problems or [f"expected variants {sorted(SANDBOX_RUNTIMES)}, found {seen}"]
+        results.add("sandbox-runtime", "components/opensandbox/runtime-*.yaml", FAIL, "; ".join(problems)[:260])
+    else:
+        results.add("sandbox-runtime", "components/opensandbox/runtime-*.yaml", PASS,
+                    f"{len(seen)} variants ({', '.join(seen)}) identical except for [secure_runtime]")
+
+
+def process_profile(profile: str, runtime: str | None, label: str, versions: dict, fetcher: Fetcher,
+                    out_dir: Path, tools: dict, results: Results, images: dict[str, set[str]]) -> None:
+    """Walk one profile for one sandbox runtime. `label` is what the result table shows."""
     kube_version = versions["kubernetes_version"]
     definition = yaml.safe_load((ROOT / "profiles" / profile / "profile.yaml").read_text())
-    rendered_dir = out_dir / "rendered" / profile
+    rendered_dir = out_dir / "rendered" / label
     shutil.rmtree(rendered_dir, ignore_errors=True)
     rendered_dir.mkdir(parents=True)
-    crds = CRDIndex(out_dir / "crd-schemas" / profile)
-    namespaces: dict[str, str] = {}   # namespace -> id of the step that creates it
+    crds = CRDIndex(out_dir / "crd-schemas" / label)
+    namespaces: dict[str, str] = {}        # namespace -> id of the step that creates it
+    runtime_classes: dict[str, str] = {}   # RuntimeClass -> id of the step that creates it
+    profile = label                        # result rows are attributed to the variant
 
-    for step in definition["steps"]:
+    for step in steps_for(definition, runtime):
         sid = step["id"]
         rendered: str | None = None
         subject = sid
@@ -647,6 +751,10 @@ def process_profile(profile: str, versions: dict, fetcher: Fetcher, out_dir: Pat
         results.add("schema", subject, status, detail, profile)
 
         check_namespaces(step, docs, namespaces, results, subject, profile)
+        check_sandbox_runtime(runtime, docs, runtime_classes, results, subject, profile)
+        for doc in docs:
+            if doc["kind"] == "RuntimeClass":
+                runtime_classes.setdefault(doc["metadata"]["name"], step["id"])
 
         used, missing = {}, []
         for doc in docs:
@@ -766,12 +874,15 @@ def check_images(versions: dict, images: dict[str, set[str]], results: Results, 
             results.add("image", ref, status, detail)
 
 
-def check_image_platforms(profiles: list[str], versions: dict, images: dict[str, set[str]],
+_PLATFORM_CACHE: dict[str, tuple[set[str] | None, str]] = {}
+
+
+def check_image_platforms(variants: list[tuple[str, str]], versions: dict, images: dict[str, set[str]],
                           results: Results, offline: bool) -> None:
     """For profiles that declare a platform, every image they render must be published for it."""
     unpublished = {ref for comp in versions["components"].values() for ref in comp.get("images_unpublished", [])}
-    for profile in profiles:
-        definition = yaml.safe_load((ROOT / "profiles" / profile / "profile.yaml").read_text())
+    for base, profile in variants:
+        definition = yaml.safe_load((ROOT / "profiles" / base / "profile.yaml").read_text())
         platform = definition.get("platform")
         if not platform:
             continue
@@ -782,7 +893,10 @@ def check_image_platforms(profiles: list[str], versions: dict, images: dict[str,
             elif offline:
                 results.add("image-arch", subject, SKIP, "--skip-images given", profile)
             else:
-                found, reason = image_platforms(ref)
+                # One registry lookup per image, however many profile variants use it.
+                if ref not in _PLATFORM_CACHE:
+                    _PLATFORM_CACHE[ref] = image_platforms(ref)
+                found, reason = _PLATFORM_CACHE[ref]
                 if found is None:
                     results.add("image-arch", subject, SKIP, reason, profile)
                 elif platform in found:
@@ -815,18 +929,24 @@ def main() -> int:
     images: dict[str, set[str]] = {}
     fetcher = Fetcher(out_dir / "cache")
     profiles = PROFILES if args.profile == "all" else [args.profile]
-    for profile in profiles:
-        process_profile(profile, versions, fetcher, out_dir, {"kubeconform": args.kubeconform}, results, images)
+    variants = [(profile, label, runtime) for profile in profiles for label, runtime in profile_variants(profile)]
+    results.labels = [label for _, label, _ in variants]
+    for profile, label, runtime in variants:
+        process_profile(profile, runtime, label, versions, fetcher, out_dir,
+                        {"kubeconform": args.kubeconform}, results, images)
+    check_runtime_variants(results)
     check_declared_ranges(versions, results)
     check_sources(versions, results)
     check_images(versions, images, results, args.skip_images)
-    check_image_platforms(profiles, versions, images, results, args.skip_images)
+    check_image_platforms([(profile, label) for profile, label, _ in variants], versions, images, results,
+                          args.skip_images)
 
     counts = results.counts()
     lines = [
         "Agentic Infra Lab - virtual test (no cluster, no credentials; network only to fetch charts, schemas, registry metadata)",
         f"Kubernetes {versions['kubernetes_version']} (K3s {versions['infrastructure']['k3s']['version']}); "
         f"helm {helm_version}; kubeconform {kc_version}; profiles: {', '.join(profiles)}",
+        "Each profile is checked once per sandbox runtime it offers; '<profile>+<runtime>' is a non-default runtime.",
         "",
         results.render(),
         "",

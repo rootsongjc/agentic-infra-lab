@@ -145,13 +145,20 @@ Notes:
 
 ## 2. Secure Agent Execution
 
-**Research question.** What does running agent-generated code in an on-demand Kata
-Containers sandbox cost in start-up time and resources compared with runc, and does it
-provide the isolation properties the design relies on?
+**Research question.** What does each selectable sandbox runtime (runc, gVisor, Kata
+Containers) cost in start-up time and resources when it runs agent-generated code in an
+on-demand sandbox, and which isolation properties does each provide?
 
-**Hypothesis (untested).** Kata sandboxes start slower and use more memory per sandbox
-than runc sandboxes, pass every isolation check, and the runc baseline fails at least
-the guest-kernel check.
+The runtime under the sandbox is no longer fixed (owner, 2026-11-27: Kata is not
+mandatory; [`../docs/sandbox-options.md`](../docs/sandbox-options.md)). The experiment
+was a two-way comparison of Kata against runc. It is now three-way, and it is what gives
+the choice of default a measured basis: gVisor is recommended on installation effort and
+one local probe, not on numbers from the cloud target.
+
+**Hypothesis (untested).** Start-up time and memory per sandbox rise in the order runc,
+gVisor, Kata. runc fails the kernel-boundary check. gVisor passes it but fails the
+VM-boundary check. Kata passes both. gVisor is slower than both others on work that
+makes many system calls, such as reading and writing image files.
 
 **What the new workload changes.** Each job gets its own sandbox, created when the job
 starts and deleted when it ends, and the first thing that runs in it is the decoding of
@@ -164,11 +171,15 @@ sandboxes is a demo setting; the experiment measures cold starts with the pool o
 and limits; node; OpenSandbox version and configuration; the command executed; no other
 sandboxes running during a timed creation.
 
-**Independent variable.** Container runtime of the sandbox pod.
+**Independent variable.** Container runtime of the sandbox pod: `runc`, `gvisor`, `kata`.
 
-**Baseline.** runc (the cluster's default runtime) versus Kata Containers (treatment).
-Upstream documents runtime selection in OpenSandbox's secure container guide; the exact
-configuration for this lab is TODO.
+**Baseline.** runc (the cluster's default runtime), against gVisor and against Kata
+Containers. The three configurations exist: `make deploy SANDBOX_RUNTIME=<name>` layers
+`components/opensandbox/runtime-<name>.yaml` on the OpenSandbox values, and one
+OpenSandbox server applies one runtime, so the experiment redeploys the server between
+arms (or runs three servers side by side, as upstream's guide describes). Kata needs KVM,
+so its arm runs only on the bare-metal node in Cloud, or under Lima in Local; the runc
+and gVisor arms run anywhere.
 
 **Metrics.**
 
@@ -176,10 +187,11 @@ configuration for this lab is TODO.
 | --- | --- | --- | --- |
 | Cold start to ready (p50, p95) | Time from the create API call until the sandbox is ready | ms | OpenSandbox lifecycle server `opensandbox.sandbox.create.duration` (OTLP histogram, SDK-reported); cross-check: Script |
 | Cold start to first command (p50, p95) | Time from the create API call until the first command has finished executing | ms | Script (client-side timestamps); the execution part alone: OpenSandbox execd `execd.execution.duration` |
-| Memory overhead per sandbox | Memory used by the runtime on top of the workload | bytes | Kata: `kata_shim_pod_overhead_memory_in_bytes` (via kata-monitor). runc: pod total from kubelet cAdvisor `container_memory_working_set_bytes`, compared against the same workload |
-| CPU overhead per sandbox | CPU used by the runtime on top of the workload | percent | Kata: `kata_shim_pod_overhead_cpu` (via kata-monitor). runc: kubelet cAdvisor `container_cpu_usage_seconds_total`, compared against the same workload |
+| Memory overhead per sandbox | Memory used by the runtime on top of the workload | bytes | Kata: `kata_shim_pod_overhead_memory_in_bytes` (via kata-monitor). gVisor: metric name TODO; fallback: Script (resident memory of the sandbox's `runsc` and `gvisor_sentry` processes on the node). runc: pod total from kubelet cAdvisor `container_memory_working_set_bytes`, compared against the same workload |
+| CPU overhead per sandbox | CPU used by the runtime on top of the workload | percent | Kata: `kata_shim_pod_overhead_cpu` (via kata-monitor). gVisor: metric name TODO. runc: kubelet cAdvisor `container_cpu_usage_seconds_total`, compared against the same workload |
 | Teardown time (p50, p95) | Time from the delete API call until the sandbox pod no longer exists | ms | Script (delete call timestamp and Kubernetes API watch); component metric name TODO |
 | Leftover resources | Sandbox pods remaining after the task ends | count | Kubernetes API (Script) |
+| Workload slowdown | Time of the demo's "normalise" script on the fixed test photo, divided by its time under runc | ratio | Script (execution time from OpenSandbox execd `execd.execution.duration`, or client-side) |
 | Sandbox share of a job | Time from job start until the sandbox is ready, divided by the job's total time | ratio | Script (demo app stage timestamps) |
 
 Notes:
@@ -198,6 +210,13 @@ Notes:
 - The same probe saw about 20 s from pod creation to Ready for Kata and under 1 s for
   runc, under nested virtualization on a Mac (row K9). It is recorded as a feasibility
   observation, not as a result of this experiment.
+- A second probe, in an OrbStack machine on the same Mac, saw about 1 s from pod creation
+  to Ready for gVisor and for runc alike, about 2 s for an OpenSandbox create call under
+  gVisor, and about 60 MiB of gVisor processes per sandbox (rows M4, M5). Feasibility
+  observations, on another VM than the Kata figure above, so the two are not a
+  comparison.
+- "Workload slowdown" is new: gVisor's cost is paid per system call rather than at
+  start, so start-up time alone would flatter it.
 - The Kata overhead gauges and the cAdvisor figures are not the same measurement.
   Whether cAdvisor accounts for the Kata VM is unverified, so the comparison method
   must be validated before any overhead number is reported.
@@ -208,14 +227,17 @@ against the cluster by the script.
 
 | Check | Pass condition |
 | --- | --- |
-| Guest kernel | The kernel release seen inside the sandbox differs from the host node's |
+| Kernel boundary | The kernel release seen inside the sandbox differs from the host node's. Expected: runc fails; gVisor passes (it reports its own, `4.19.0-gvisor` in the probe); Kata passes |
+| VM boundary | The sandbox runs as a guest of a hypervisor: a QEMU process for it exists on the node and the sandbox sees no host process or device tree. Expected: only Kata passes. This is what separates "own kernel" from "own machine" |
 | Host filesystem | No host path is mounted or readable from inside the sandbox |
 | Host devices | No host device, including the GPU, is accessible from inside the sandbox |
-| Network egress policy | Destinations outside the allowed set are refused; allowed destinations work |
-| Runtime class | The sandbox pod's `runtimeClassName` is the Kata RuntimeClass |
+| Network egress policy | No destination is reachable from the sandbox; commands through the OpenSandbox server still work. The same `NetworkPolicy` applies to all three runtimes (seen working under gVisor, row M7) |
+| Runtime class | The sandbox pod's `runtimeClassName` is the one of the arm under test (`kata-qemu-runtime-rs`, `gvisor`, or none for runc) |
 | Untrusted input stays inside | A deliberately malformed image is decoded in the sandbox; the failure is contained there and the demo app's process never parses the file |
 
-The exact commands, the allowed egress set and the mechanism enforcing it are TODO.
+The exact commands are TODO. The egress mechanism is a `NetworkPolicy` on the sandbox
+namespace; OpenSandbox's per-sandbox egress sidecar is not used, because it does not work
+under gVisor.
 
 ## 3. Context Continuity
 

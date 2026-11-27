@@ -1,0 +1,25 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test`; applied
+# once in a throwaway OrbStack machine on the Mac Mini (docs/compatibility.md, section M).
+# Design rationale: docs/design.md section 3.8, docs/demo.md section 3.
+#
+# Sandbox pods run code derived from audience input. They get no network egress at all
+# (not even DNS), and accept connections only from the OpenSandbox server, which proxies
+# commands and files to them. Enforced by the NetworkPolicy controller embedded in K3s.
+#
+# This is independent of the sandbox runtime. It replaces OpenSandbox's per-sandbox egress
+# sidecar, which does not work under gVisor; under Kata or runc the sidecar remains
+# available for a finer, per-sandbox allow-list, which this lab does not need.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-isolation
+  namespace: opensandbox
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: opensandbox-system
+  egress: []

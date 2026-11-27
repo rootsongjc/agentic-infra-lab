@@ -38,9 +38,9 @@ two options; see section 8.
 
 | Layer | Cloud | Local | Local in one line |
 | --- | --- | --- | --- |
-| Hardware and hypervisor | Vultr bare metal (KVM) + GPU VM | Mac Mini, Lima VM, nested KVM | **Substituted** |
+| Hardware and hypervisor | Vultr bare metal (KVM) + GPU VM | Mac Mini; a Lima VM with nested KVM for Kata, or OrbStack if the sandbox runtime is gVisor | **Substituted** |
 | Orchestration | K3s v1.37.2+k3s1, two nodes | The same K3s release, one arm64 node [K5] | **Real** |
-| Container runtime for sandboxes | Kata Containers 4.4.0, QEMU guests under KVM | The same Kata release, QEMU guests under nested KVM, with two config overrides [K7, K8] | **Real**, with a caveat on what the isolation proves (section 4) |
+| Sandbox runtime (selectable: Kata, gVisor or runc; section 4) | Kata Containers 4.4.0 by default, QEMU guests under KVM | The same Kata release by default, QEMU guests under nested KVM, with two config overrides [K7, K8]. With gVisor: the same release as Cloud would use, no overrides [M3] | **Real**, with a caveat on what the isolation proves (section 4) |
 | Sandbox management | OpenSandbox 1.2.1 | The same [K10] | **Real** |
 | AI and agent gateway | Agentgateway v1.7.0 | The same; its model backends are outside the cluster [K12] | **Real** |
 | Inference orchestration | llm-d v1.0.0 EPP choosing between two vLLM replicas | The same EPP choosing between two simulators [K13] | **Real routing, simulated backends** |
@@ -59,14 +59,14 @@ two options; see section 8.
 | | Cloud | Local |
 | --- | --- | --- |
 | The live demo end to end | Yes, everything self-hosted | Yes, with the small model on the Mac and image editing at an external provider |
-| Sandbox pods are real VMs (own kernel) | Yes | Yes [K8] |
+| Sandbox pods are real VMs (own kernel) | Yes, with Kata | Yes, with Kata under Lima [K8]. With gVisor in either option: no, a user-space kernel per sandbox [M3] |
 | VM isolation as a security boundary | Yes, on bare metal | Shown, but not claimed: nested virtualization on a desktop OS (section 4) |
 | EPP routing between replicas | Yes, with real load | Yes, but against simulators: decisions are real, latencies are configured numbers [K13, K15] |
 | One GPU shared by quota (HAMi) | Yes | **No** |
 | GPU memory split on the big screen | Yes | **No**. The Local screen shows that panel as "not available in Local" |
 | Model and image quality, latency | Measurable | Not comparable: quantized model on Metal, third-party image model |
 | Experiment 1 (GPU sharing and routing) | All of it, at the decided quotas | Routing mechanics only, labelled simulated. No result from Local counts as an inference measurement |
-| Experiment 2 (secure execution) | Yes | Mechanics yes; timings are for nested virtualization only [K9] |
+| Experiment 2 (secure execution) | Yes: runc, gVisor and Kata | runc and gVisor in OrbStack or Lima; Kata only under Lima, with timings that are for nested virtualization only [K9] |
 | Experiment 3 (context continuity) | Yes | Yes, once PowerContext runs on arm64 [K20] |
 | Cost | Vultr hourly prices (`design.md`) | No cloud spend; the image API is pay-per-use (section 6) |
 
@@ -78,7 +78,7 @@ Containers on macOS run in a Linux VM. The VM route decides whether Kata can wor
 
 | Route | KVM in the guest | Evidence | Verdict |
 | --- | --- | --- | --- |
-| OrbStack 2.2.5 (installed) | **No**. No `/dev/kvm`; the guest kernel logs `kvm [1]: HYP mode not available`; no setting for it | [K3] | Works for K3s, cannot run Kata |
+| OrbStack 2.2.5 (installed) | **No**. No `/dev/kvm`; the guest kernel logs `kvm [1]: HYP mode not available`; no setting for it | [K3] | Works for K3s, cannot run Kata. **Runs gVisor sandboxes** [M3], so it is enough if gVisor is the sandbox runtime |
 | Lima v2.3.0, `vmType: vz`, `nestedVirtualization: true` | **Yes**. `/dev/kvm` present; `kvm [1]: Hyp nVHE mode initialized successfully` | [K2, K4] | **Chosen** |
 | Colima, k3d, kind | Not probed. Colima wraps Lima; k3d and kind run nodes as containers in whichever VM provides Docker, so they inherit that VM's answer | [K26] | Not needed |
 
@@ -86,7 +86,13 @@ The host itself reports nested virtualization as supported
 (`VZGenericPlatformConfiguration.isNestedVirtualizationSupported` is `true` on this M4
 with macOS 27.2 [K2]). Whether a VM exposes it is the VM tool's choice.
 
-**Decision: Lima with the `vz` driver and nested virtualization, running Ubuntu and a
+**The route follows the sandbox runtime.** With Kata, the current default, it has to be
+Lima, as described next. With gVisor, the recommended default
+([`sandbox-options.md`](sandbox-options.md)), OrbStack is enough: an OrbStack machine ran
+K3s `v1.37.2+k3s1`, gVisor and OpenSandbox in a second probe [M3, M5], and nothing would
+need installing beyond what the Mac already has, apart from llama.cpp.
+
+**For Kata: Lima with the `vz` driver and nested virtualization, running Ubuntu and a
 single-node K3s `v1.37.2+k3s1`.** This is the same K3s release and the same install path
 (`get.k3s.io` with a pinned version) as Cloud, so everything from the CRD step on is
 shared.
@@ -129,7 +135,7 @@ Inside the 7 GiB VM, by Kubernetes memory request:
 | of which OpenSandbox server | 256 Mi | 187 Mi | Trimmed from 512 Mi |
 | PowerContext + embedded seekdb | 2048 Mi | **not run** | Request from the shared manifest; real use unknown [K20] |
 | Demo app (not written yet) | 256 Mi | - | Planned. It now also hosts the harness SDK runtime, whose memory is unknown [L32]; this row is a placeholder |
-| Two concurrent Kata sandboxes | 1664 Mi | VM "used" rose by 0.8 GiB; each QEMU process 0.36 GiB resident | 512 Mi limit plus 320 Mi RuntimeClass overhead each |
+| Two concurrent Kata sandboxes | 1664 Mi | VM "used" rose by 0.8 GiB; each QEMU process 0.36 GiB resident | 512 Mi limit plus 320 Mi RuntimeClass overhead each. With gVisor instead: 1024 Mi of requests, and about 60 MiB of runtime per sandbox observed [M4]; kata-monitor's 300 Mi request also goes |
 | **Total requests** | **6024 Mi** | | Leaves about 0.9 GiB of the VM for K3s beyond what requests cover |
 
 **Does the full Local stack fit? Yes, on paper and only with these trims; the margin is
@@ -143,7 +149,8 @@ thin.** What Local drops or trims compared with Cloud:
   charts create `ServiceMonitor` and `PodMonitor` objects, so the operator CRDs are needed
   anyway, and a second monitoring project would break "one layer, one project".
 - **Trimmed requests** for the EPP and the OpenSandbox server.
-- **At most two concurrent sandboxes.** The demo queue enforces it.
+- **At most two concurrent sandboxes.** The demo queue enforces it. (A Kata constraint;
+  gVisor sandboxes are small enough to allow more.)
 
 > **Warning: the budget assumes a dedicated machine.** During the probe the Mac Mini was
 > doing unrelated work and already had 23.7 GB of swap in use. In that state the probe ran
@@ -154,7 +161,14 @@ Unknown until tried: PowerContext's real memory use, and whether its image build
 arm64. `pylibseekdb` 1.4.1.post2 publishes `manylinux_2_28_aarch64` wheels, which is
 necessary but not sufficient [K20].
 
-## 4. Local: Kata on Apple Silicon
+## 4. Local: the sandbox runtime on Apple Silicon
+
+The runtime under the sandbox is selectable: Kata Containers (the current default),
+gVisor, or runc. This section records what was found for Kata, which is the hard case on
+a Mac, and then the lighter alternative. The comparison across both options, and the open
+decision about the default, are in [`sandbox-options.md`](sandbox-options.md).
+
+### Kata
 
 **Nested virtualization works on this M4, and a Kata pod boots**, with two configuration
 overrides. Executed in the probe [K4 to K10]:
@@ -187,14 +201,31 @@ desktop; it says nothing about Kata on bare metal.
   nobody has assessed that combination. Wording to use: "VM-isolated sandbox (nested
   virtualization, demonstration only)".
 
-### Fallback runtime
+### gVisor: the lighter alternative
 
-If Lima is not acceptable, or nested virtualization stops working after a macOS or Lima
-update, the fallback is **runc**: OpenSandbox with `[secure_runtime]` removed, on Lima or
-OrbStack. Every screen and document must then say: **"Local: sandbox pods share the VM's
-kernel. No VM-level isolation. The isolation checklist of experiment 2 is expected to fail
-its guest-kernel check."** gVisor was not evaluated; adding it would put a second project
-in the runtime layer.
+Evaluated after the owner said Kata is not mandatory. gVisor needs no KVM, so it runs
+without nested virtualization. Executed in a second probe, in a throwaway OrbStack
+machine [M3 to M8]:
+
+1. gVisor `release-20261123.1` on K3s `v1.37.2+k3s1`: three files or directories on the
+   node, a containerd drop-in and a `RuntimeClass`. A pod reports the kernel
+   `4.19.0-gvisor`; the node's is OrbStack's [M3].
+2. About 1 s from pod creation to Ready, the same as runc there [M4]; against about 20 s
+   for Kata under Lima [K9].
+3. OpenSandbox 1.2.1 with `type = "gvisor"` created a sandbox, ran a command in it and
+   deleted it; the create call took about 2 s [M5].
+4. OpenSandbox's egress sidecar cannot be used under gVisor [M6]; a Kubernetes
+   `NetworkPolicy` closed egress instead, and was confirmed against a control [M7].
+
+How the documents label it: **"sandbox isolated by a user-space kernel (gVisor)"**. It is
+not a VM, and must not be called one. Not known: whether the demo's image code runs under
+it [M12].
+
+### runc
+
+Always available: OpenSandbox with no `[secure_runtime]`. Every screen and document must
+then say: **"Sandbox pods share the VM's kernel. No isolation beyond a container."** It
+is the baseline of experiment 2 and the last resort, not a way to run the demo.
 
 ## 5. Local: inference
 
@@ -472,8 +503,11 @@ These came out of the probe and touch files that belong to the Cloud design
 
 ## 10. Open decisions for the owner
 
-1. **Local VM route: Lima** (needs installing; gives Kata) or stay on OrbStack with runc
-   and the "no VM isolation" label.
+1. **Default sandbox runtime, and with it the Local VM route.** Recommended: gVisor, on
+   OrbStack, which is already installed. The alternative is Kata on Lima (needs
+   installing; VM-level sandboxes; about 20 s to start one). Details and what each choice
+   changes: [`sandbox-options.md`](sandbox-options.md), section 4, which also holds the
+   decision about the sandbox manager (keep OpenSandbox, or `agent-sandbox`).
 2. **Dedicated Mac for Local demos.** The memory budget does not hold beside the machine's
    current workload.
 3. **External image-editing provider and model** for Local, including its terms for

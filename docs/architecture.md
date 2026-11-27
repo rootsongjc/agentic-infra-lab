@@ -42,7 +42,7 @@ owner decision.
 | Context Runtime | PowerContext | Memory and session context; the harness talks to it directly |
 | Database | seekdb (embedded, preferred) or OceanBase | Storage behind PowerContext |
 | Sandbox Management | OpenSandbox | Creates sandboxes on demand |
-| Container Runtime | Kata Containers | Isolation for sandbox pods only |
+| Sandbox runtime (selectable) | Kata Containers (current default), gVisor, or runc | Isolation for sandbox pods only. A choice per deployment, not a fixed layer; see [`sandbox-options.md`](sandbox-options.md) |
 | Inference Orchestration | llm-d | EPP and basic routing only |
 | Inference Engine | vLLM | Two small replicas of one model. For the demo also Whisper on vLLM and an image model on vLLM-Omni. Local: llama.cpp on the Mac instead |
 | GPU Management | HAMi | Splits the single GPU: two vLLM replicas at 11 GiB, the image model at 18 GiB, speech at 3 GiB (a paper budget). Cloud only |
@@ -102,11 +102,13 @@ editing (`/v1/images/edits`).
 ### Execution
 
 ```text
-Harness -> MCP -> OpenSandbox -> sandbox pod (Kata Containers)
+Harness -> MCP -> OpenSandbox -> sandbox pod (selected sandbox runtime)
 ```
 
 The harness runs code through MCP tools backed by OpenSandbox. OpenSandbox creates a
-sandbox pod on demand, and the pod runs under the Kata Containers runtime. Other pods
+sandbox pod on demand, and the pod runs under the selected sandbox runtime: Kata
+Containers by default, gVisor or runc if chosen. Sandbox pods have no network egress.
+Other pods
 use the default runtime.
 
 ### Context
@@ -138,6 +140,8 @@ and a full logging platform.
 The full list of open decisions is in [`design.md`](design.md), section 9. The ones that
 come from this document:
 
+- Which sandbox runtime is the default, and whether OpenSandbox stays the sandbox
+  manager ([`sandbox-options.md`](sandbox-options.md), section 4).
 - How audience phones reach the demo ([`demo.md`](demo.md), section 4).
 - Whether the harness SDK release that exists works with the PowerContext plugin, which
   was accepted against another release ([`demo.md`](demo.md), section 2). Where the

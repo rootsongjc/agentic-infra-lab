@@ -43,37 +43,10 @@ opensandbox-server:
       limits:
         cpu: "1"
         memory: 2Gi
-  # Replaces the chart's complete default config. [secure_runtime] makes every sandbox pod
-  # this server creates use the kata-qemu-runtime-rs RuntimeClass (docs/guides/secure-container.md).
-  configToml: |
-    [server]
-    host = "0.0.0.0"
-    port = 80
-    api_key = ""
-
-    [log]
-    level = "INFO"
-
-    [runtime]
-    type = "kubernetes"
-    execd_image = "docker.io/opensandbox/execd:release-1.2.1"
-
-    [kubernetes]
-    kubeconfig_path = ""
-    namespace = "opensandbox"
-    informer_resync_seconds = 300
-    informer_watch_timeout_seconds = 60
-    workload_provider = "batchsandbox"
-    batchsandbox_template_file = "/etc/opensandbox/example.batchsandbox-template.yaml"
-
-    [egress]
-    image = "docker.io/opensandbox/egress:release-1.2.1"
-    mode = "dns+nft"
-
-    [secure_runtime]
-    type = "kata"
-    docker_runtime = "kata-runtime"
-    k8s_runtime_class = "kata-qemu-runtime-rs"
+  # `configToml` (the server's complete config file, including which container runtime
+  # sandbox pods get) is not set here. It comes from exactly one of runtime-kata.yaml,
+  # runtime-gvisor.yaml or runtime-runc.yaml, layered on top of this file by the profile
+  # step according to the selected sandbox runtime (docs/design.md, section 3.2).
 
 ingress-gateway:
   enabled: false

@@ -3,10 +3,11 @@
 Status: **paper check, plus one local feasibility probe.** Nothing in this document has run
 on a GPU or on the Vultr target. Sections A to J record what upstream sources and the
 offline virtual test say about the versions pinned in
-[`../versions.yaml`](../versions.yaml), looked up on 2026-11-26. Sections K and L, added on
+[`../versions.yaml`](../versions.yaml), looked up on 2026-11-26. Sections K, L and M, added on
 2026-11-27, cover the Local option ([`deployment-options.md`](deployment-options.md)) and
-the photo-editing demo ([`demo.md`](demo.md)); some K rows were executed once on the
-owner's Mac Mini, under nested virtualization on arm64.
+the photo-editing demo ([`demo.md`](demo.md)) and the sandbox runtime and manager options
+([`sandbox-options.md`](sandbox-options.md)); some K and M rows were executed once on the
+owner's Mac Mini, on arm64.
 
 ## How to read it
 
@@ -17,7 +18,7 @@ one of five statuses:
 | --- | --- |
 | **Verified by source** | An upstream document, chart metadata, release note or source file at the pinned tag states it. Linked. |
 | **Verified by dry-run** | A check in `make virtual-test` executed and passed. The check name is given. This is rendering and schema validation, not a running system. |
-| **Verified by local probe** | A check was executed once on the owner's Mac Mini on 2026-11-27 (a throwaway Lima VM, or a native process), and the observed output is given. Sections K and L only. One run on one arm64 machine: not validation of the Vultr target, and no figure in such a row is a benchmark. |
+| **Verified by local probe** | A check was executed once on the owner's Mac Mini on 2026-11-27 (a throwaway Lima VM or OrbStack machine, or a native process), and the observed output is given. Sections K, L and M only. One run on one arm64 machine: not validation of the Vultr target, and no figure in such a row is a benchmark. |
 | **Inferred** | No source states it directly; it follows from sourced facts by reasoning. The reasoning is given. It may be wrong. |
 | **Unknown** | No evidence was found either way. Listed again under [Unknowns](#unknowns). |
 
@@ -41,7 +42,7 @@ mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama
 | Kubernetes (kubeadm fallback) | `v1.37.3` | - | No |
 | Gateway API CRDs | `v1.6.3` | `standard-install.yaml` | **New pin** (was unpinned) |
 | Gateway API Inference Extension CRDs | `v1.6.2` | `v1-manifests.yaml` | **New pin** (was unpinned) |
-| Kata Containers | `4.4.0` | chart `kata-deploy` 4.4.0 (OCI) | No |
+| Kata Containers (sandbox runtime option, the current default) | `4.4.0` | chart `kata-deploy` 4.4.0 (OCI) | No |
 | HAMi | `v2.11.0` | chart `hami` 2.11.0 | No |
 | vLLM | `v0.31.0` | image `docker.io/vllm/vllm-openai:v0.31.0` | **Yes**, was `v0.34.0` |
 | llm-d | `v1.0.0` | chart `llm-d-router-gateway` v1.0.0 (OCI), EPP image v1.0.0 | No |
@@ -65,6 +66,7 @@ mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama
 | whisper.cpp (`local` host, optional) | `v1.9.6` | host binary; not probed | **New pin** (2026-11-27) |
 | vLLM-Omni (`minimal`, `full`) | `v0.30.0` | image `docker.io/vllm/vllm-omni:v0.30.0` | **New pin** (2026-11-27) |
 | FLUX.2 [klein] 4B (`minimal`, `full`) | HF revision `e7b7dc27...` | - | **New pin** (2026-11-27) |
+| gVisor (sandbox runtime option, all profiles) | `release-20261123.1` | node binaries from the release tarball; no chart, no image | **New pin** (2026-11-27) |
 | Whisper large-v3-turbo (`minimal`, `full`) | HF revision `41f01f3f...` | - | **New pin** (2026-11-27) |
 
 ### Changes from the previous pins and why
@@ -326,6 +328,37 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 | L32 | Startup time and resident memory of the harness SDK runtime, alone and with several concurrent sessions | The runtime wheel is about 95 MiB; nothing else is known | Unknown |
 | L33 | The harness SDK's minimal profile can be run without its local execution tool. Upstream: the profile contains "local execution", "pins `danger-full-access`, so the platform-selected persistent shell can modify any path visible to the runtime; use a disposable checkout or container" | [python-sdk.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/docs/user/guide/python-sdk.md). Whether a profile patch can remove it was not looked up | Unknown |
 
+## M. Sandbox runtime and sandbox manager options
+
+Background for [`sandbox-options.md`](sandbox-options.md). "Local probe" rows in this
+section were executed on 2026-11-27 on the same Mac Mini, in a throwaway **OrbStack
+machine** (Ubuntu 24.04, arm64, OrbStack's kernel `7.2.12-orbstack`, no `/dev/kvm`) with
+K3s `v1.37.2+k3s1`, which was deleted afterwards. The same limits apply as in section K.
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| M1 | OpenSandbox 1.2.1 supports four sandbox runtime settings, chosen per server in its config file: none (runc), `gvisor`, `kata`, `firecracker` | [secure-container.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/secure-container.md), "Supported Runtime Types" and "Key Design Principle" | Verified by source |
+| M2 | Upstream's own overhead figures: gVisor about 10 to 50 ms start and about 50 MB; Kata with QEMU about 500 ms and 20 to 50 MB. These are OpenSandbox's numbers, not measurements of this lab | [secure-container.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/secure-container.md), overview table | Verified by source |
+| M3 | gVisor `release-20261123.1` runs pods on K3s `v1.37.2+k3s1` on arm64 without KVM, in an OrbStack machine. Needed on the node: `runsc`, `containerd-shim-runsc-v1`, the release's `gvisor-bin` directory beside them, the containerd drop-in in `components/gvisor/node/`, and a `RuntimeClass` with handler `runsc` | Pod `Running` with `runtimeClassName: gvisor`; inside it `uname -r` printed `4.19.0-gvisor` and `dmesg` began "Starting gVisor..."; the node's kernel is `7.2.12-orbstack`. Without `gvisor-bin` the pod failed with `sidecar "gvisor_sentry" not usable: stat /usr/local/bin/gvisor-bin/gvisor_sentry` | Verified by local probe |
+| M4 | A gVisor pod is Ready about 1 s after creation there, the same as a runc pod, and costs about 60 MiB of runtime processes | Three gVisor pods: 0.9, 0.9, 1.1 s; one runc pod: 1.1 s; image on the node. `runsc` and `gvisor_sentry` processes for three pods: 180 MiB resident in total. Three samples: not a benchmark | Verified by local probe |
+| M5 | OpenSandbox 1.2.1 works on Kubernetes v1.37.2 with gVisor: create, run a command, delete | With `runtime-gvisor.yaml`: create returned `Running`; pod `runtimeClassName: gvisor`; `uname -r` through the server proxy returned `4.19.0-gvisor`, exit code 0; delete returned 204 and nothing was left. The create call took 2.2 and 2.0 s with images on the node (43 s the first time, including pulls) | Verified by local probe |
+| M6 | Under gVisor, OpenSandbox's egress sidecar cannot be used, and the server refuses a sandbox request that carries a network policy | [secure-container.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/secure-container.md), "Egress Sidecar Incompatible with gVisor"; in the probe such a request returned `SANDBOX::INVALID_PARAMETER: networkPolicy is not compatible with runtime 'gvisor'` | Verified by local probe |
+| M7 | A Kubernetes `NetworkPolicy` in the sandbox namespace, enforced by K3s's built-in controller, closes egress for gVisor sandbox pods while the OpenSandbox server can still reach them | With `sandbox-network-policy.yaml`: `curl http://1.1.1.1` inside a sandbox failed (exit 7) and commands through the server proxy worked. Control with the policy deleted: the same request returned HTTP 301 | Verified by local probe |
+| M8 | A command sent to a sandbox right after its create call reports `Running` can fail; a few seconds later it succeeds | `BACKEND_CONNECTION_FAILED: Could not connect to the backend sandbox <ip>:44772` twice when sent at once; success after a 4 s wait. Seen under gVisor; not tried under the other runtimes | Verified by local probe |
+| M9 | K3s v1.37.2+k3s1 does not register a `runsc` runtime by itself, unlike `nvidia` or `crun` | No `runsc` or gVisor entry in [`runtimes.go`](https://github.com/k3s-io/k3s/blob/v1.37.2%2Bk3s1/pkg/agent/containerd/runtimes.go); the node's RuntimeClass list in the Lima probe had none | Verified by source |
+| M10 | gVisor is built for x86_64 and ARM64 | [gVisor README](https://github.com/google/gvisor#readme); the release publishes `x86_64` and `aarch64` tarballs | Verified by source |
+| M11 | gVisor works the same way on the cloud nodes: x86_64, Ubuntu 24.04, K3s, bare metal or a VM, without KVM | Follows from M3 and M10; the x86_64 build and that kernel were not run | Inferred |
+| M12 | The demo's image-processing code (an image library with native code, reading and writing files) runs under gVisor | Only `uname`, `sleep` and `curl` were run. gVisor does not implement every system call | Unknown |
+| M13 | `kubernetes-sigs/agent-sandbox` exists, is Apache-2.0, and is released: v1.0.12 on 2026-11-20, with a release about every week since October. Its API is `agents.x-k8s.io/v1beta1` | GitHub releases; release manifest `sandbox.yaml`; `kubectl api-resources` in the probe | Verified by source |
+| M14 | agent-sandbox declares no maximum Kubernetes version: it requires 1.25 or later, recommends 1.29 or later, and v1.0.12 is built against `k8s.io/client-go` v0.37.1 | [README.md](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/README.md), "Requirements"; [go.mod](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/go.mod) | Verified by source |
+| M15 | agent-sandbox v1.0.12 runs on K3s v1.37.2 on arm64 and creates a gVisor pod from a `Sandbox` object | Controller `Running`; a `Sandbox` with `runtimeClassName: gvisor` in its pod template was `Ready` 1.6 s after creation; `uname -r` in its pod printed `4.19.0-gvisor`; deleting the `Sandbox` removed the pod. One object; no SDK, router or extension was used | Verified by local probe |
+| M16 | agent-sandbox's controller and router images at v1.0.12 are published for `linux/arm64` and `linux/amd64`; the tag `sandbox-router-go:latest` that the router's deploy manifest references does not exist | Registry manifest lookups at `registry.k8s.io` (the virtual test's own function); [deployment.yaml](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/sandbox-router/deploy/deployment.yaml) | Verified by source |
+| M17 | agent-sandbox has no lifecycle server: sandboxes are Kubernetes objects (`Sandbox`; with the extensions `SandboxTemplate`, `SandboxClaim`, `SandboxWarmPool`). Commands and files go through its SDKs (Python, Go, TypeScript) to a runtime server inside the sandbox image, directly or through a `sandbox-router`. Its repository contains an MCP server that creates sandboxes from a warm pool | [README.md](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/README.md); [Python client README](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/clients/python/agentic-sandbox-client/README.md); [MCP server README](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.12/clients/integrations/mcp-server/README.md); PyPI `k8s-agent-sandbox` 1.0.12 | Verified by source |
+| M18 | agent-sandbox's SDK or MCP server works as the execution path of this demo, with the DeepSeek Harness | No source; nothing beyond M15 was run | Unknown |
+| M19 | gVisor at the pinned release works under K3s's containerd 2.3.7 on the cloud nodes with the same drop-in | M3 used the same K3s release on arm64 | Inferred |
+| M20 | Every profile renders for each of the three sandbox runtimes; the OpenSandbox config names the selected runtime, the `RuntimeClass` it names is created by an earlier step, and the three `runtime-*.yaml` files differ only in `[secure_runtime]` | virtual test `sandbox-runtime`, `render`, `schema`, `namespace` for the 12 profile and runtime variants. It cannot see whether `runsc` is installed on a node | Verified by dry-run |
+| M21 | The three runtimes isolate by different mechanisms: runc by namespaces and cgroups on the shared kernel, gVisor by a user-space kernel that intercepts system calls, Kata by a virtual machine | [secure-container.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/secure-container.md), overview table. How much harder each makes an escape was not assessed by this lab | Verified by source |
+
 ## Unknowns
 
 Each of these needs a real run to settle. None blocks writing the automation; several
@@ -355,6 +388,8 @@ are fallback triggers in [`design.md`](design.md).
 | L15 | External image API prices and latency | Owner reads the chosen provider's price list; a first paid call |
 | L17 | Harness SDK `0.2.2rc2` with the PowerContext plugin | First run of the demo app's agent loop |
 | L32 | Startup time and memory of the harness SDK runtime | Same, measured at 1 and at 4 concurrent sessions |
+| M12 | The demo's image code under gVisor | Run the demo's two sandbox scripts in a gVisor sandbox; possible in the Local option |
+| M18 | agent-sandbox as the demo's execution path | Only if the owner picks it |
 | L33 | Removing the shell tool from the harness SDK profile | Read the bundle reference at the runtime's tag; try a profile patch |
 | L18 | Reliability of the harness loop with Qwen3-4B | Same, over a fixed set of instructions |
 | L20 | Implementation of the keynote demo the owner refers to | Owner, if a reference exists |
@@ -363,11 +398,11 @@ are fallback triggers in [`design.md`](design.md).
 
 <!-- counted by: grep -cE '\| (Verified by source|Verified by dry-run|Verified by local probe|Inferred|Unknown) \|$' -->
 
-| Status | Rows A to J | Rows K and L | All |
+| Status | Rows A to J | Rows K to M | All |
 | --- | --- | --- | --- |
-| Verified by source | 49 | 21 | 70 |
-| Verified by dry-run | 15 | 4 | 19 |
-| Verified by local probe | 0 | 18 | 18 |
-| Inferred | 19 | 7 | 26 |
-| Unknown | 14 | 11 | 25 |
-| **Total** | 97 | 61 | 158 |
+| Verified by source | 49 | 30 | 79 |
+| Verified by dry-run | 15 | 5 | 20 |
+| Verified by local probe | 0 | 25 | 25 |
+| Inferred | 19 | 9 | 28 |
+| Unknown | 14 | 13 | 27 |
+| **Total** | 97 | 82 | 179 |
