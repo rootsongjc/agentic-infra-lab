@@ -333,6 +333,10 @@ evaluated:
     layer: Sandbox Management (not used; the named first fallback if OpenSandbox fails on Kubernetes 1.37, owner decision 2026-11-27)
     repo: https://github.com/kubernetes-sigs/agent-sandbox
     version: "v1.0.12"            # controller ran once in the local probe (compatibility.md, M15)
+  agent-substrate:
+    layer: Sandbox Management and egress control (not used; evaluated in docs/observability-options.md, owner decision pending)
+    repo: https://github.com/agent-substrate/substrate
+    version: "v1.0.1"             # ran once in a local probe (compatibility.md, O15 to O19); no Helm chart
 
 harness:
   deepseek-harness:

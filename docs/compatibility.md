@@ -8,7 +8,9 @@ offline virtual test say about the versions pinned in
 the photo-editing demo ([`demo.md`](demo.md)) and the sandbox runtime and manager options
 ([`sandbox-options.md`](sandbox-options.md)). Section N, added the same day, covers the
 second iteration of the demo: tool calls through Agentgateway, the two staged
-interceptions, tracing and the stage camera. Some K, M and N rows were executed once on
+interceptions, tracing and the stage camera. Section O, also of that day, covers
+[`observability-options.md`](observability-options.md): agent-substrate and the ways to
+get one trace per request. Some K, M, N and O rows were executed once on
 the owner's Mac Mini, on arm64.
 
 ## How to read it
@@ -20,7 +22,7 @@ one of five statuses:
 | --- | --- |
 | **Verified by source** | An upstream document, chart metadata, release note or source file at the pinned tag states it. Linked. |
 | **Verified by dry-run** | A check in `make virtual-test` executed and passed. The check name is given. This is rendering and schema validation, not a running system. |
-| **Verified by local probe** | A check was executed once on the owner's Mac Mini on 2026-11-27 (a throwaway Lima VM or OrbStack machine, or a native process), and the observed output is given. Sections K to N only. One run on one arm64 machine: not validation of the Vultr target, and no figure in such a row is a benchmark. |
+| **Verified by local probe** | A check was executed once on the owner's Mac Mini on 2026-11-27 (a throwaway Lima VM or OrbStack machine, or a native process), and the observed output is given. Sections K to O only. One run on one arm64 machine: not validation of the Vultr target, and no figure in such a row is a benchmark. |
 | **Inferred** | No source states it directly; it follows from sourced facts by reasoning. The reasoning is given. It may be wrong. |
 | **Unknown** | No evidence was found either way. Listed again under [Unknowns](#unknowns). |
 
@@ -407,7 +409,7 @@ named.
 | N10 | With `FailOpen`, a target that is down does not take the others with it, but it can cost time. With the camera and the image target down, `tools/list` returned the sandbox tool alone and a call to the camera tool failed with JSON-RPC `-32603`. A target that refused the connection failed in about 20 ms; a target whose address accepted no connection cost **10 s on every `initialize` and `tools/list`** | Probe; span durations in the trace of that session | Verified by local probe |
 | N11 | The stage-camera tool for Cloud: on a machine on stage, reached by the gateway through an outbound tunnel as a TLS target, with a 2 s connect timeout | Schema-valid (`mcp` step). Never tried. JSON-only responses are chosen because a Quick Tunnel does not carry Server-Sent Events [L22]; whether `tcp.connectTimeout` shortens the 10 s of N10 is not known | Unknown |
 | N12 | Agentgateway's **egress-gateway role** in the keynote is Substrate actor egress. It needs Substrate's control API (`GetActor`, `GetActorEgressPolicy`) and is not available without agent-substrate | [`http/substrate/README.md`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/crates/agentgateway/src/http/substrate/README.md): "Configure `substrateEgressActorResolution` on the CONNECT frontend. Its control API backend handles both `GetActor` ... and `GetActorEgressPolicy`"; the keynote post: "Egress gateway (as part of agent-substrate)" | Verified by source |
-| N13 | Agentgateway could carry sandbox egress without Substrate, as an ordinary forward proxy with an allow-list | The API has a CONNECT frontend mode and a `dynamicForwardProxy` backend ([`FrontendConnect`, `DynamicForwardProxyBackend`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_backend_types.go)). Not designed, not tried; the demo's sandboxes need no egress at all | Unknown |
+| N13 | Agentgateway could carry sandbox egress without Substrate, as an ordinary forward proxy with an allow-list | The API has a CONNECT frontend mode and a `dynamicForwardProxy` backend ([`FrontendConnect`, `DynamicForwardProxyBackend`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_backend_types.go)). Those two were not tried. What was tried later is a plain listener used as an HTTP proxy, which answers for plain HTTP and refuses `CONNECT` [O26]; an allow-list that also covers HTTPS stays open | Unknown |
 | N14 | Routing MCP through the gateway leaves the sandbox `NetworkPolicy` unchanged. The MCP server sits in `opensandbox-system`, which that policy already admits; a new policy admits only the gateway's proxy pods to the MCP server, and another does the same for the demo application | Probe: from a pod in another namespace, connections to the MCP server and to the application stand-in failed, while the same calls through the gateway worked; commands reached the sandbox | Verified by local probe |
 | N15 | The pinned harness can be an MCP client of this endpoint: it connects to a Streamable HTTP URL with configured `headers` and exposes tools as `mcp__<serverName>__<tool>` | [mcp-memory.md](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/docs/user/guide/mcp-memory.md) at the pinned tag. The headers are static configuration | Verified by source |
 | N16 | The harness, through its SDK, calls the three tools through the gateway and Qwen3-4B picks them by their prefixed names | Never run. Adds to L17, L18 and F5 | Unknown |
@@ -464,6 +466,45 @@ named.
 | N52 | The Local option still fits in 16 GB with the three-act demo: 128 Mi more in requests for the OpenSandbox MCP server, and, only when tracing is switched on (it is off by default there), another 128 Mi for Jaeger and a machine ceiling of 6.75 GiB instead of 6.5 | Arithmetic in `deployment-options.md` section 3, from the manifests' requests and N27; the MCP server used 66 Mi and the gateway proxy 35 Mi in the probe. Inherits every unknown of K22 | Inferred |
 | N53 | A proxy setting inherited into the K3s service environment (`HTTP_PROXY`, `HTTPS_PROXY`) stops K3s v1.37.2+k3s1 from starting in an OrbStack machine; with only `CONTAINERD_HTTP_PROXY`, `CONTAINERD_HTTPS_PROXY` and `CONTAINERD_NO_PROXY` set, it starts and pulls images through the proxy | Probe: with the first, K3s restarted in a loop with `failed waiting on CRD 'addons.k3s.cattle.io'`; after a clean install with the second, the node was Ready and system pods ran. Sharpens K24 | Verified by local probe |
 
+## O. Observability options: agent-substrate and the fixes in place
+
+For [`observability-options.md`](observability-options.md). Sources read at the tags named; the probe rows are from two throwaway OrbStack machines on 2026-11-27, deleted afterwards.
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| O1 | agent-substrate is a real upstream project. It is a runtime for sandboxed workloads that maps many "actors" onto fewer warm worker pods with snapshot, suspend and resume; in its words "a low-opinion runtime, not an agent SDK" and "framework and agent harness agnostic" | [README](https://github.com/agent-substrate/substrate/blob/v1.0.1/README.md); [architecture](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/concepts/architecture.md) | Verified by source |
+| O2 | Its releases: v1.0.0 on 2026-11-05 and v1.0.1 on 2026-11-20, Apache-2.0. The README says "the project is VERY young" | [Releases](https://github.com/agent-substrate/substrate/releases); [README](https://github.com/agent-substrate/substrate/blob/v1.0.1/README.md) | Verified by source |
+| O3 | Substrate contains no agent loop and no MCP gateway. It covers sandbox management, the sandbox runtime, per-actor identity, an ingress router and an egress gateway | [overview](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/get-started/overview.md); [architecture](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/concepts/architecture.md) | Verified by source |
+| O4 | Its sandbox classes are gVisor and a microVM class | [sandbox-classes.md](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/reference/sandbox-classes.md); `sandboxconfig-gvisor.yaml` and `sandboxconfig-microvm.yaml.tmpl` in [`manifests/ate-install`](https://github.com/agent-substrate/substrate/blob/v1.0.1/manifests/ate-install) | Verified by source |
+| O5 | Substrate v1.0.1 aims to support the latest stable Kubernetes release and the previous minor. Its cluster script switches on the feature gates `ClusterTrustBundle`, `ClusterTrustBundleProjection` and `PodCertificateRequest` and the API `certificates.k8s.io/v1beta1`. K3s is not documented | [README](https://github.com/agent-substrate/substrate/blob/v1.0.1/README.md), "latest stable release"; [`hack/create-kind-cluster.sh`](https://github.com/agent-substrate/substrate/blob/v1.0.1/hack/create-kind-cluster.sh) | Verified by source |
+| O6 | Its images are published as `ghcr.io/agent-substrate/substrate/<image>:v1.0.1` for amd64 and arm64 | Image index of the published tags, read on 2026-11-27; the arm64 images ran [O15] | Verified by source |
+| O7 | Substrate has no Helm chart. It is installed by `ate-setup`, which is run from a checkout and needs Go; releases ship only the `kubectl-ate` plugin; the manifests are Kustomize | [operator-install.md](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/operator-install.md); [`manifests/ate-install`](https://github.com/agent-substrate/substrate/blob/v1.0.1/manifests/ate-install); release assets | Verified by source |
+| O8 | Substrate needs PostgreSQL (the bundled manifest requests 1 Gi of memory), an object store for snapshots, and its own pod-certificate controller. It does not need kagent or an external identity provider (it ships its own issuer for actor tokens) | [postgres.md](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/postgres.md); [`manifests/ate-install`](https://github.com/agent-substrate/substrate/blob/v1.0.1/manifests/ate-install) (`postgres`, `pod-certificate-controller.yaml`, `ate-idp-server.yaml`); [architecture](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/concepts/architecture.md) | Verified by source |
+| O9 | Egress in Substrate: actor traffic leaves through an egress gateway; an `EgressPolicy` belongs to one actor and is a set of allow rules (`http`, `https` with interception, `tls_passthrough`); without one everything is denied, HTTP with `403`, a name with NXDOMAIN ("Nothing logs the denied name"); nothing applies a policy by default | [network-egress.md](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/network-egress.md); [egress-traffic.md](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/egress-traffic.md); [observability.md](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/observability.md) ("nothing applies one by default today") | Verified by source |
+| O10 | Substrate emits OpenTelemetry traces, metrics and logs with `ate.*` attributes. Traces are head-sampled by default, 10% on the control plane and 1% at the router, parent-based, and the ratio can be overridden with `OTEL_TRACES_SAMPLER`. Upstream lists actor-level correlation as roadmap | [observability.md](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/observability.md) | Verified by source |
+| O11 | Substrate can run Agentgateway instead of Envoy as its router and egress dataplane (`--atenet-dataplane`); that overlay pins Agentgateway `v1.7.0` and runs it standalone from a config file. The egress config sets no tracing policy; the router config samples 1% | [`manifests/ate-install/components/agentgateway`](https://github.com/agent-substrate/substrate/blob/v1.0.1/manifests/ate-install/components/agentgateway), `agentgateway-egress`, `agentgateway-router` | Verified by source |
+| O12 | kagent v1.0.1, pinned here as an optional step of the `full` profile, requires Substrate v1.0.0: its sessions run in Substrate actors. The profile does not install Substrate | [credential-injection.md](https://github.com/kagent-dev/kagent/blob/v1.0.1/docs/architecture/credential-injection.md) ("Kagent requires Substrate v1.0.0"); [configuration-and-compilation.md](https://github.com/kagent-dev/kagent/blob/v1.0.1/docs/architecture/configuration-and-compilation.md). Extends H3 | Verified by source |
+| O13 | kagent v1.0.1 has a telemetry contract: spans `invoke_agent`, `chat <model>`, `execute_tool <tool>` and `a2a.request`; runtimes default to `OTEL_PROPAGATORS=tracecontext`; it documents its own blind spots. It can host its own runtimes, Codex, Claude and bring-your-own images | [telemetry.md](https://github.com/kagent-dev/kagent/blob/v1.0.1/docs/architecture/telemetry.md); [configuration-and-compilation.md](https://github.com/kagent-dev/kagent/blob/v1.0.1/docs/architecture/configuration-and-compilation.md) | Verified by source |
+| O14 | A separate repository, `agent-substrate/env`, offers command execution, file operations and MCP tools on top of Substrate. It is alpha (`v0.0.10`) | [agent-substrate/env](https://github.com/agent-substrate/env), README and releases | Verified by source |
+| O15 | Substrate v1.0.1 installs and runs on K3s v1.37.2+k3s1 on arm64 with the feature gates of O5, with the Agentgateway dataplane and the gVisor class | Probe, OrbStack machine: `ate-setup deploy ate-system --kind --sandbox-classes=gvisor --atenet-dataplane agentgateway` returned 0; 15 pods Running. Without `--kind` it stopped asking for a Google Cloud service account. `--kind` also installs an object store, an OpenTelemetry Collector, Jaeger and Prometheus | Verified by local probe |
+| O16 | Substrate idle with one actor: about 290 Mi in use for its own 12 pods (PostgreSQL 51, object store 75, two API servers 31 each, controller 22, node agent 22, egress 15, router 13, two issuers 10 each, certificate controller 10), about 500 Mi with its telemetry stack. Memory requests: 2304 Mi (PostgreSQL 1024, one worker pod 1024 as set in the probe, node agent 128, Prometheus 128) | Probe: `kubectl top pod` and the pods' requests | Verified by local probe |
+| O17 | An actor runs under gVisor on that cluster: the template snapshot was ready in about 30 s; the first request resumed the actor and returned kernel `4.19.0-gvisor` in 1.07 s; a second actor took 0.30 s to create and 0.68 s to resume. The template image must be pinned by digest | Probe: a `python:3.12-alpine` template with a small HTTP command runner, called through the router | Verified by local probe |
+| O18 | An actor with no `EgressPolicy` cannot reach out: `wget http://1.1.1.1/` got `HTTP/1.1 403 Forbidden`, a name got `bad address`. The egress gateway (Agentgateway) logged the decision with `http.status=403`, `reason=Authorization`, `ate.actor.name`, `ate.atespace` and `error="actor egress policy denied: ... EgressPolicy for actor ... not found"` | Probe: commands run in the actor; the egress pod's log | Verified by local probe |
+| O19 | A request sent to an actor with a `traceparent` is one trace across Substrate: 107 spans from the router (`agentgateway`), `ateapi`, `atelet`, the object-store plugin and the worker for a request that resumed the actor; 2 router spans for a warm request. The actor received a `traceparent` with the same trace id | Probe: the two traces read from the Jaeger that `--kind` installs | Verified by local probe |
+| O20 | A denied egress appears as a span | Not seen and not looked for; the egress config has no tracing policy [O11] | Unknown |
+| O21 | The egress gateway's `agentgateway_requests_total` is available for the denials. In the probe's Prometheus that metric was present for the router only | Not queried on the egress pod | Unknown |
+| O22 | Substrate runs next to this repository's Gateway API CRDs and Agentgateway controller install | Not tried; the probe machine had only Substrate | Unknown |
+| O23 | The DeepSeek Harness runs as a kagent bring-your-own runtime or inside a Substrate actor, and PowerContext's harness plugin works there | Not tried, no source found | Unknown |
+| O24 | A sandbox tool for the agent on Substrate: `agent-substrate/env`, or a server of our own in the actor image reached through the MCP gateway | Not tried. The probe used a stand-in called through Substrate's router | Unknown |
+| O25 | Substrate on x86_64, with more than two actors, under load, with the microVM class, with suspend, an allow rule or credential injection | Not tried | Unknown |
+| O26 | Agentgateway v1.7.0 answers as an HTTP forward proxy on an ordinary `Gateway` listener: a client with `http_proxy` set got `200` for a host name an `HTTPRoute` matches and `404 route not found` for any other; an HTTPS URL got `405` on `CONNECT`. Each is logged and counted (`agentgateway_requests_total` with `reason="NotFound"`, `status="404"`; `method="CONNECT"`, `status="405"`), and the log line carries the trace id that was sent | Probe, second OrbStack machine: K3s v1.37.2+k3s1, this repository's chart and values, one listener, one route, a client pod. The plain-HTTP half of N13; its CONNECT mode and `dynamicForwardProxy` backend were not used | Verified by local probe |
+| O27 | The demo app can make one request one trace without changing the harness: it opens a span per job and starts that job's harness session with a `traceparent` header for the model provider and for each MCP server; the gateway then parents every call of the job under it | The static `headers` fields exist [N44]; the gateway continues an incoming `traceparent` [N33]. Not run with the harness; assumes one session per job | Inferred |
+| O28 | O26 works from an OpenSandbox sandbox under gVisor once the sandbox `NetworkPolicy` allows the gateway's egress listener | The probe's client was an ordinary pod with no policy | Inferred |
+| O29 | vLLM-Omni v0.34.0 can trace: a tracer provider with OTLP export, spans `omni.pipeline` and `omni.stage`, parent taken from captured trace headers; `is_tracing_enabled()` returns whether a provider is set | [`vllm_omni/tracing.py`](https://github.com/vllm-project/vllm-omni/blob/v0.34.0/vllm_omni/tracing.py); [`async_omni.py`](https://github.com/vllm-project/vllm-omni/blob/v0.34.0/vllm_omni/entrypoints/async_omni.py). Compare N40 for v0.30.0 | Verified by source |
+| O30 | OpenTelemetry auto-instrumentation or a sidecar gives useful spans for vLLM-Omni v0.30.0 or OpenSandbox 1.2.1 | Not researched; both would need custom images | Unknown |
+| O31 | The image-edit endpoint of vLLM-Omni v0.34.0 continues an incoming `traceparent` | The files under `entrypoints/openai/images/` and `image_api_utils.py` at the tag do not mention tracing; the path through the engine was not read | Unknown |
+| O32 | Substrate in the Local option adds about 0.75 GiB of memory requests at upstream's values (PostgreSQL 1024 Mi and node agent 128 Mi, against 384 Mi for the OpenSandbox server and MCP server it would replace; worker pods taken as equal to the two sandboxes), which puts the Local total over 16 GiB unless PostgreSQL's request is cut | Arithmetic from O16 and `deployment-options.md` section 3 | Inferred |
+
 ## Unknowns
 
 Each of these needs a real run to settle. None blocks writing the automation; several
@@ -499,23 +540,31 @@ are fallback triggers in [`design.md`](design.md).
 | L18 | Reliability of the harness loop with Qwen3-4B | Same, over a fixed set of instructions |
 | L20 | Implementation of the keynote demo the owner refers to | Owner, if a reference exists |
 | N11 | The stage-camera tool for Cloud, behind a tunnel, and whether a connect timeout bounds a dead target's cost | A rehearsal with the camera tool on a second machine; then stop it and time `tools/list` |
-| N13 | Agentgateway as a plain forward proxy for sandbox egress | Only if a later demo needs sandboxes with partial egress |
 | N16 | The harness calling the three tools through the gateway, with Qwen3-4B | First run of the demo app's agent loop, with L17 and L18 |
 | N43 | PowerContext with and without the tracing ConfigMap | P0 context path, once the image is built |
 | N46 | Tracing in llama.cpp | Read its documentation at the pinned release; only matters for the Local trace view |
 | N49 | What the agents did with the drone in the reference keynote | Watching the recording; does not change the design |
 | N50 | A USB camera from inside the OrbStack machine | Not needed by the design |
 | N51 | Unattended camera capture on macOS | Writing the camera tool; a rehearsal on the stage machine |
+| N13 | Agentgateway's CONNECT mode and `dynamicForwardProxy` backend for sandbox egress, including HTTPS | Only if the owner takes decision 2 of `observability-options.md` further than plain HTTP |
+| O20 | A denied egress as a span in Substrate | Add a tracing policy to its egress config and read the trace; only if V2 is chosen |
+| O21 | The egress gateway's request counter in Substrate's install | Query the egress pod; only if V2 is chosen |
+| O22 | Substrate next to this repository's gateway install | Install both in one probe machine; only if V2 is chosen |
+| O23 | The DeepSeek Harness and the PowerContext plugin on kagent or in a Substrate actor | Only if V2 is chosen |
+| O24 | A sandbox tool on Substrate | Only if V2 is chosen |
+| O25 | Substrate on x86_64, under load, and its features not exercised | Only if V2 is chosen |
+| O30 | Auto-instrumentation or a sidecar for vLLM-Omni and OpenSandbox | Not recommended; only if spans inside those hops are wanted |
+| O31 | Trace context on the image-edit endpoint of vLLM-Omni v0.34.0 | Only if the pin is raised |
 
 ## Counts by status
 
 <!-- counted by: grep -cE '\| (Verified by source|Verified by dry-run|Verified by local probe|Inferred|Unknown) \|$' -->
 
-| Status | Rows A to J | Rows K to M | Rows N | All |
-| --- | --- | --- | --- | --- |
-| Verified by source | 49 | 31 | 22 | 102 |
-| Verified by dry-run | 15 | 5 | 2 | 22 |
-| Verified by local probe | 0 | 26 | 15 | 41 |
-| Inferred | 19 | 10 | 6 | 35 |
-| Unknown | 14 | 13 | 8 | 35 |
-| **Total** | 97 | 85 | 53 | 235 |
+| Status | Rows A to J | Rows K to M | Rows N | Rows O | All |
+| --- | --- | --- | --- | --- | --- |
+| Verified by source | 49 | 31 | 22 | 15 | 117 |
+| Verified by dry-run | 15 | 5 | 2 | 0 | 22 |
+| Verified by local probe | 0 | 26 | 15 | 6 | 47 |
+| Inferred | 19 | 10 | 6 | 3 | 38 |
+| Unknown | 14 | 13 | 8 | 8 | 43 |
+| **Total** | 97 | 85 | 53 | 32 | 267 |

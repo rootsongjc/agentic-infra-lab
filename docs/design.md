@@ -380,7 +380,7 @@ custom image build is acceptable (section 9).
 | Namespace | `kagent` |
 | Values | [`components/kagent/values.yaml`](../components/kagent/values.yaml): default provider `OpenAI` pointed at the in-cluster gateway (`openAI.baseUrl`), model `Qwen/Qwen3-4B` [H1, H2] |
 | Model-provider requirement | An OpenAI-compatible endpoint and an API-key Secret (a placeholder; vLLM does not check it) |
-| Dependencies | **An external PostgreSQL** [H3], which is not part of this lab's stack; the inference path |
+| Dependencies | **An external PostgreSQL** [H3], which is not part of this lab's stack; the inference path. **Found on 2026-11-27: kagent 1.0.1 also requires agent-substrate v1.0.0** [O12], which no profile installs, so this step cannot work as written. An open decision in [`observability-options.md`](observability-options.md), section 9 |
 | Resources | Chart defaults |
 | Verified after install | Controller and UI `Ready`; the default `ModelConfig` is accepted |
 

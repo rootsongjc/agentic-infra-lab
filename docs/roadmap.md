@@ -192,3 +192,8 @@ with every version taken from `versions.yaml`.
 ## P2: kagent / platform
 
 Add kagent as the optional agent control plane (`full` profile).
+
+Blocked as written: kagent 1.0.1 requires agent-substrate, which no profile installs
+([`compatibility.md`](compatibility.md), O12). Whether to drop this phase or install
+agent-substrate is an open decision in
+[`observability-options.md`](observability-options.md), section 9.
