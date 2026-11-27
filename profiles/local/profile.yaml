@@ -17,6 +17,11 @@ platform: linux/arm64
 # Owner decision 2026-11-27: gVisor is the default in every profile; Kata is an opt-in
 # (SANDBOX_RUNTIME=kata, needs KVM on the node); runc is the baseline of experiment 2.
 sandbox_runtimes: [gvisor, kata, runc]
+# Tracing: a second switch, for this profile only, because memory is tight on the Mac Mini
+# (docs/deployment-options.md, section 3). The first entry is the default; switch it off with
+# `make <target> PROFILE=local TRACING=off`. Steps marked `tracing: ["on"]` are then left out,
+# and `tracing_values` are values files layered on only when tracing is on.
+tracing: ["on", "off"]
 steps:
   - {id: namespaces, target: bootstrap, manifests: [components/namespaces/manifests/namespaces.yaml]}
   - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
@@ -26,13 +31,23 @@ steps:
      values: [components/kata/values.yaml, profiles/local/kata-values.yaml]}
   - {id: gvisor, target: bootstrap, manifests: [components/gvisor/manifests/runtimeclass.yaml], runtime: [gvisor]}
   - {id: monitoring, target: deploy, component: monitoring, release: monitoring, namespace: monitoring,
-     values: [components/monitoring/values.yaml, profiles/local/monitoring-values.yaml]}
+     values: [components/monitoring/values.yaml, profiles/local/monitoring-values.yaml],
+     tracing_values: [components/jaeger/grafana-datasource-values.yaml]}
   - {id: scrape-bootstrap, target: deploy, manifests: [profiles/external-api/manifests/scrape-kata.yaml], runtime: [kata]}
   - {id: agentgateway-crds, target: deploy, component: agentgateway, chart: crds, release: agentgateway-crds,
      namespace: agentgateway-system}
   - {id: agentgateway, target: deploy, component: agentgateway, release: agentgateway, namespace: agentgateway-system,
      values: [components/agentgateway/values.yaml]}
   - {id: gateway, target: deploy, manifests: [profiles/local/manifests/gateway.yaml]}
+  - {id: tracing, target: deploy, component: jaeger, release: jaeger, namespace: tracing, tracing: ["on"],
+     values: [components/jaeger/values.yaml, profiles/local/jaeger-values.yaml]}
+  - {id: tracing-wiring, target: deploy, manifests: [components/jaeger/manifests/tracing-wiring.yaml], tracing: ["on"]}
+  # The MCP endpoint of the gateway and the public routes of the demo (docs/demo.md). `unbuilt`
+  # names Services that first-party code will create and that do not exist yet.
+  - {id: mcp, target: deploy, manifests: [profiles/local/manifests/mcp.yaml],
+     unbuilt: [opensandbox-mcp.opensandbox-system, demo-app.demo]}
+  - {id: demo-entry, target: deploy, manifests: [components/demo/manifests/demo-entry.yaml],
+     unbuilt: [demo-app.demo]}
   - {id: llm-d-sim, target: deploy, manifests: [profiles/local/manifests/llm-d-sim.yaml]}
   - {id: llm-d, target: deploy, component: llm-d, release: sim, namespace: inference,
      values: [components/llm-d/values.yaml, profiles/local/llm-d-values.yaml]}

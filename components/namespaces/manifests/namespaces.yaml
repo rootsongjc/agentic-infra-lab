@@ -14,6 +14,11 @@
 #                       that already exists, so components/opensandbox/values.yaml switches
 #                       that off (`base.fastSandbox.namespaces.createSystem: false`).
 #
+#   tracing             Jaeger. Stays empty when tracing is switched off (local profile).
+#   demo                the demo application and its public routes (docs/demo.md). The
+#                       application is not written yet; its routes, rate limit and
+#                       NetworkPolicy already are (components/demo).
+#
 # A profile that does not use one of these (external-api has no workload in `inference`
 # beyond the gateway) just carries an empty namespace. kagent's namespace is in
 # profiles/full/manifests/namespaces.yaml.
@@ -46,3 +51,13 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: powercontext
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tracing
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo

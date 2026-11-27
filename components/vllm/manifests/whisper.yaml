@@ -45,9 +45,13 @@ spec:
             - "--gpu-memory-utilization=0.90"
             - "--disable-access-log-for-endpoints=/health,/metrics,/v1/models"
             - "--shutdown-timeout=45"
+            # Tracing, as in vllm.yaml.
+            - "--otlp-traces-endpoint=http://jaeger.tracing.svc.cluster.local:4317"
           env:
             - name: HF_HOME
               value: /models
+            - name: OTEL_SERVICE_NAME
+              value: vllm-whisper
           ports:
             - name: modelserver
               containerPort: 8000

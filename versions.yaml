@@ -192,7 +192,7 @@ components:
       - docker.io/opensandbox/image-committer:release-1.2.1
     python_packages:
       - "opensandbox==1.2.1"        # SDK
-      - "opensandbox-mcp==1.2.1"    # MCP server, runs on the MacBook
+      - "opensandbox-mcp==1.2.1"    # MCP server (Streamable HTTP), behind Agentgateway; no published image
   kagent:
     layer: Agent Control Plane (optional)
     repo: https://github.com/kagent-dev/kagent
@@ -204,6 +204,18 @@ components:
       crds:
         oci: oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds
         version: "1.0.1"
+  jaeger:
+    layer: Tracing (added 2026-11-27 for the three-act demo; can be switched off in the local profile)
+    repo: https://github.com/jaegertracing/jaeger
+    version: "v2.23.0"
+    # The newest chart and the Jaeger release it ships; no conflict was found. For
+    # reference, llm-d v1.0.0's own tracing recipe ships jaegertracing/jaeger:2.15.0 behind
+    # an OpenTelemetry Collector (guides/recipes/observability/tracing); the lab sends OTLP
+    # to Jaeger directly. Applied once in the local probe (compatibility.md, section N).
+    chart:
+      repo: https://jaegertracing.github.io/helm-charts
+      name: jaeger
+      version: "4.20.1"
   monitoring:
     layer: Metrics (chart)
     repo: https://github.com/prometheus-community/helm-charts

@@ -53,6 +53,20 @@ spec:
             kind: HTTPRoute
           - group: agentgateway.dev
             kind: AgentgatewayModel
+    # The public listener: the only one the audience's phones reach (through the public
+    # entry, docs/demo.md section 4). It accepts routes from the `demo` namespace only, so
+    # the model routes and the MCP route, which live in `inference` and attach to
+    # `default`, are never reachable from outside. Rate limits for the show are on its
+    # routes (components/demo).
+    - name: public
+      port: 8080
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: demo
 ---
 # The small model. llama-server speaks the OpenAI API and checks no key.
 apiVersion: agentgateway.dev/v1alpha1

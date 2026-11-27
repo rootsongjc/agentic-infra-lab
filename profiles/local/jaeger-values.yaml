@@ -1,0 +1,21 @@
+# UNVALIDATED AS A WHOLE. Rendered and schema-checked by `make virtual-test`.
+# Design rationale: docs/deployment-options.md section 3. Evidence: docs/compatibility.md, section N.
+#
+# Layered on top of components/jaeger/values.yaml for the local profile: a smaller trace
+# store and smaller requests, to fit the Mac Mini's memory budget. Only installed when
+# tracing is on (`make <target> PROFILE=local TRACING=off` leaves the whole step out).
+userconfig:
+  extensions:
+    jaeger_storage:
+      backends:
+        memstore:
+          memory:
+            max_traces: 2000
+
+jaeger:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi

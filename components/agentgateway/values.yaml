@@ -16,5 +16,8 @@ monitoring:
   # Needs the Prometheus Operator CRDs (components/monitoring) installed first.
   enabled: true
   serviceMonitor:
+    # Chart default: 15s. The big screen's rate-limit counter (docs/demo.md, section 10)
+    # reads the proxy's request counter through Prometheus; 5s keeps it close to live.
+    interval: 5s
     extraLabels:
       release: monitoring

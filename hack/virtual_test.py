@@ -4,8 +4,10 @@
 Runs without a cluster and without credentials; it needs network access only to fetch
 charts, official manifests, JSON schemas and registry metadata. For every profile, and for
 every sandbox runtime the profile offers (`sandbox_runtimes`; the first is the default, the
-others are reported as `<profile>+<runtime>`), it walks the install steps in order and
-checks, per step:
+others are reported as `<profile>+<runtime>`), it walks the install steps in order. A
+profile that can switch tracing off (`tracing: ["on", "off"]`; the local profile) is walked once
+more with the default runtime and tracing off, reported as `<profile>+notracing`. Checked
+per step:
 
   fetch         the pinned chart / official manifest can be fetched at the pinned version
   kube-version  Chart.yaml kubeVersion constraints (chart and subcharts) accept the pinned
@@ -22,6 +24,17 @@ checks, per step:
                 of every rendered or hand-written resource) is created by a Namespace object
                 of an earlier step or of the step itself; and no chart renders a Namespace
                 that an earlier step already created (Helm refuses to adopt it)
+
+and once per profile variant, over everything it rendered:
+
+  gateway-refs  every Gateway API reference resolves: a route's parent Gateway and listener
+                exist and the listener admits the route's namespace; a route's backend, an
+                AgentgatewayPolicy's target and an MCP target inside the cluster exist. A
+                Service this repository does not create yet (the demo application, the
+                OpenSandbox MCP server) passes only if the step declares it as `unbuilt`
+  tracing       with tracing on, every OTLP endpoint a manifest names is a Service and port
+                the tracing step renders; with tracing off, nothing is rendered into the
+                tracing namespace and no manifest names an endpoint in it
 
 and once per run:
 
@@ -576,20 +589,39 @@ SANDBOX_RUNTIMES = {
 }
 
 
-def profile_variants(profile: str) -> list[tuple[str, str | None]]:
-    """(label, runtime) for the default runtime and every alternative a profile offers."""
+TRACING_NAMESPACE = "tracing"
+
+
+def profile_variants(profile: str) -> list[tuple[str, str | None, str]]:
+    """(label, runtime, tracing) for the default, every other runtime, and tracing off.
+
+    Tracing is a second switch, independent of the runtime. It is `on` unless the profile
+    lists `tracing: ["on", "off"]`; the non-default setting is walked once, with the default runtime.
+    """
     definition = yaml.safe_load((ROOT / "profiles" / profile / "profile.yaml").read_text())
     runtimes = definition.get("sandbox_runtimes") or [None]
-    return [(profile if i == 0 else f"{profile}+{rt}", rt) for i, rt in enumerate(runtimes)]
+    tracing = definition.get("tracing") or ["on"]
+    out = [(profile if i == 0 else f"{profile}+{rt}", rt, tracing[0]) for i, rt in enumerate(runtimes)]
+    for other in tracing[1:]:
+        out.append((f"{profile}+{'notracing' if other == 'off' else 'tracing'}", runtimes[0], other))
+    return out
 
 
-def steps_for(definition: dict, runtime: str | None) -> list[dict]:
-    """The steps that apply to a sandbox runtime, with `<runtime>` substituted in paths."""
+def steps_for(definition: dict, runtime: str | None, tracing: str = "on") -> list[dict]:
+    """The steps that apply to a sandbox runtime and a tracing setting.
+
+    `<runtime>` is substituted in paths; a step marked `tracing: ["on"]` is left out when
+    tracing is off; `tracing_values` are values files layered on only when tracing is on.
+    """
     out = []
     for step in definition["steps"]:
         if "runtime" in step and runtime not in step["runtime"]:
             continue
+        if "tracing" in step and tracing not in step["tracing"]:
+            continue
         step = dict(step)
+        if tracing == "on" and step.get("tracing_values"):
+            step["values"] = list(step.get("values", [])) + list(step["tracing_values"])
         for key in ("values", "manifests"):
             if key in step:
                 step[key] = [v.replace("<runtime>", runtime or "") for v in step[key]]
@@ -661,9 +693,149 @@ def check_runtime_variants(results: Results) -> None:
                     f"{len(seen)} variants ({', '.join(seen)}) identical except for [secure_runtime]")
 
 
-def process_profile(profile: str, runtime: str | None, label: str, versions: dict, fetcher: Fetcher,
+def walk_strings(node):
+    if isinstance(node, dict):
+        for value in node.values():
+            yield from walk_strings(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from walk_strings(item)
+    elif isinstance(node, str):
+        yield node
+
+
+CLUSTER_HOST = re.compile(r"\b([a-z0-9-]+)\.([a-z0-9-]+)\.svc(?:\.cluster\.local)?(?::(\d+))?")
+
+
+def check_tracing(tracing: str, docs: list[dict], results: Results, profile: str) -> None:
+    """OTLP endpoints must point at what the tracing step renders, or at nothing when it is off."""
+    services = {d["metadata"]["name"]: {p.get("port") for p in d.get("spec", {}).get("ports", [])}
+                for d in docs if d["kind"] == "Service"
+                and (d["metadata"].get("namespace") == TRACING_NAMESPACE)}
+    in_namespace = [d for d in docs if (d.get("metadata") or {}).get("namespace") == TRACING_NAMESPACE]
+    refs: dict[tuple[str, int | None], str] = {}
+    for doc in docs:
+        if doc["kind"] in ("CustomResourceDefinition", "Namespace"):
+            continue
+        if (doc.get("metadata") or {}).get("namespace") == TRACING_NAMESPACE:
+            continue
+        for text in walk_strings({k: v for k, v in doc.items() if k != "metadata"}):
+            for name, namespace, port in CLUSTER_HOST.findall(text):
+                if namespace == TRACING_NAMESPACE:
+                    refs[(name, int(port) if port else None)] = f"{doc['kind']}/{doc['metadata']['name']}"
+    subject = "tracing endpoints"
+    if tracing == "off":
+        problems = [f"{len(in_namespace)} object(s) rendered into namespace '{TRACING_NAMESPACE}'"] if in_namespace else []
+        problems += [f"{who} names {name}.{TRACING_NAMESPACE}" for (name, _), who in sorted(refs.items(), key=str)]
+        if problems:
+            results.add("tracing", subject, FAIL, "tracing is off, but " + "; ".join(problems)[:260], profile)
+        else:
+            results.add("tracing", subject, PASS, "tracing off: no tracing backend rendered and no manifest names one",
+                        profile)
+        return
+    if not services:
+        results.add("tracing", subject, FAIL, f"tracing is on, but no Service is rendered in '{TRACING_NAMESPACE}'",
+                    profile)
+        return
+    problems = []
+    for (name, port), who in sorted(refs.items(), key=str):
+        if name not in services:
+            problems.append(f"{who} names Service {name}.{TRACING_NAMESPACE}, which is not rendered")
+        elif port is not None and port not in services[name]:
+            problems.append(f"{who} names {name}.{TRACING_NAMESPACE}:{port}, not a port of that Service")
+    if problems:
+        results.add("tracing", subject, FAIL, "; ".join(problems)[:260], profile)
+    else:
+        shown = ", ".join(sorted({f"{n}:{p}" if p else n for n, p in refs})) or "none"
+        results.add("tracing", subject, PASS,
+                    f"tracing on: {len(refs)} endpoint reference(s) ({shown}) resolve to the rendered Service", profile)
+
+
+def check_gateway_refs(docs: list[dict], unbuilt: set[str], results: Results, profile: str) -> None:
+    """Routes, policies and MCP targets must reference objects the profile renders.
+
+    A dangling reference is not a schema error: the object is accepted and does nothing.
+    `unbuilt` lists Services (`<name>.<namespace>`) that first-party code will create later.
+    """
+    index = {(d["kind"], (d.get("metadata") or {}).get("namespace"), d["metadata"]["name"]): d
+             for d in docs if d.get("metadata", {}).get("name")}
+    problems, counted, pending = [], 0, set()
+
+    def service(name: str, namespace: str, who: str) -> None:
+        if ("Service", namespace, name) in index:
+            return
+        if f"{name}.{namespace}" in unbuilt:
+            pending.add(f"{name}.{namespace}")
+        else:
+            problems.append(f"{who}: Service {name}.{namespace} is not rendered and not declared `unbuilt`")
+
+    for (kind, namespace, name), doc in index.items():
+        who = f"{kind}/{name}"
+        spec = doc.get("spec") or {}
+        if kind == "HTTPRoute":
+            for ref in spec.get("parentRefs", []):
+                if ref.get("kind", "Gateway") != "Gateway":
+                    continue
+                counted += 1
+                gw_ns = ref.get("namespace", namespace)
+                gateway = index.get(("Gateway", gw_ns, ref["name"]))
+                if gateway is None:
+                    problems.append(f"{who}: parent Gateway {ref['name']}.{gw_ns} is not rendered")
+                    continue
+                listeners = gateway["spec"].get("listeners", [])
+                if ref.get("sectionName"):
+                    listeners = [l for l in listeners if l["name"] == ref["sectionName"]]
+                    if not listeners:
+                        problems.append(f"{who}: Gateway {ref['name']} has no listener '{ref['sectionName']}'")
+                        continue
+                admitted = False
+                for listener in listeners:
+                    allowed = (listener.get("allowedRoutes") or {}).get("namespaces") or {}
+                    source = allowed.get("from", "Same")
+                    labels = (allowed.get("selector") or {}).get("matchLabels") or {}
+                    if source == "All" or (source == "Same" and namespace == gw_ns) or (
+                            source == "Selector" and labels.get("kubernetes.io/metadata.name") == namespace):
+                        admitted = True
+                if not admitted:
+                    problems.append(f"{who}: no selected listener of Gateway {ref['name']} admits namespace {namespace}")
+            for rule in spec.get("rules", []):
+                for ref in rule.get("backendRefs", []):
+                    counted += 1
+                    ref_kind, ref_ns = ref.get("kind", "Service"), ref.get("namespace", namespace)
+                    if ref_kind == "Service":
+                        service(ref["name"], ref_ns, who)
+                    elif (ref_kind, ref_ns, ref["name"]) not in index:
+                        problems.append(f"{who}: backend {ref_kind} {ref['name']}.{ref_ns} is not rendered")
+        elif kind == "AgentgatewayPolicy":
+            for ref in spec.get("targetRefs", []):
+                counted += 1
+                if ref["kind"] == "Service":
+                    service(ref["name"], namespace, who)
+                elif (ref["kind"], namespace, ref["name"]) not in index:
+                    problems.append(f"{who}: target {ref['kind']} {ref['name']}.{namespace} is not rendered")
+        elif kind == "AgentgatewayBackend":
+            for target in (spec.get("mcp") or {}).get("targets", []):
+                static = target.get("static") or {}
+                if static.get("backendRef"):
+                    counted += 1
+                    service(static["backendRef"]["name"], namespace, who)
+                match = CLUSTER_HOST.fullmatch(static.get("host", ""))
+                if match:
+                    counted += 1
+                    service(match.group(1), match.group(2), f"{who} target {target['name']}")
+    if not counted:
+        return
+    if problems:
+        results.add("gateway-refs", "routes, policies, MCP targets", FAIL, "; ".join(problems)[:300], profile)
+    else:
+        note = f"; not built yet, declared: {', '.join(sorted(pending))}" if pending else ""
+        results.add("gateway-refs", "routes, policies, MCP targets", PASS,
+                    f"{counted} reference(s) resolve to rendered objects{note}", profile)
+
+
+def process_profile(profile: str, runtime: str | None, tracing: str, label: str, versions: dict, fetcher: Fetcher,
                     out_dir: Path, tools: dict, results: Results, images: dict[str, set[str]]) -> None:
-    """Walk one profile for one sandbox runtime. `label` is what the result table shows."""
+    """Walk one profile for one sandbox runtime and tracing setting. `label` is what the table shows."""
     kube_version = versions["kubernetes_version"]
     definition = yaml.safe_load((ROOT / "profiles" / profile / "profile.yaml").read_text())
     rendered_dir = out_dir / "rendered" / label
@@ -673,8 +845,11 @@ def process_profile(profile: str, runtime: str | None, label: str, versions: dic
     namespaces: dict[str, str] = {}        # namespace -> id of the step that creates it
     runtime_classes: dict[str, str] = {}   # RuntimeClass -> id of the step that creates it
     profile = label                        # result rows are attributed to the variant
+    all_docs: list[dict] = []
+    unbuilt: set[str] = set()
 
-    for step in steps_for(definition, runtime):
+    for step in steps_for(definition, runtime, tracing):
+        unbuilt.update(step.get("unbuilt", []))
         sid = step["id"]
         rendered: str | None = None
         subject = sid
@@ -740,6 +915,13 @@ def process_profile(profile: str, runtime: str | None, label: str, versions: dic
                         "helm template ok with " + (", ".join(step.get("values", [])) or "chart defaults"), profile)
 
         docs = load_docs(rendered)
+        for doc in docs:
+            # A chart may leave metadata.namespace to `helm install --namespace`. The
+            # per-variant checks need it; cluster-scoped kinds just carry an unused value.
+            scoped = dict(doc)
+            if "component" in step and not (doc.get("metadata") or {}).get("namespace"):
+                scoped["metadata"] = {**(doc.get("metadata") or {}), "namespace": step["namespace"]}
+            all_docs.append(scoped)
         target = rendered_dir / f"{sid}.yaml"
         target.write_text(rendered)
         crds.add(docs, sid)
@@ -774,6 +956,9 @@ def process_profile(profile: str, runtime: str | None, label: str, versions: dic
         elif used:
             results.add("crd-versions", subject, PASS,
                         ", ".join(f"{k} <- {v}" for k, v in sorted(used.items()))[:260], profile)
+
+    check_gateway_refs(all_docs, unbuilt, results, profile)
+    check_tracing(tracing, all_docs, results, profile)
 
 
 def check_namespaces(step: dict, docs: list[dict], known: dict[str, str], results: Results,
@@ -929,16 +1114,17 @@ def main() -> int:
     images: dict[str, set[str]] = {}
     fetcher = Fetcher(out_dir / "cache")
     profiles = PROFILES if args.profile == "all" else [args.profile]
-    variants = [(profile, label, runtime) for profile in profiles for label, runtime in profile_variants(profile)]
-    results.labels = [label for _, label, _ in variants]
-    for profile, label, runtime in variants:
-        process_profile(profile, runtime, label, versions, fetcher, out_dir,
+    variants = [(profile, label, runtime, tracing) for profile in profiles
+                for label, runtime, tracing in profile_variants(profile)]
+    results.labels = [label for _, label, _, _ in variants]
+    for profile, label, runtime, tracing in variants:
+        process_profile(profile, runtime, tracing, label, versions, fetcher, out_dir,
                         {"kubeconform": args.kubeconform}, results, images)
     check_runtime_variants(results)
     check_declared_ranges(versions, results)
     check_sources(versions, results)
     check_images(versions, images, results, args.skip_images)
-    check_image_platforms([(profile, label) for profile, label, _ in variants], versions, images, results,
+    check_image_platforms([(profile, label) for profile, label, _, _ in variants], versions, images, results,
                           args.skip_images)
 
     counts = results.counts()
@@ -946,7 +1132,8 @@ def main() -> int:
         "Agentic Infra Lab - virtual test (no cluster, no credentials; network only to fetch charts, schemas, registry metadata)",
         f"Kubernetes {versions['kubernetes_version']} (K3s {versions['infrastructure']['k3s']['version']}); "
         f"helm {helm_version}; kubeconform {kc_version}; profiles: {', '.join(profiles)}",
-        "Each profile is checked once per sandbox runtime it offers; '<profile>+<runtime>' is a non-default runtime.",
+        "Each profile is checked once per sandbox runtime it offers; '<profile>+<runtime>' is a non-default runtime, "
+        "'<profile>+notracing' the default runtime with tracing switched off.",
         "",
         results.render(),
         "",

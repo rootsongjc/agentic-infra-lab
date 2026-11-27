@@ -59,6 +59,13 @@ spec:
           image: powercontext-server:1.6.0-seekdb
           imagePullPolicy: Never
           args: ["server", "run"]
+          # Tracing: present only when the `tracing-wiring` step created this ConfigMap
+          # (components/jaeger/manifests/tracing-wiring.yaml). Without it the server runs
+          # with tracing disabled, its default.
+          envFrom:
+            - configMapRef:
+                name: tracing-env
+                optional: true
           env:
             - name: POWERCONTEXT_SERVER_DATABASE_KIND
               value: seekdb

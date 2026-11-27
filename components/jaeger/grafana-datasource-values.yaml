@@ -1,0 +1,12 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Layered on top of components/monitoring/values.yaml when tracing is on: Grafana gets
+# Jaeger as a data source, so the single Grafana instance can open a trace next to the
+# metrics panels. Grafana's Jaeger data source is built in; no plugin is installed.
+grafana:
+  additionalDataSources:
+    - name: Jaeger
+      uid: jaeger
+      type: jaeger
+      access: proxy
+      url: http://jaeger.tracing.svc.cluster.local:16686
+      editable: false

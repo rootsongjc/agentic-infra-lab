@@ -8,6 +8,10 @@ PROFILES := external-api minimal full local
 # `sandbox_runtimes` in its profile.yaml: gvisor). kata is an opt-in and needs KVM. See docs/sandbox-options.md.
 SANDBOX_RUNTIME ?=
 SANDBOX_RUNTIMES := gvisor kata runc
+# Distributed tracing (Jaeger). Empty means the profile's default, which is on. Only the local
+# profile can switch it off (TRACING=off), to save memory. See docs/deployment-options.md.
+TRACING ?=
+TRACING_MODES := on off
 STUB_TARGETS := provision bootstrap deploy verify demo benchmark destroy
 
 .DEFAULT_GOAL := help
@@ -16,7 +20,7 @@ STUB_TARGETS := provision bootstrap deploy verify demo benchmark destroy
 help:
 	@echo "Agentic Infra Lab (early scaffold: only virtual-test is implemented)"
 	@echo ""
-	@echo "Usage: make <target> [PROFILE=<profile>] [SANDBOX_RUNTIME=<runtime>]"
+	@echo "Usage: make <target> [PROFILE=<profile>] [SANDBOX_RUNTIME=<runtime>] [TRACING=on|off]"
 	@echo ""
 	@echo "Targets:"
 	@echo "  help         Show this help (default)"
@@ -34,10 +38,12 @@ help:
 	@echo ""
 	@echo "Profiles: $(PROFILES)"
 	@echo "Sandbox runtimes: $(SANDBOX_RUNTIMES) (default: gvisor)"
+	@echo "Tracing: $(TRACING_MODES) (default: on; off is accepted for PROFILE=local only)"
 	@echo "Current PROFILE: $(PROFILE)"
 
-# Runs for every profile and every sandbox runtime unless VIRTUAL_TEST_ARGS narrows the
-# profiles. PROFILE and SANDBOX_RUNTIME are not used.
+# Runs for every profile and every sandbox runtime, and for the local profile with tracing
+# off, unless VIRTUAL_TEST_ARGS narrows the profiles. PROFILE, SANDBOX_RUNTIME and TRACING
+# are not used.
 virtual-test:
 	@./hack/virtual-test.sh $(VIRTUAL_TEST_ARGS)
 
@@ -50,5 +56,11 @@ $(STUB_TARGETS):
 	  *" $(SANDBOX_RUNTIME) "*) ;; \
 	  *) [ -z "$(SANDBOX_RUNTIME)" ] || { echo "error: unknown SANDBOX_RUNTIME '$(SANDBOX_RUNTIME)' (expected one of: $(SANDBOX_RUNTIMES))" >&2; exit 2; } ;; \
 	esac
+	@case " $(TRACING_MODES) " in \
+	  *" $(TRACING) "*) ;; \
+	  *) [ -z "$(TRACING)" ] || { echo "error: unknown TRACING '$(TRACING)' (expected one of: $(TRACING_MODES))" >&2; exit 2; } ;; \
+	esac
+	@if [ "$(TRACING)" = "off" ] && [ "$(PROFILE)" != "local" ]; then \
+	  echo "error: TRACING=off is only available with PROFILE=local" >&2; exit 2; fi
 	@echo "error: 'make $@' (PROFILE=$(PROFILE)) is not implemented yet; nothing was done." >&2
 	@exit 1

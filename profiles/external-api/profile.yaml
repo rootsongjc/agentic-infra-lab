@@ -17,13 +17,23 @@ steps:
      values: [components/kata/values.yaml]}
   - {id: gvisor, target: bootstrap, manifests: [components/gvisor/manifests/runtimeclass.yaml], runtime: [gvisor]}
   - {id: monitoring, target: deploy, component: monitoring, release: monitoring, namespace: monitoring,
-     values: [components/monitoring/values.yaml]}
+     values: [components/monitoring/values.yaml, components/jaeger/grafana-datasource-values.yaml]}
   - {id: scrape-bootstrap, target: deploy, manifests: [profiles/external-api/manifests/scrape-kata.yaml], runtime: [kata]}
   - {id: agentgateway-crds, target: deploy, component: agentgateway, chart: crds, release: agentgateway-crds,
      namespace: agentgateway-system}
   - {id: agentgateway, target: deploy, component: agentgateway, release: agentgateway, namespace: agentgateway-system,
      values: [components/agentgateway/values.yaml, profiles/external-api/agentgateway-values.yaml]}
   - {id: gateway, target: deploy, manifests: [profiles/external-api/manifests/gateway.yaml]}
+  # Tracing (Jaeger; docs/design.md section 3.4a). Always on in this profile.
+  - {id: tracing, target: deploy, component: jaeger, release: jaeger, namespace: tracing,
+     values: [components/jaeger/values.yaml]}
+  - {id: tracing-wiring, target: deploy, manifests: [components/jaeger/manifests/tracing-wiring.yaml]}
+  # The MCP endpoint of the gateway and the public routes of the demo (docs/demo.md). `unbuilt`
+  # names Services that first-party code will create and that do not exist yet.
+  - {id: mcp, target: deploy, manifests: [components/agentgateway/manifests/mcp.yaml],
+     unbuilt: [opensandbox-mcp.opensandbox-system, demo-app.demo]}
+  - {id: demo-entry, target: deploy, manifests: [components/demo/manifests/demo-entry.yaml],
+     unbuilt: [demo-app.demo]}
   - {id: sandbox-network-policy, target: deploy, manifests: [components/opensandbox/manifests/sandbox-network-policy.yaml]}
   - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,
      runtime_namespaces: [opensandbox],
