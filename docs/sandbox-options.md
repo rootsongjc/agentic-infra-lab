@@ -1,10 +1,17 @@
 # Sandbox options: the runtime under the sandbox, and the sandbox manager
 
-Status: **comparison and recommendation. Nothing here is decided.** The owner said on
-2026-11-27 that Kata Containers is not mandatory: it is one option, and something lighter
-is acceptable if it is easier to deploy both locally and in the cloud. This document
-compares the choices, with evidence, and recommends. Both final choices are open owner
-decisions (section 4).
+Status: **comparison, and decided.** The owner said on 2026-11-27 that Kata Containers
+is not mandatory, and after reading this comparison decided the same day
+([`design.md`](design.md), section 10):
+
+1. **gVisor is the default sandbox runtime, in Local and in Cloud.** Kata stays as an
+   opt-in (`SANDBOX_RUNTIME=kata`).
+2. **OpenSandbox stays the sandbox manager.** `kubernetes-sigs/agent-sandbox` is the
+   named first fallback if OpenSandbox fails on Kubernetes 1.37.
+3. **`cp-0` stays bare metal until experiment 2 has run**, and is revisited afterwards.
+
+The comparison below is kept as the basis of those decisions. Nothing in it was measured
+on the cloud target.
 
 Bracketed IDs such as [M5] point to rows in [`compatibility.md`](compatibility.md).
 "Local probe" rows were executed once on 2026-11-27 on the owner's Mac Mini, in a
@@ -15,7 +22,7 @@ There are **two separate questions**, on two different layers:
 
 | | Question | Layer | Today |
 | --- | --- | --- | --- |
-| (a) | What isolates a sandbox pod from the node? | Container runtime under the sandbox | Kata Containers |
+| (a) | What isolates a sandbox pod from the node? | Container runtime under the sandbox | gVisor by default; Kata as an opt-in (was: Kata only) |
 | (b) | What creates, runs commands in and deletes sandboxes? | Sandbox management | OpenSandbox |
 
 They are independent: either manager can use any of the runtimes, because the runtime
@@ -67,10 +74,10 @@ not document.
 - Anything on the cloud target: x86_64, Ubuntu 24.04, bare metal or a VM [M11].
 - Behaviour under load or over time.
 
-### Recommendation for (a)
+### Outcome for (a)
 
-**gVisor as the default runtime in both options; Kata as an opt-in; runc only as the
-baseline of experiment 2.** Reasons, in the owner's terms ("lighter, easier to deploy
+**Decided as recommended: gVisor as the default runtime in both options; Kata as an
+opt-in; runc only as the baseline of experiment 2.** Reasons, in the owner's terms ("lighter, easier to deploy
 locally and in the cloud"):
 
 - It is the only choice that is both isolating and installable everywhere: in OrbStack on
@@ -84,7 +91,7 @@ What it costs: a manual install on the node instead of a chart; the egress sidec
 replaced by a `NetworkPolicy`; isolation is a user-space kernel, not a VM; compatibility
 of the demo's code is unverified.
 
-runc is not recommended as the default: it is the easiest, and it gives code derived from
+runc was not recommended as the default: it is the easiest, and it gives code derived from
 audience input the node's kernel.
 
 ## 2. (b) The sandbox manager
@@ -109,9 +116,9 @@ now.
 | Works with the DeepSeek Harness | Inferred for the CLI [F5]; untried through the SDK | Unknown [M18] |
 | What the lab has already written and probed | Values, namespaces, create/command/delete, both runtimes | One `Sandbox` object in a probe |
 
-### Recommendation for (b)
+### Outcome for (b)
 
-**Keep OpenSandbox for now.** It does more of what the demo needs out of the box: a
+**Decided as recommended: keep OpenSandbox.** It does more of what the demo needs out of the box: a
 lifecycle API, command execution in any image, a matching MCP server. The lab's design,
 values and two probes are built on it, and in both probes it ran on Kubernetes 1.37.
 
@@ -119,17 +126,16 @@ agent-sandbox is the stronger candidate on two of the criteria: it has no Kubern
 version gap, and it is the Kubernetes SIG's own API. It would cost the lab a sandbox
 image with a runtime server in it, the router, and a rewrite of the execution path of
 the design. **If the real check of OpenSandbox on 1.37 fails on the cloud cluster (risk
-R2), agent-sandbox becomes the first fallback**, ahead of lowering the Kubernetes
-version.
+R2), agent-sandbox is the first fallback**, by the owner's decision, ahead of lowering
+the Kubernetes version.
 
 ## 3. How the repository is arranged now
 
 The runtime is a **pluggable choice with a default**, not a fixed layer. Nothing was
 removed: Kata's values, its Local overrides and its monitors are all still there.
 
-- Each profile lists `sandbox_runtimes: [kata, gvisor, runc]`. The first is the default.
-  **The default is still `kata`**, as it was before this comparison: changing it is the
-  owner's decision. `make <target> SANDBOX_RUNTIME=gvisor` selects another.
+- Each profile lists `sandbox_runtimes: [gvisor, kata, runc]`. The first is the default:
+  **gVisor**. `make <target> SANDBOX_RUNTIME=kata` selects the opt-in.
 - Steps that belong to one runtime carry `runtime: [...]`: the `kata` step (the
   `kata-deploy` chart) and the `gvisor` step (its `RuntimeClass`). runc needs none.
 - OpenSandbox gets its runtime from one of three small files layered on the shared
@@ -138,16 +144,29 @@ removed: Kata's values, its Local overrides and its monitors are all still there
   [`runtime-runc.yaml`](../components/opensandbox/runtime-runc.yaml).
 - gVisor's node side is in [`components/gvisor/`](../components/gvisor/): what to put on
   the node, the containerd drop-in, the `RuntimeClass`.
+- In Local the default route is an OrbStack machine; the Kata opt-in needs a Lima VM
+  ([`deployment-options.md`](deployment-options.md), section 3).
 - `make virtual-test` renders every profile once per runtime (12 variants) and checks
   that the OpenSandbox config names the selected runtime, that the `RuntimeClass` it names
   is created by an earlier step, and that the three runtime files differ in nothing else
   [M20]. It cannot check that `runsc` is on a node.
 
-## 4. Open decisions for the owner
+## 4. What was decided, and what stays open
 
-| # | Decision | Recommendation | What each choice changes |
+| # | Question | Decided (owner, 2026-11-27) | What it changes |
 | --- | --- | --- | --- |
-| 1 | **Default sandbox runtime** | **gVisor**, for both options | **gVisor:** Local can run in OrbStack, with no Lima and no Kata overrides; sandbox start drops from about 20 s to about 2 s and the warm pool goes; about 60 MiB instead of about 0.4 GiB per sandbox in the Local memory budget. In Cloud the default path no longer needs KVM, so the bare-metal server is needed only if Kata is used; node preparation gains a gVisor install. The demo's wording changes from "VM-isolated" to "isolated by a user-space kernel". To check: the demo's image code under gVisor [M12]. **Kata (status quo):** nothing changes; Local stays on Lima with a 20 s start; Cloud needs bare metal. **runc:** nothing to install anywhere, and no isolation worth the name; the demo could not claim sandboxing |
-| 2 | **Is Kata kept as an opt-in, and where** | Yes: for experiment 2 in Cloud (which then still needs the bare-metal server for that experiment) and, optionally, under Lima in Local | Without it, experiment 2 compares runc with gVisor only, and nothing in the lab shows VM-level isolation. With it, the Cloud topology keeps a bare-metal node at least while that experiment runs |
-| 3 | **Cloud server for `cp-0`** if gVisor becomes the default | Keep bare metal until experiment 2 has run, then decide | A regular cloud VM would be cheaper and is enough for gVisor; it rules Kata out |
-| 4 | **Sandbox manager** | **Keep OpenSandbox**; agent-sandbox as the named fallback if OpenSandbox fails on 1.37 | **OpenSandbox:** no change; G1 stays an accepted gap until tested on the cloud cluster. **agent-sandbox:** G1 disappears; the lab must provide a sandbox image with a runtime server, deploy the router, switch the MCP server and SDK, and redo the execution path in `design.md` and `demo.md`; its API is beta |
+| 1 | Default sandbox runtime | **gVisor**, for both options | Local runs in OrbStack, with no Lima and no Kata overrides; sandbox start is about 2 s instead of about 20 s and the warm pool goes; the Local memory budget loses about 0.9 GiB of requests. In Cloud the default path does not need KVM, and node preparation gains a gVisor install. The demo says "isolated by a user-space kernel", not "VM-isolated" |
+| 2 | Kata | **Kept as an opt-in**, not removed | Experiment 2 still has its VM arm; anyone can select it where KVM exists |
+| 3 | `cp-0` | **Stays bare metal until experiment 2 has run; revisited afterwards** | The Kata arm keeps a node it can run on. A regular instance would be enough for gVisor and cheaper; that is the question to come back to |
+| 4 | Sandbox manager | **OpenSandbox**; agent-sandbox is the named first fallback | No change now. G1 stays an accepted gap until tested on the cloud cluster; if that fails, the execution path is redone on agent-sandbox |
+
+No decision in this document is open any more. What stays **unknown**, and is carried as
+risks in `design.md`:
+
+| Unknown | Rows | Risk | Settled by |
+| --- | --- | --- | --- |
+| Whether the demo's image-processing code runs under gVisor | M12 | R22 | Running the demo's two sandbox scripts in a gVisor sandbox; possible in Local |
+| gVisor on the x86_64 cloud nodes: inferred from the arm64 probe only | M11, M19 | R24 | The early OpenSandbox check on `cp-0` (`roadmap.md`) |
+| A command sent right after a sandbox is created can fail, so the client must retry | M8 | R23 | The demo application; then a run under load |
+| Sandbox egress rests on a `NetworkPolicy`, since OpenSandbox's egress sidecar does not work under gVisor | M6, M7 | R25 | The egress test in `make verify`, on every deployment |
+| Agentgateway to the model on the Mac through OrbStack, and OrbStack at its memory ceiling | M23 | - | Bringing the `local` profile up in OrbStack |

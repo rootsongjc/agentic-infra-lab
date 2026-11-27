@@ -38,20 +38,21 @@ llm-d behind Agentgateway v1.7.0, Kata overhead metrics), on arm64 only.
 
 ## P0: Decisions the next steps wait for
 
-From `deployment-options.md` section 10, `sandbox-options.md` section 4 and `demo.md`
-section 8. The default sandbox runtime decides the Local VM route (OrbStack with gVisor,
-or Lima with Kata), so it comes before bringing Local up. The ones that block
-work: the default sandbox runtime; the external
+From `deployment-options.md` section 10 and `demo.md` section 8. The sandbox questions
+are decided (gVisor by default, OpenSandbox kept, `cp-0` on bare metal for now). The
+ones that block work: the external
 image provider for Local; how audience phones reach the demo; the privacy terms.
 
 ## P0: Local option end to end
 
-Needs no cloud spend, so it can go first. Install llama.cpp on the Mac Mini (and Lima,
-if the sandbox runtime is Kata; with gVisor, OrbStack is enough and the gVisor binaries
-go into its machine),
+Needs no cloud spend, so it can go first. Install llama.cpp on the Mac Mini, create an
+OrbStack machine with K3s and the gVisor binaries (Lima only for the Kata opt-in),
 bring up the `local` profile, build the PowerContext image on arm64 (untried), and run
 one job by hand through every hop of `demo.md` section 3 with a stand-in for the demo
-app. Everything simulated stays labelled as simulated.
+app. Everything simulated stays labelled as simulated. Local is also where the open
+point of the gVisor default is settled first: run the demo's two sandbox scripts (decode
+and normalise an uploaded photo; label and thumbnail the result) in a gVisor sandbox
+(`compatibility.md`, M12).
 
 ## P0: The demo application
 
@@ -66,8 +67,8 @@ before anything is built on top.
 
 ## P0: Infrastructure compatibility
 
-Prove that the base works together: Vultr servers, KVM, Kata Containers, Kubernetes
-and HAMi. This phase decides between K3s and the kubeadm fallback (triggers: R1 in
+Prove that the base works together: Vultr servers, gVisor, Kubernetes and HAMi; and for
+the Kata opt-in, KVM and Kata Containers. This phase decides between K3s and the kubeadm fallback (triggers: R1 in
 `design.md`). It needs the owner's decisions on the GPU plan and region first.
 
 **Early check: OpenSandbox on Kubernetes 1.37 (gap G1).** OpenSandbox 1.2.1 declares
@@ -75,13 +76,16 @@ Kubernetes v1.34 as its maximum; the owner decided on 2026-11-27 to stay on 1.37
 test it for real. Run this as soon as K3s is up on the bare-metal server; it needs no
 GPU, so it does not wait for the GPU plan decision:
 
-1. Install OpenSandbox with the default runtime (no Kata), then create a sandbox, run a
-   command in it, delete it, and confirm the pod is gone. This isolates the Kubernetes
-   version question from Kata.
-2. Repeat with the Kata RuntimeClass once Kata is installed.
+1. Install OpenSandbox with `SANDBOX_RUNTIME=runc`, then create a sandbox, run a command
+   in it, delete it, and confirm the pod is gone. This isolates the Kubernetes version
+   question from the sandbox runtime.
+2. Repeat with gVisor, the default. This is also the first run of gVisor on an x86_64
+   node, which so far is inferred only (`compatibility.md`, M11), and of the egress
+   test under the sandbox `NetworkPolicy`.
+3. Repeat with the Kata opt-in once Kata is installed.
 
-The local probe ran this sequence with Kata on arm64 and it passed (`compatibility.md`,
-K10). That supports the decision but is not this check: it was not the Vultr server.
+The local probes ran this sequence with Kata and with gVisor on arm64 and it passed (`compatibility.md`,
+K10, M5). That supports the decision but is not this check: it was not the Vultr server.
 Two things it found (nothing created the `opensandbox` namespace, and the chart cannot
 adopt a pre-created `opensandbox-system`, K11) are fixed in every profile by a
 `namespaces` step and a chart value; the fix is checked on paper only (F7).
@@ -90,6 +94,9 @@ Until step 1 has passed, OpenSandbox on 1.37 stays Unknown (`compatibility.md`, 
 If it fails with errors that point at the Kubernetes API, the options are, in order:
 
 - a newer OpenSandbox release that raises its declared maximum, if one exists by then;
+- **`kubernetes-sigs/agent-sandbox`**, the first fallback named by the owner on
+  2026-11-27: it declares no Kubernetes maximum and ran on 1.37 in a probe, but the
+  execution path has to be redone for it (`sandbox-options.md`, section 2);
 - report the failure upstream and wait for, or carry, a fix;
 - lower Kubernetes to 1.34, which leaves llm-d's documented range (1.35 to 1.37) and
   therefore needs a new owner decision.
@@ -130,6 +137,10 @@ PowerContext + seekdb + the harness plugin: memory and session handoff, now in t
 of follow-up instructions that continue from the last image.
 
 ## P1: Observability and experiments
+
+Experiment 2 has a consequence beyond its own result: `cp-0` stays bare metal until it
+has run, because its Kata arm needs KVM. **Afterwards, revisit whether `cp-0` needs to be
+bare metal** (owner decision, 2026-11-27); gVisor, the default, does not.
 
 Prometheus, Grafana dashboards and the three experiments in
 [`../experiments/`](../experiments/).

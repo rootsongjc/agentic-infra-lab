@@ -149,11 +149,14 @@ Notes:
 Containers) cost in start-up time and resources when it runs agent-generated code in an
 on-demand sandbox, and which isolation properties does each provide?
 
-The runtime under the sandbox is no longer fixed (owner, 2026-11-27: Kata is not
-mandatory; [`../docs/sandbox-options.md`](../docs/sandbox-options.md)). The experiment
-was a two-way comparison of Kata against runc. It is now three-way, and it is what gives
-the choice of default a measured basis: gVisor is recommended on installation effort and
-one local probe, not on numbers from the cloud target.
+The runtime under the sandbox is selectable, and by owner decision of 2026-11-27 the
+default is gVisor, with Kata as an opt-in
+([`../docs/sandbox-options.md`](../docs/sandbox-options.md)). The experiment was a
+two-way comparison of Kata against runc. It is now three-way, and it is what gives that
+default a measured basis: gVisor was chosen on installation effort and one local probe,
+not on numbers from the cloud target. It also has a consequence for the hardware: the
+owner keeps `cp-0` on bare metal, which only the Kata arm needs, until this experiment
+has run, and revisits that afterwards.
 
 **Hypothesis (untested).** Start-up time and memory per sandbox rise in the order runc,
 gVisor, Kata. runc fails the kernel-boundary check. gVisor passes it but fails the
@@ -173,8 +176,8 @@ sandboxes running during a timed creation.
 
 **Independent variable.** Container runtime of the sandbox pod: `runc`, `gvisor`, `kata`.
 
-**Baseline.** runc (the cluster's default runtime), against gVisor and against Kata
-Containers. The three configurations exist: `make deploy SANDBOX_RUNTIME=<name>` layers
+**Baseline.** runc (the cluster's default runtime, no isolation), against gVisor (the
+lab's default for sandboxes) and against Kata Containers (the opt-in). The three configurations exist: `make deploy SANDBOX_RUNTIME=<name>` layers
 `components/opensandbox/runtime-<name>.yaml` on the OpenSandbox values, and one
 OpenSandbox server applies one runtime, so the experiment redeploys the server between
 arms (or runs three servers side by side, as upstream's guide describes). Kata needs KVM,

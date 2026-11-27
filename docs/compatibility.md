@@ -43,7 +43,7 @@ mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama
 | Kubernetes (kubeadm fallback) | `v1.37.3` | - | No |
 | Gateway API CRDs | `v1.6.3` | `standard-install.yaml` | **New pin** (was unpinned) |
 | Gateway API Inference Extension CRDs | `v1.6.2` | `v1-manifests.yaml` | **New pin** (was unpinned) |
-| Kata Containers (sandbox runtime option, the current default) | `4.4.0` | chart `kata-deploy` 4.4.0 (OCI) | No |
+| Kata Containers (sandbox runtime, opt-in since 2026-11-27) | `4.4.0` | chart `kata-deploy` 4.4.0 (OCI) | No |
 | HAMi | `v2.11.0` | chart `hami` 2.11.0 | No |
 | vLLM | `v0.31.0` | image `docker.io/vllm/vllm-openai:v0.31.0` | **Yes**, was `v0.34.0` |
 | llm-d | `v1.0.0` | chart `llm-d-router-gateway` v1.0.0 (OCI), EPP image v1.0.0 | No |
@@ -66,7 +66,7 @@ mock-device-plugin `v1.0.1`, vLLM-Omni `v0.30.0`, whisper.cpp `v1.9.6` and llama
 | whisper.cpp (`local` host, optional) | `v1.9.6` | host binary; not probed | **New pin** (2026-11-27) |
 | vLLM-Omni (`minimal`, `full`) | `v0.30.0` | image `docker.io/vllm/vllm-omni:v0.30.0` | **New pin** (2026-11-27) |
 | FLUX.2 [klein] 4B (`minimal`, `full`) | HF revision `e7b7dc27...` | - | **New pin** (2026-11-27) |
-| gVisor (sandbox runtime option, all profiles) | `release-20261123.1` | node binaries from the release tarball; no chart, no image | **New pin** (2026-11-27) |
+| gVisor (sandbox runtime, the default in all profiles since 2026-11-27) | `release-20261123.1` | node binaries from the release tarball; no chart, no image | **New pin** (2026-11-27) |
 | Whisper large-v3-turbo (`minimal`, `full`) | HF revision `41f01f3f...` | - | **New pin** (2026-11-27) |
 
 ### Changes from the previous pins and why
@@ -335,7 +335,9 @@ target (A11, B11, E5, E9, E10, E11, F6), whose statuses are left as they were.
 
 ## M. Sandbox runtime and sandbox manager options
 
-Background for [`sandbox-options.md`](sandbox-options.md). "Local probe" rows in this
+Background for [`sandbox-options.md`](sandbox-options.md). Since the owner's decisions of
+2026-11-27 gVisor is the default sandbox runtime, so rows M8, M11 and M12 now concern the
+default path. "Local probe" rows in this
 section were executed on 2026-11-27 on the same Mac Mini, in a throwaway **OrbStack
 machine** (Ubuntu 24.04, arm64, OrbStack's kernel `7.2.12-orbstack`, no `/dev/kvm`) with
 K3s `v1.37.2+k3s1`, which was deleted afterwards. The same limits apply as in section K.
@@ -363,6 +365,8 @@ K3s `v1.37.2+k3s1`, which was deleted afterwards. The same limits apply as in se
 | M19 | gVisor at the pinned release works under K3s's containerd 2.3.7 on the cloud nodes with the same drop-in | M3 used the same K3s release on arm64 | Inferred |
 | M20 | Every profile renders for each of the three sandbox runtimes; the OpenSandbox config names the selected runtime, the `RuntimeClass` it names is created by an earlier step, and the three `runtime-*.yaml` files differ only in `[secure_runtime]` | virtual test `sandbox-runtime`, `render`, `schema`, `namespace` for the 12 profile and runtime variants. It cannot see whether `runsc` is installed on a node | Verified by dry-run |
 | M21 | The three runtimes isolate by different mechanisms: runc by namespaces and cgroups on the shared kernel, gVisor by a user-space kernel that intercepts system calls, Kata by a virtual machine | [secure-container.md](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/guides/secure-container.md), overview table. How much harder each makes an escape was not assessed by this lab | Verified by source |
+| M22 | From a pod on K3s in an OrbStack machine, a process listening only on the Mac's `127.0.0.1` is reachable as `host.orb.internal` | Probe of 2026-11-27 in a throwaway OrbStack machine: the name resolved in a pod and `curl http://host.orb.internal:18080/` returned the body served by a listener bound to `127.0.0.1` on the Mac. K3s alone used 0.95 GiB there | Verified by local probe |
+| M23 | The `local` profile as a whole works in OrbStack as it did under Lima: Agentgateway reaching the native model through `host.orb.internal`, the rest of the stack, and the memory budget under OrbStack's memory ceiling | K12, K13 and K21 were observed under Lima; in OrbStack only M3 to M8, M15 and M22 were. OrbStack's behaviour at a lowered `memory_mib` was not tried | Inferred |
 
 ## Unknowns
 
@@ -393,7 +397,7 @@ are fallback triggers in [`design.md`](design.md).
 | L15 | External image API prices and latency | Owner reads the chosen provider's price list; a first paid call |
 | L17 | Harness SDK `0.2.2rc2` with the PowerContext plugin | First run of the demo app's agent loop |
 | L32 | Startup time and memory of the harness SDK runtime | Same, measured at 1 and at 4 concurrent sessions |
-| M12 | The demo's image code under gVisor | Run the demo's two sandbox scripts in a gVisor sandbox; possible in the Local option |
+| M12 | The demo's image code under gVisor, now the default runtime | Run the demo's two sandbox scripts in a gVisor sandbox; possible in the Local option |
 | M18 | agent-sandbox as the demo's execution path | Only if the owner picks it |
 | L33 | Removing the shell tool from the harness SDK profile | Read the bundle reference at the runtime's tag; try a profile patch |
 | L18 | Reliability of the harness loop with Qwen3-4B | Same, over a fixed set of instructions |
@@ -407,7 +411,7 @@ are fallback triggers in [`design.md`](design.md).
 | --- | --- | --- | --- |
 | Verified by source | 49 | 31 | 80 |
 | Verified by dry-run | 15 | 5 | 20 |
-| Verified by local probe | 0 | 25 | 25 |
-| Inferred | 19 | 9 | 28 |
+| Verified by local probe | 0 | 26 | 26 |
+| Inferred | 19 | 10 | 29 |
 | Unknown | 14 | 13 | 27 |
-| **Total** | 97 | 83 | 180 |
+| **Total** | 97 | 85 | 182 |

@@ -5,9 +5,9 @@
 PROFILE ?= minimal
 PROFILES := external-api minimal full local
 # Container runtime of sandbox pods. Empty means the profile's default (the first entry of
-# `sandbox_runtimes` in its profile.yaml; currently kata). See docs/sandbox-options.md.
+# `sandbox_runtimes` in its profile.yaml: gvisor). kata is an opt-in and needs KVM. See docs/sandbox-options.md.
 SANDBOX_RUNTIME ?=
-SANDBOX_RUNTIMES := kata gvisor runc
+SANDBOX_RUNTIMES := gvisor kata runc
 STUB_TARGETS := provision bootstrap deploy verify demo benchmark destroy
 
 .DEFAULT_GOAL := help
@@ -24,7 +24,7 @@ help:
 	@echo "               validate schemas, CRD versions and image tags. No cluster, no"
 	@echo "               credentials. Proves nothing about GPU, KVM or runtime behaviour."
 	@echo "               Options: VIRTUAL_TEST_ARGS='--profile minimal --skip-images'"
-	@echo "  provision    Create the Vultr servers (local: the Lima VM) [not implemented]"
+	@echo "  provision    Create the Vultr servers (local: the VM)      [not implemented]"
 	@echo "  bootstrap    Install Kubernetes, the sandbox runtime and HAMi [not implemented]"
 	@echo "  deploy       Deploy the components of the profile         [not implemented]"
 	@echo "  verify       Check that every layer is healthy            [not implemented]"
@@ -33,7 +33,7 @@ help:
 	@echo "  destroy      Tear everything down                         [not implemented]"
 	@echo ""
 	@echo "Profiles: $(PROFILES)"
-	@echo "Sandbox runtimes: $(SANDBOX_RUNTIMES) (default: the profile's, currently kata)"
+	@echo "Sandbox runtimes: $(SANDBOX_RUNTIMES) (default: gvisor)"
 	@echo "Current PROFILE: $(PROFILE)"
 
 # Runs for every profile and every sandbox runtime unless VIRTUAL_TEST_ARGS narrows the

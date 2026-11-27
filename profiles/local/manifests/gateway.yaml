@@ -6,7 +6,12 @@
 #
 #   inference-gateway  REAL. Model traffic of the demo. Its backends are outside the cluster:
 #                      - `qwen3-4b`: the small model, a native macOS process on the Mac Mini
-#                        (llama-server on Metal), reached at host.lima.internal:8080;
+#                        (llama-server on Metal), reached at host.orb.internal:8080, the
+#                        Mac as seen from an OrbStack machine (the default route). Under
+#                        Lima, which the Kata opt-in needs, the name is host.lima.internal
+#                        and the baseURL below has to be changed at deploy time. The route
+#                        through Agentgateway was probed under Lima (compatibility K12);
+#                        under OrbStack only pod-to-host reachability was (M22);
 #                      - `image-edit`: the external image-editing API. Provider and model are
 #                        an owner decision (docs/demo.md); `OpenAI` is a placeholder that keeps
 #                        the manifest schema-valid. The Secret `external-image-api` is created
@@ -64,7 +69,7 @@ spec:
   match:
     model: "qwen3-4b"
   provider: OpenAI
-  baseURL: "http://host.lima.internal:8080/v1"
+  baseURL: "http://host.orb.internal:8080/v1"
 ---
 # The external image-editing API (placeholder provider, see the header).
 apiVersion: agentgateway.dev/v1alpha1

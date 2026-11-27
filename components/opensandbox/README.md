@@ -2,8 +2,8 @@
 
 [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) is the Sandbox
 Management layer. It creates sandboxes on demand for code the agent runs through MCP.
-Which container runtime sandbox pods get is selectable: Kata Containers (the current
-default), gVisor or runc. `values.yaml` is common to all three; exactly one of
+Which container runtime sandbox pods get is selectable: gVisor (the default),
+Kata Containers (opt-in) or runc. `values.yaml` is common to all three; exactly one of
 `runtime-kata.yaml`, `runtime-gvisor.yaml` and `runtime-runc.yaml` is layered on top of
 it and carries the server's config file. `manifests/sandbox-network-policy.yaml` closes
 network egress for sandbox pods whatever the runtime. See

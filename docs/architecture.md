@@ -28,9 +28,11 @@ as the record of the earlier shape with the changes marked:
   it cannot take bare-metal workers.
 
 The control plane is a single replica and there is no high availability. The proposed
-split (a bare-metal server for the control plane and the Kata sandboxes, a Cloud GPU
-instance for inference) is in [`design.md`](design.md); the plans themselves are still an
-owner decision.
+split (a bare-metal server for the control plane and the sandboxes, a Cloud GPU instance
+for inference) is in [`design.md`](design.md); the plans themselves are still an owner
+decision. The default sandbox runtime, gVisor, does not need bare metal; the owner
+decided to keep `cp-0` on bare metal until experiment 2 has run, because the Kata opt-in
+needs KVM, and to revisit it afterwards.
 
 ## Layers
 
@@ -42,13 +44,13 @@ owner decision.
 | Context Runtime | PowerContext | Memory and session context; the harness talks to it directly |
 | Database | seekdb (embedded, preferred) or OceanBase | Storage behind PowerContext |
 | Sandbox Management | OpenSandbox | Creates sandboxes on demand |
-| Sandbox runtime (selectable) | Kata Containers (current default), gVisor, or runc | Isolation for sandbox pods only. A choice per deployment, not a fixed layer; see [`sandbox-options.md`](sandbox-options.md) |
+| Sandbox runtime (selectable) | gVisor (default), Kata Containers (opt-in), or runc | Isolation for sandbox pods only. Decided on 2026-11-27; see [`sandbox-options.md`](sandbox-options.md) |
 | Inference Orchestration | llm-d | EPP and basic routing only |
 | Inference Engine | vLLM | Two small replicas of one model. For the demo also Whisper on vLLM and an image model on vLLM-Omni. Local: llama.cpp on the Mac instead |
 | GPU Management | HAMi | Splits the single GPU: two vLLM replicas at 11 GiB, the image model at 18 GiB, speech at 3 GiB (a paper budget). Cloud only |
 | Orchestration | Kubernetes (K3s) | Runs everything in the cluster |
 | Metrics | Prometheus + Grafana | Short retention; preset dashboards |
-| Cloud | Vultr | Servers. Local: a Lima VM on the Mac Mini |
+| Cloud | Vultr | Servers. Local: an OrbStack machine on the Mac Mini (a Lima VM for the Kata opt-in) |
 
 One piece is not an upstream project: the thin demo application (phone page, big-screen
 page, queue). It is the only new code the lab writes; see [`demo.md`](demo.md), section 6.
@@ -106,8 +108,8 @@ Harness -> MCP -> OpenSandbox -> sandbox pod (selected sandbox runtime)
 ```
 
 The harness runs code through MCP tools backed by OpenSandbox. OpenSandbox creates a
-sandbox pod on demand, and the pod runs under the selected sandbox runtime: Kata
-Containers by default, gVisor or runc if chosen. Sandbox pods have no network egress.
+sandbox pod on demand, and the pod runs under the selected sandbox runtime: gVisor by
+default, Kata Containers as an opt-in. Sandbox pods have no network egress.
 Other pods
 use the default runtime.
 
@@ -140,8 +142,6 @@ and a full logging platform.
 The full list of open decisions is in [`design.md`](design.md), section 9. The ones that
 come from this document:
 
-- Which sandbox runtime is the default, and whether OpenSandbox stays the sandbox
-  manager ([`sandbox-options.md`](sandbox-options.md), section 4).
 - How audience phones reach the demo ([`demo.md`](demo.md), section 4).
 - Also a measurement, not a decision: whether the pinned harness SDK release works with
   the PowerContext plugin, which was accepted against another release
@@ -152,7 +152,7 @@ come from this document:
   2026-11-27 ([`design.md`](design.md), sections 6 and 10).
 - Whether MCP traffic to OpenSandbox transits Agentgateway or goes directly.
 - Server plans. [`design.md`](design.md) proposes that the bare-metal node hosts the Kata
-  sandbox pods (Kata needs KVM); the GPU plan and region are open because the L40S plan
+  sandbox pods (kept on bare metal for the Kata opt-in, to be revisited after experiment 2); the GPU plan and region are open because the L40S plan
   was not listed as available when checked.
 - Whether `kubectl port-forward` is the path from the harness to in-cluster services
   (assumed above, not confirmed), and how the Kubernetes API port is made reachable

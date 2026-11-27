@@ -32,7 +32,7 @@ destroyed repeatedly.
 | Small model | Runs natively on macOS | Two vLLM replicas sharing the GPU through HAMi |
 | Image editing | An external API | A self-hosted open-weight model on the same GPU |
 | Not available | HAMi and GPU sharing; inference routing runs against simulators | - |
-| Sandbox runtime | Kata under Lima (default), or gVisor under OrbStack | Kata on bare metal (default), or gVisor |
+| Sandbox runtime | gVisor, in OrbStack (default). Opt-in: Kata, which needs a Lima VM | gVisor (default). Opt-in: Kata on the bare-metal node |
 | Profile | `local` | `minimal`, `full` |
 
 What is real, simulated, substituted or absent in each, layer by layer, is in
@@ -41,8 +41,8 @@ What is real, simulated, substituted or absent in each, layer by layer, is in
 ## Design principles
 
 - **One Layer, One Project**: each layer of the stack is filled by exactly one project.
-  One exception, by the owner's direction: the runtime under the sandbox is a selectable
-  option with a default.
+  One exception, by the owner's decision: the runtime under the sandbox is selectable,
+  with gVisor as the default and Kata as an opt-in.
 - **Minimal Integration**: official integrations, standard protocols and Helm charts; no custom adapters.
 - **Small Footprint**: one GPU, a single-replica control plane, no high availability.
 - **Reproducibility First**: pinned versions, automated deploy and destroy.
@@ -59,13 +59,13 @@ What is real, simulated, substituted or absent in each, layer by layer, is in
 | Context Runtime | [PowerContext](https://github.com/oceanbase/powercontext) | Single instance, accessed directly by the harness |
 | Database | [seekdb](https://github.com/oceanbase/seekdb) / [OceanBase](https://github.com/oceanbase/oceanbase) | Embedded seekdb preferred |
 | Sandbox Management | [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) | Sandboxes created on demand |
-| Sandbox runtime (selectable) | [Kata Containers](https://github.com/kata-containers/kata-containers) (current default), [gVisor](https://github.com/google/gvisor), or runc | Only for sandbox pods. Kata is not mandatory: the runtime is a choice per deployment, `SANDBOX_RUNTIME=kata\|gvisor\|runc`. gVisor is recommended as the default; the decision is open ([`docs/sandbox-options.md`](docs/sandbox-options.md)) |
+| Sandbox runtime (selectable) | [gVisor](https://github.com/google/gvisor) (default), [Kata Containers](https://github.com/kata-containers/kata-containers) (opt-in), or runc | Only for sandbox pods. `SANDBOX_RUNTIME=gvisor\|kata\|runc`; decided by the owner on 2026-11-27 ([`docs/sandbox-options.md`](docs/sandbox-options.md)) |
 | Inference Orchestration | [llm-d](https://github.com/llm-d/llm-d) | EPP and basic routing only |
 | Inference Engine | [vLLM](https://github.com/vllm-project/vllm) | Two small replicas. Local: [llama.cpp](https://github.com/ggml-org/llama.cpp) on the Mac instead |
 | GPU Management | [HAMi](https://github.com/Project-HAMi/HAMi) | One GPU, split between the two replicas, the image model and speech. Cloud only |
 | Orchestration | [K3s](https://github.com/k3s-io/k3s) | Traefik disabled; kubeadm is the fallback if Kata or HAMi misbehave on K3s containerd |
 | Metrics | [Prometheus](https://github.com/prometheus/prometheus) + [Grafana](https://github.com/grafana/grafana) | Short retention; single Grafana instance with preset dashboards |
-| Cloud | [Vultr](https://www.vultr.com/) | Vultr VKE is not used because it cannot take bare-metal workers. Local: a [Lima](https://github.com/lima-vm/lima) VM |
+| Cloud | [Vultr](https://www.vultr.com/) | Vultr VKE is not used because it cannot take bare-metal workers. Local: an [OrbStack](https://orbstack.dev) machine, or a [Lima](https://github.com/lima-vm/lima) VM for the Kata opt-in |
 
 The demo adds an image-editing model and speech to text. In Cloud they are further
 workloads of the Inference Engine layer (FLUX.2 [klein] 4B on vLLM-Omni, Whisper on vLLM)
@@ -81,7 +81,7 @@ distributed storage, and a full logging platform.
 
 ### Maturity caveat
 
-The layers are not equally mature. The lower layers (Kubernetes, Kata Containers, vLLM)
+The layers are not equally mature. The lower layers (Kubernetes, gVisor, Kata Containers, vLLM)
 are mature. The upper layers (DeepSeek Harness, PowerContext) are evolving fast; they
 were picked for ecosystem representativeness and integration convenience, not because
 they are settled. Expect the upper layers to change more often than the lower ones.
@@ -94,7 +94,7 @@ application hands each request to the agent loop, which uses three paths:
 - **Inference**: Harness → Agentgateway → llm-d EPP → vLLM replica → GPU slice (HAMi).
   Image editing and speech to text go through the same gateway.
 - **Execution**: Harness → MCP → OpenSandbox → sandbox pod on the selected sandbox
-  runtime (Kata Containers by default; gVisor or runc selectable).
+  runtime (gVisor by default; Kata Containers as an opt-in).
 - **Context**: Harness → PowerContext → seekdb.
 
 This replaces the earlier arrangement, in which a person drove the harness from a
@@ -154,7 +154,7 @@ make destroy                   # tear everything down
 ```
 
 `PROFILE` defaults to `minimal`. `SANDBOX_RUNTIME=kata|gvisor|runc` selects the runtime
-of sandbox pods; the default is the profile's, currently `kata`. Today `make help` and `make virtual-test` work; every
+of sandbox pods; the default is `gvisor`, and `kata` is an opt-in that needs KVM on the node. Today `make help` and `make virtual-test` work; every
 other target prints that it is not implemented yet and exits non-zero.
 
 ### The virtual test
@@ -169,7 +169,7 @@ non-zero on any failure. It runs on every pull request. Every profile is checked
 once per sandbox runtime. For the `local` profile it also checks that every image exists
 for `linux/arm64`.
 
-It is a paper check. It cannot show that the GPU, the NVIDIA driver, KVM or Kata work,
+It is a paper check. It cannot show that the GPU, the NVIDIA driver, gVisor, KVM or Kata work,
 that anything schedules or routes at runtime, or how anything performs. It also sees
 nothing that runs outside the cluster, such as the Local option's native model server or
 an external API.
@@ -216,9 +216,9 @@ docs/             Architecture, design, deployment options, sandbox options, dem
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
 | Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo). Plans, with open decisions for the owner |
-| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (180 claims: 80 verified by source, 20 by dry-run, 25 by a one-off local probe, 28 inferred, 27 unknown) |
+| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (182 claims: 80 verified by source, 20 by dry-run, 26 by a one-off local probe, 29 inferred, 27 unknown) |
 | Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
-| Local option | Feasibility probed once on a Mac Mini in a throwaway VM; PowerContext not tried; not validated as a whole |
+| Local option | Feasibility probed on a Mac Mini in throwaway VMs: the whole stack once under Lima with Kata, the sandbox path once under OrbStack with gVisor (now the default). PowerContext not tried; not validated as a whole |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |
 | Infrastructure automation (`provision` to `destroy`), harness configuration | Planned |
 | Demo application, experiments, dashboards | Planned |

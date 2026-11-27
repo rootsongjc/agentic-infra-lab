@@ -75,7 +75,7 @@ crds:
 
 components:
   gvisor:
-    layer: Sandbox runtime (option; recommended default, owner decision open)
+    layer: Sandbox runtime (the default in every profile; owner decision 2026-11-27)
     repo: https://github.com/google/gvisor
     version: "release-20261123.1"
     # No chart and no image: binaries placed on the node at bootstrap, plus the containerd
@@ -84,7 +84,7 @@ components:
       x86_64: https://storage.googleapis.com/gvisor/releases/release/20261123.1/x86_64/gvisor.tar.bz2
       aarch64: https://storage.googleapis.com/gvisor/releases/release/20261123.1/aarch64/gvisor.tar.bz2
   kata-containers:
-    layer: Sandbox runtime (option; the current default)
+    layer: Sandbox runtime (opt-in, SANDBOX_RUNTIME=kata; needs KVM on the node)
     repo: https://github.com/kata-containers/kata-containers
     version: "4.4.0"
     chart:
@@ -294,8 +294,12 @@ source_checks:
 # newest release where no probe ran.
 local:
   host: "Mac Mini, Apple M4, 16 GB RAM, macOS 27.2"
+  orbstack:
+    layer: Linux VM for K3s on macOS (the default route; enough for gVisor, cannot run Kata)
+    repo: https://orbstack.dev
+    version: "2.2.5"             # already installed on the Mac Mini; used in the probes
   lima:
-    layer: Linux VM for K3s on macOS (vz driver, nested virtualization)
+    layer: Linux VM for K3s on macOS, needed only for the Kata opt-in (vz driver, nested virtualization)
     repo: https://github.com/lima-vm/lima
     version: "v2.3.0"            # used in the probe
   llama.cpp:
@@ -312,7 +316,7 @@ local:
 # docs/sandbox-options.md names an exact version.
 evaluated:
   agent-sandbox:
-    layer: Sandbox Management (alternative to OpenSandbox; owner decision open)
+    layer: Sandbox Management (not used; the named first fallback if OpenSandbox fails on Kubernetes 1.37, owner decision 2026-11-27)
     repo: https://github.com/kubernetes-sigs/agent-sandbox
     version: "v1.0.12"            # controller ran once in the local probe (compatibility.md, M15)
 

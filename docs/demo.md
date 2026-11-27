@@ -40,7 +40,7 @@ flowchart LR
     DSH[DeepSeek Harness<br/>agent loop, SDK runtime<br/>in the demo app's pod]
     PC[PowerContext + seekdb]
     OSB[OpenSandbox]
-    SB[Sandbox pod<br/>selected runtime: Kata, or gVisor]
+    SB[Sandbox pod<br/>gVisor by default, Kata as opt-in]
     EPP[llm-d EPP]
     PROM[Prometheus]
   end
@@ -175,7 +175,7 @@ sequenceDiagram
   participant E as llm-d EPP
   participant L as Small model
   participant O as OpenSandbox
-  participant K as Sandbox pod (Kata or gVisor)
+  participant K as Sandbox pod (gVisor)
   participant I as Image-editing model
   participant B as Big-screen page
 
@@ -287,17 +287,16 @@ setting.
 | Upload after in-browser downscale | 1 to 3 s | 1 to 3 s | A few hundred kB over mobile data |
 | Speech to text | 1 to 2 s | 0 (dictation on the phone) | Unmeasured |
 | Planning, two to three model turns | 2 to 5 s | 5 to 8 s | Local: one turn with a tool call took 2.4 s in the probe [K17]. Cloud unmeasured |
-| Sandbox ready, Kata (current default) | 1 to 3 s | **about 20 s cold** | Local: measured [K9]. Cloud unmeasured. Runs in parallel with planning |
-| Sandbox ready, gVisor (if chosen) | about 2 s | about 2 s | Local: OpenSandbox create call measured at 2.0 to 2.2 s [M5]. Cloud inferred [M11] |
+| Sandbox ready (gVisor, the default) | about 2 s (**inferred** [M11]) | about 2 s (**verified by local probe**: OpenSandbox create call 2.0 to 2.2 s with images on the node [M5]) | Runs in parallel with planning. A command sent at once can fail and is retried [M8] |
+| Sandbox ready, Kata opt-in | 1 to 3 s (estimate, unmeasured) | **about 20 s cold** (verified by local probe, nested virtualization [K9]) | Not the default |
 | Sandbox steps (normalise, finish) | 1 to 2 s | 1 to 2 s | Unmeasured |
 | Image edit | 2 to 6 s | 5 to 20 s | Unknown in both [L14, L15] |
-| **One job, no queue** | **about 8 to 15 s** | **With Kata: about 25 to 35 s cold; 12 to 30 s with a warm sandbox. With gVisor: about 12 to 30 s without any pool** | Sum of the above |
+| **One job, no queue** | **about 8 to 15 s** | **about 12 to 30 s** (with the Kata opt-in: 25 to 35 s cold) | Sum of the above; estimates |
 
-With Kata, Local's 20-second sandbox start dominates. With gVisor it is about 2 s and the
-pool below is unnecessary, which is one reason gVisor is recommended as the default
-([`sandbox-options.md`](sandbox-options.md)). With Kata, the demo app keeps a small pool of
-pre-created sandboxes (Local: 2) and replaces each one after use; the audience still sees
-one sandbox destroyed and one created per job. At these rates the system serves roughly 4
+With gVisor, the default, a sandbox is ready in about 2 s and no pool is needed: each job
+creates its own and deletes it. With the Kata opt-in, Local's 20-second sandbox start
+would dominate; only then does the demo app keep a small pool of pre-created sandboxes
+(Local: 2) and replace each one after use. At these rates the system serves roughly 4
 to 8 images per minute in Local and 15 to 30 in Cloud; a room of a few hundred people
 will queue, which the caps above turn into a visible, bounded wait.
 
@@ -331,7 +330,7 @@ queue"; it must stay thin enough to read in one sitting.
 - Starting and driving the harness through its SDK, as a child process in the app's own
   pod; the `edit_image` MCP tool.
 - Creating, filling, emptying and deleting sandboxes through the OpenSandbox SDK,
-  including the small warm pool.
+  with a retry of the first command (and a small warm pool only with the Kata opt-in).
 - The infrastructure panels: a fixed list of Prometheus queries, passed through to the
   screen. No free-form query endpoint.
 - Presenter controls: pause, hold for approval, purge.
@@ -365,7 +364,7 @@ decision; the PowerContext image already sets the precedent of building on the n
 | **Privacy of audience faces** | See below |
 | **Abuse**: floods, oversized or malformed uploads, prompt injection | Rate limits and caps (section 4); body size limit; uploads are parsed only inside a sandbox with no egress; the agent has two tools and no credentials; the presenter can pause intake and rotate the event code |
 | **The harness runtime** is slow to start, heavy, or its PowerContext plugin does not load under the SDK | Start the runtime when the demo app starts, not on the first job. Measure memory before choosing the concurrency limit. If the plugin does not load, read and write the turn records through PowerContext's HTTP API from the demo app [L19]. Fallbacks B and C in section 2 |
-| **The sandbox runtime** is weaker or less compatible than assumed | Whichever runtime is chosen is named on the big screen as what it is: a VM (Kata) or a user-space kernel (gVisor), never more. Egress is closed for all of them. Under gVisor, run the demo's sandbox scripts in rehearsal first [M12]; a command sent right after creation is retried [M8] |
+| **The sandbox runtime** (gVisor, the default) is weaker or less compatible than assumed | It is named on the big screen as what it is, a user-space kernel, never as a VM. Egress is closed for all of them. Under gVisor, run the demo's sandbox scripts in rehearsal first [M12]; a command sent right after creation is retried [M8] |
 | **A component fails on stage** | Rehearse a ladder: image model down in Cloud, switch the `image-edit` route to the external API; harness fails, show the recorded run |
 | **Recorded fallback** | Record one complete run in rehearsal: the phone, the wall and the infrastructure view. The big-screen page has a replay mode that shows stored results and their recorded events, **labelled "recorded"**. Never present the replay as live |
 
@@ -414,9 +413,6 @@ here is legal advice.
 9. **The recorded fallback:** who records it and when.
 10. **Experiment changes** in `experiments/README.md`, in particular that experiment 1
     gains a third GPU tenant.
-
-The default sandbox runtime and the sandbox manager are open decisions with a
-recommendation in [`sandbox-options.md`](sandbox-options.md), section 4.
 
 Decisions about where it runs (VM route, image provider) are listed in
 [`deployment-options.md`](deployment-options.md), section 10.

@@ -6,9 +6,9 @@ description: minimal plus kagent (optional agent control plane) and all experime
 # not a fixed layer (docs/design.md, section 3.2). The first entry is the default; select
 # another with `make <target> SANDBOX_RUNTIME=<name>`. Steps marked `runtime: [...]` are
 # installed only for those runtimes, and `<runtime>` in a path is replaced by the selection.
-# The default is still `kata`, as before; the recommendation to make `gvisor` the default is
-# an open owner decision (docs/deployment-options.md, section 10).
-sandbox_runtimes: [kata, gvisor, runc]
+# Owner decision 2026-11-27: gVisor is the default in every profile; Kata is an opt-in
+# (SANDBOX_RUNTIME=kata, needs KVM on the node); runc is the baseline of experiment 2.
+sandbox_runtimes: [gvisor, kata, runc]
 steps:
   - {id: namespaces, target: bootstrap, manifests: [components/namespaces/manifests/namespaces.yaml, profiles/full/manifests/namespaces.yaml]}
   - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}

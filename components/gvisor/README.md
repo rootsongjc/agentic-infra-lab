@@ -1,13 +1,13 @@
 # components/gvisor
 
-[gVisor](https://github.com/google/gvisor) is one of the three selectable runtimes for
-sandbox pods (`SANDBOX_RUNTIME=gvisor`). Each sandbox gets a user-space kernel that
+[gVisor](https://github.com/google/gvisor) is the default runtime for sandbox pods in
+every profile (owner decision, 2026-11-27), and one of three selectable ones. Each sandbox gets a user-space kernel that
 answers its system calls, so the workload does not call the node's kernel directly. It
 needs no KVM and no nested virtualization, which is why it also runs in OrbStack on a Mac.
 
-It is the runtime recommended as the default in
-[`../../docs/sandbox-options.md`](../../docs/sandbox-options.md); the default is still
-Kata until the owner decides.
+The comparison behind the decision is in
+[`../../docs/sandbox-options.md`](../../docs/sandbox-options.md). Kata remains available
+as an opt-in ([`../kata/`](../kata/)).
 
 ## What goes on the node
 
