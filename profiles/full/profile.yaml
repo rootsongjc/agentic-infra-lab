@@ -1,7 +1,7 @@
 # Profile definition consumed by hack/virtual_test.py (and, later, by make deploy).
 # UNVALIDATED ON REAL HARDWARE. Steps are in install order; see docs/design.md.
 profile: full
-description: minimal plus kagent (optional agent control plane) and all experiments.
+description: minimal plus kagent (optional agent control plane), Agent Substrate (which kagent requires) and all experiments.
 # Sandbox runtime: which container runtime OpenSandbox gives sandbox pods. A pluggable choice,
 # not a fixed layer (docs/design.md, section 3.2). The first entry is the default; select
 # another with `make <target> SANDBOX_RUNTIME=<name>`. Steps marked `runtime: [...]` are
@@ -49,6 +49,20 @@ steps:
      runtime_namespaces: [opensandbox],
      values: [components/opensandbox/values.yaml, components/opensandbox/runtime-<runtime>.yaml]}
   - {id: powercontext, target: deploy, manifests: [components/powercontext/manifests/powercontext.yaml]}
+  # kagent 1.0.1 requires Agent Substrate (owner decision 2026-11-27; docs/design.md section
+  # 3.10a). Substrate is here only as kagent's dependency: OpenSandbox above stays the
+  # sandbox manager on the demo path. The order is the one `kagent install` uses. Needs the
+  # Kubernetes feature gates listed in infra/k3s/README.md, and, at deploy time, what the
+  # charts do not create: the certificate authorities, the PostgreSQL instance shared by
+  # Substrate and kagent, and their Secrets (components/agent-substrate/README.md).
   - {id: kagent-crds, target: deploy, component: kagent, chart: crds, release: kagent-crds, namespace: kagent}
+  - {id: substrate-crds, target: deploy, component: agent-substrate, chart: crds, release: substrate-crds,
+     namespace: ate-system}
+  - {id: substrate-podcert, target: deploy, component: agent-substrate, chart: podcert, release: substrate-podcert,
+     namespace: podcertificate-controller-system, values: [components/agent-substrate/podcert-values.yaml]}
+  - {id: substrate-atelet, target: deploy, component: agent-substrate, chart: atelet, release: substrate-atelet,
+     namespace: ate-system, values: [components/agent-substrate/atelet-values.yaml]}
+  - {id: substrate, target: deploy, component: agent-substrate, release: substrate, namespace: ate-system,
+     values: [components/agent-substrate/values.yaml]}
   - {id: kagent, target: deploy, component: kagent, release: kagent, namespace: kagent,
      values: [components/kagent/values.yaml]}

@@ -206,6 +206,44 @@ components:
       crds:
         oci: oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds
         version: "1.0.1"
+  agent-substrate:
+    layer: Agent runtime for kagent (full profile only; not a layer of the demo path, where OpenSandbox is the sandbox manager)
+    repo: https://github.com/kagent-dev/substrate
+    upstream: https://github.com/agent-substrate/substrate
+    version: "v1.0.0"
+    latest_upstream: "v1.0.1"
+    pin_reason: >-
+      Not the newest, and not the upstream repository. kagent 1.0.1 states "Kagent requires
+      Substrate v1.0.0", and its installer takes four charts at 1.0.0 from kagent-dev/substrate,
+      kagent's fork of agent-substrate/substrate; upstream publishes no chart. The pin follows
+      what kagent installs (owner decision 2026-11-27: Substrate is in the full profile only
+      because kagent requires it). Whether kagent 1.0.1 runs on upstream v1.0.1 is unknown
+      (compatibility.md, section P). The owner has not yet confirmed the fork over upstream.
+    requires:
+      kubernetes_feature_gates: [ClusterTrustBundle, ClusterTrustBundleProjection, PodCertificateRequest]
+      kubernetes_runtime_config: ["certificates.k8s.io/v1beta1=true"]
+      postgresql: "one instance shared with kagent; the development database of `kagent install` (postgres:18-alpine)"
+      object_store: "RustFS, bundled by the substrate chart"
+    chart:
+      oci: oci://ghcr.io/kagent-dev/substrate/helm/substrate
+      version: "1.0.0"
+    extra_charts:
+      crds:
+        oci: oci://ghcr.io/kagent-dev/substrate/helm/substrate-crds
+        version: "1.0.0"
+      podcert:
+        oci: oci://ghcr.io/kagent-dev/substrate/helm/substrate-podcert
+        version: "1.0.0"
+      atelet:
+        oci: oci://ghcr.io/kagent-dev/substrate/helm/substrate-atelet
+        version: "1.0.0"
+    images:
+      - ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0   # the worker pool kagent's chart creates
+      - docker.io/library/postgres:18-alpine                    # the shared development database, deployed by `kagent install`
+    installer:
+      # What creates the things no chart creates (certificate authorities, the database, its
+      # logins, the Secrets): the released kagent CLI, `kagent install`. No Go toolchain.
+      cli: https://github.com/kagent-dev/kagent/releases/download/v1.0.1/kagent-linux-amd64
   jaeger:
     layer: Tracing (added 2026-11-27 for the three-act demo; confirmed by the owner; off by default in the local profile)
     repo: https://github.com/jaegertracing/jaeger
@@ -333,10 +371,12 @@ evaluated:
     layer: Sandbox Management (not used; the named first fallback if OpenSandbox fails on Kubernetes 1.37, owner decision 2026-11-27)
     repo: https://github.com/kubernetes-sigs/agent-sandbox
     version: "v1.0.12"            # controller ran once in the local probe (compatibility.md, M15)
-  agent-substrate:
-    layer: Sandbox Management and egress control (not used; evaluated in docs/observability-options.md, owner decision pending)
+  agent-substrate-upstream:
+    layer: Sandbox Management and egress control (not used; the runner-up variant V2a of docs/observability-options.md)
     repo: https://github.com/agent-substrate/substrate
-    version: "v1.0.1"             # ran once in a local probe (compatibility.md, O15 to O19); no Helm chart
+    version: "v1.0.1"             # ran in two local probes (compatibility.md, O15 to O19, P27); no Helm chart
+    # The full profile installs kagent's fork of this project at v1.0.0, as kagent's
+    # dependency: see components.agent-substrate above.
 
 harness:
   deepseek-harness:

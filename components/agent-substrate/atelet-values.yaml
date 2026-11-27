@@ -1,0 +1,27 @@
+# UNVALIDATED ON REAL HARDWARE. See values.yaml in this directory.
+# Chart `substrate-atelet` 1.0.0, namespace ate-system: the node agent, a DaemonSet. It is
+# installed before the main release. The values `kagent install --dry-run` writes.
+ateApi:
+  authorization:
+    bootstrapOwners:
+      - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+      - system:serviceaccount:ate-system:ate-client
+atenetRouter:
+  ingressAllowedSPIFFEIDs:
+    - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+credentialProvider:
+  namespacePolicies:
+    - allowedNamespaces:
+        - kagent
+      atespace: kagent
+# Snapshots go to the object store the `substrate` chart bundles (RustFS). The Secret is
+# created at deploy time from that chart's `rustfs.accessKey` and `rustfs.secretKey`.
+objectStore:
+  backend: s3
+  credentialsSecret: kagent-rustfs-credentials
+  endpoint: http://rustfs.ate-system.svc:9000
+  pathStyle: true
+  region: us-east-1
+preview:
+  - PerTemplateSnapshotLocation
+  - GoldenEgressPolicy

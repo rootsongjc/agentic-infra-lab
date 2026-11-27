@@ -2,6 +2,13 @@
 # Design rationale: docs/design.md. Evidence for every version: docs/compatibility.md.
 # Charts: kagent-crds 1.0.1 and kagent 1.0.1 (oci://ghcr.io/kagent-dev/kagent/helm/...),
 # namespace kagent. Used by the full profile only.
+#
+# kagent 1.0.1 requires Agent Substrate (components/agent-substrate), which the full
+# profile installs before it (owner decision, 2026-11-27). The blocks from `config` to
+# `substrateWorkerPool` below are what `kagent install --dry-run` (kagent CLI 1.0.1) writes
+# for this release; with them, and its own default provider, kagent installed once in a
+# throwaway OrbStack machine (docs/compatibility.md, section P). The `providers` block is
+# this lab's and was not part of that run.
 
 providers:
   default: openAI
@@ -14,3 +21,25 @@ providers:
     apiKeySecretKey: OPENAI_API_KEY
     config:
       baseUrl: "http://inference-gateway.inference.svc.cluster.local/v1"
+
+config:
+  server:
+    grpcReflection: true
+  substrate:
+    apiEndpoint: dns:///api.ate-system.svc:443
+    routerUrl: https://atenet-router.ate-system.svc:443
+controller:
+  substrateClientCertificate:
+    enabled: true
+# The PostgreSQL instance is shared with Substrate (components/agent-substrate/values.yaml).
+database:
+  postgres:
+    clientCertificate:
+      enabled: true
+harnesses:
+  enabled: true
+# One warm worker pod for kagent's agents, under gVisor inside the worker image. It does
+# not use the node's `gvisor` RuntimeClass, which belongs to OpenSandbox's sandboxes.
+substrateWorkerPool:
+  create: true
+  workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0
