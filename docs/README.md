@@ -17,6 +17,10 @@ Design documentation.
   reachability, the two staged interceptions and the trace, the stage camera and the
   vote, risks, privacy, the two pieces of new code, the failure ladder and rehearsal
   checklist, open decisions.
+- [observability-options.md](observability-options.md): ways to get one trace per request
+  and a visible egress decision: the stack as it is, fixes in place, agent-substrate with
+  or without kagent, a newer vLLM-Omni; what agent-substrate is; a recommendation and the
+  open decisions. A comparison, not a change.
 - [compatibility.md](compatibility.md): the compatibility matrix for the pinned versions,
   every row with its evidence and status.
 - [roadmap.md](roadmap.md): the P0/P1/P2 phases.
