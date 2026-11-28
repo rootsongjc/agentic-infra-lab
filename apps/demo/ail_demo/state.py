@@ -40,6 +40,11 @@ class Job:
     prompt: str | None = None         # the editing prompt the agent wrote
     backend: str | None = None
     backend_real: bool = False
+    mode: str = "stub"                # edit, reimagine or stub: what the result is (imaging/__init__.py)
+    description: str | None = None    # reimagine only: what the vision model said about the photo
+    image_prompt: str | None = None   # reimagine only: the prompt the image model got
+    description_cut: bool = False     # reimagine only: the description did not fit the prompt limit
+    has_source: bool = False          # the normalised photo was kept, to show beside the result
     attempts: int = 0
 
     @property
@@ -51,6 +56,9 @@ class Job:
                 "instruction": self.instruction, "theme": self.theme, "timings": self.timings,
                 "steps": self.steps, "prompt": self.prompt, "backend": self.backend,
                 "backend_real": self.backend_real, "finished_by": self.finished_by, "attempts": self.attempts,
+                "mode": self.mode, "description": self.description, "image_prompt": self.image_prompt,
+                "description_cut": self.description_cut,
+                "source": f"/api/images/{self.id}-source.jpg" if self.has_source else None,
                 "trace_id": self.trace_id, "image": f"/api/images/{self.id}.jpg" if self.status == "done" else None}
 
 
@@ -74,7 +82,7 @@ class State:
         self.phone_rejected: dict[str, int] = {}         # session -> 429 answers that phone counted
         self.drop_hits = 0                               # requests that reached the drill's receiving end
         self.drill: dict | None = None
-        self.backend_name, self.backend_real = "stub", False
+        self.backend_name, self.backend_real, self.backend_mode = "stub", False, "stub"
 
     # -- the vote (docs/demo.md, section 11) ---------------------------------------------
     def tally(self) -> dict[str, int]:

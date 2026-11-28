@@ -8,8 +8,10 @@
   <section id="vote"><h1>Vote for a theme</h1><div id="bars"></div><p class="note" id="vote-note"></p></section>
   <section id="stage" hidden><h1 id="stage-title">Stage job</h1>
     <div id="stub" class="banner" hidden>STUB image backend: no image model was called. The picture is a local placeholder transformation.</div>
-    <div class="grid"><div><img id="result" class="result" hidden alt="AI-edited result"><p class="note" id="waiting">The result appears here.</p></div>
-      <div><ol class="steps" id="steps"></ol><p class="note" id="prompt"></p><p class="note" id="source"></p></div></div></section>
+    <div id="reimagine" class="banner" hidden>Re-imagined, not edited. A vision model described the photo in words, without identifying anyone, and an image model drew a NEW picture from that description. The people in it are invented: they do not look like the people in the photo.</div>
+    <div class="grid"><div><div class="pair"><figure><img id="photo" class="result" hidden alt="The photo"><figcaption id="photo-caption" hidden>The photo, after the sandbox normalised it</figcaption></figure>
+        <figure><img id="result" class="result" hidden alt="Result"><figcaption id="result-caption" hidden></figcaption></figure></div><p class="note" id="waiting">The result appears here.</p></div>
+      <div><ol class="steps" id="steps"></ol><p class="note" id="prompt"></p><p class="note" id="description"></p><p class="note" id="source"></p></div></div></section>
   <section id="guardrails" hidden><h1>Guardrails at the gateway</h1><div class="grid" style="grid-template-columns:1fr 1fr">
     <div class="panel"><h2>Rate limit on the tap route</h2><p class="note" id="limit"></p>
       <div class="big"><span class="ok" id="g-passed">-</span> passed</div><div class="big"><span class="bad" id="g-limited">-</span> rejected with 429</div>
@@ -41,23 +43,29 @@ function paint(state) {
   $("vote-note").textContent = state.vote_open ? `${state.votes} votes. Source: the demo application, in memory.` : winner ? `Winner: ${winner.label} (${state.votes} votes).` : "The vote is not open yet.";
   const job = state.job; if (!job) return;
   $("stage-title").textContent = `Stage job: ${job.instruction}`;
-  $("stub").hidden = job.backend_real;
+  $("stub").hidden = job.mode !== "stub"; $("reimagine").hidden = job.mode !== "reimagine";
   $("steps").replaceChildren();
   for (const [stage, label] of Object.entries(STAGES)) {
     if (!(stage in job.timings) && job.stage !== stage) continue;
     const item = el("li", label); item.append(el("span", stage in job.timings ? `${job.timings[stage]} ms` : "...", "ms")); $("steps").append(item);
     if (stage === "agent") {
       for (const step of job.steps) $("steps").append(el("li", `${TOOLS[step.tool] ?? step.tool}: ${step.detail}`, "sub"));
-      if ("image_model" in job.timings) { const sub = el("li", `of which image ${job.backend_real ? "model" : "STUB"}`, "sub"); sub.append(el("span", `${job.timings.image_model} ms`, "ms")); $("steps").append(sub); }
+      const part = (label, key) => { if (key in job.timings) { const sub = el("li", label, "sub"); sub.append(el("span", `${job.timings[key]} ms`, "ms")); $("steps").append(sub); } };
+      if (job.mode === "reimagine") { part("of which vision model: describing the photo", "describe"); part("of which image model: drawing a new picture", "generate"); }
+      else part(`of which image ${job.mode === "stub" ? "STUB" : "model"}`, "image_model");
     }
   }
   if (job.status === "failed") $("steps").append(el("li", `Failed at ${job.error}`, "bad"));
   if (job.attempts > 1) $("steps").append(el("li", `The agent needed ${job.attempts} attempts.`, "warn"));
   if (job.finished_by === "application") $("steps").append(el("li", "The agent skipped the last step; the application labelled the picture.", "warn"));
   $("prompt").textContent = job.prompt ? `Prompt the agent wrote: "${job.prompt}"` : "";
+  $("description").textContent = job.description ? `What the vision model said about the photo${job.description_cut ? " (cut to fit the image model's 1000-character prompt limit)" : ""}: "${job.description}"` : "";
   $("source").textContent = `Timings measured by the demo application, not a trace. Jobs at once: ${state.max_concurrent_jobs}. Waiting: ${state.queued}.`;
-  $("result").hidden = !job.image; $("waiting").hidden = !!job.image;
+  $("result").hidden = !job.image; $("waiting").hidden = !!job.image; $("result-caption").hidden = !job.image;
+  $("result-caption").textContent = { edit: "AI-edited: an image model changed the photo itself", reimagine: "AI-generated from a description of the photo: not the same people", stub: "STUB: no image model was called" }[job.mode] ?? "";
   if (job.image && !$("result").src.endsWith(job.image)) $("result").src = job.image;
+  $("photo").hidden = !job.source; $("photo-caption").hidden = !job.source;
+  if (job.source && !$("photo").src.endsWith(job.source)) $("photo").src = job.source;
 }
 const number = (value) => value == null ? "no data" : Math.round(value);
 let state = null, tracePainted = null, traceSettled = 0;

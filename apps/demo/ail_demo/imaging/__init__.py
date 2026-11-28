@@ -1,8 +1,9 @@
 """The image-editing backend: one small interface, a local stub, and provider adapters.
 
 `edit(image, prompt)` takes JPEG bytes and an editing prompt and returns image bytes.
-Which implementation runs is configuration (AIL_IMAGE_BACKEND). Without a key the stub
-runs, whatever was configured: nothing here calls a paid API unless a key was supplied.
+Which implementation runs is configuration (AIL_IMAGE_BACKEND); with a key and nothing
+configured it is Alibaba Model Studio (`dashscope`), the provider the owner chose. Without a key the stub runs,
+whatever was configured: nothing here calls a paid API unless a key was supplied.
 """
 from __future__ import annotations
 
@@ -14,6 +15,12 @@ from ..config import Settings
 class ImageBackend(Protocol):
     name: str
     real: bool  # False for the stub: every screen that shows its output must say so
+    # What the result is, which every screen must say:
+    #   "edit"       an image model changed the photo itself
+    #   "reimagine"  a new picture drawn from a description of the photo; the people in it
+    #                are not the people in the photo (the optional Zhipu backend)
+    #   "stub"       no image model at all
+    mode: str
 
     async def edit(self, image: bytes, prompt: str) -> bytes: ...
 
@@ -22,12 +29,29 @@ class BackendError(RuntimeError):
     """The provider refused or failed. The message is safe to show; it never holds a key."""
 
 
-def make_backend(settings: Settings) -> ImageBackend:
-    from . import adapters, stub
+# Owner decision, 2026-11-29: Alibaba Model Studio (Bailian), which edits the photo itself,
+# is the provider used when a key is present. (Zhipu was chosen for a few hours before
+# that and set aside: its image API takes no input image. It stays selectable.)
+DEFAULT_PROVIDER = "dashscope"
 
-    kind = settings.image_backend
-    if kind == "stub" or not settings.image_api_key and kind != "gateway":
-        return stub.StubBackend(requested=kind)
-    if kind not in adapters.ADAPTERS:
-        raise ValueError(f"unknown AIL_IMAGE_BACKEND '{kind}' (expected: stub, {', '.join(adapters.ADAPTERS)})")
-    return adapters.ADAPTERS[kind](settings)
+
+def resolve_kind(configured: str, has_key: bool) -> str:
+    """Which backend runs. Nothing configured: the default provider if there is a key,
+    otherwise the stub. Without a key the stub runs whatever was configured (except
+    `gateway`, where the gateway holds the key)."""
+    kind = configured or (DEFAULT_PROVIDER if has_key else "stub")
+    if kind != "gateway" and not has_key:
+        return "stub"
+    return kind
+
+
+def make_backend(settings: Settings) -> ImageBackend:
+    from . import adapters, stub, zhipu
+
+    known = {**adapters.ADAPTERS, "zhipu": zhipu.ZhipuBackend}
+    kind = resolve_kind(settings.image_backend, bool(settings.image_api_key))
+    if kind == "stub":
+        return stub.StubBackend(requested=settings.image_backend or "stub")
+    if kind not in known:
+        raise ValueError(f"unknown AIL_IMAGE_BACKEND '{kind}' (expected: stub, {', '.join(sorted(known))})")
+    return known[kind](settings)

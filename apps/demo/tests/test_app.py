@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 
 from ail_demo import agent, web
 from ail_demo.config import Settings
-from ail_demo.imaging import adapters, make_backend
+from ail_demo.imaging import BackendError, adapters, make_backend
 from ail_demo.state import QueueFull, State
 
 
@@ -115,6 +115,37 @@ def test_adapters_build_requests_and_read_answers(tmp_path, kind, reply):
     assert b"KEY-123" not in body
 
 
+def test_a_paid_result_is_fetched_again_before_it_is_given_up(tmp_path, monkeypatch):
+    """The download is retried without a second paid request; a failure names the host, not the signed URL."""
+    async def no_sleep(_):
+        return None
+    monkeypatch.setattr(adapters.asyncio, "sleep", no_sleep)
+    reply = {"output": {"choices": [{"message": {"content": [{"image": "https://result.invalid/x.png?Signature=SECRET"}]}}]}}
+    calls = {"POST": 0, "GET": 0}
+
+    def handler(fail_first):
+        def handle(request: httpx.Request) -> httpx.Response:
+            calls[request.method] += 1
+            if request.method == "POST":
+                return httpx.Response(200, json=reply)
+            if calls["GET"] <= fail_first:
+                raise httpx.ConnectError("[Errno -2] Name or service not known")
+            return httpx.Response(200, content=b"EDITED")
+        return handle
+
+    conf = settings(tmp_path, image_backend="dashscope", image_api_key="KEY-123")
+    backend = adapters.DashScopeBackend(conf, transport=httpx.MockTransport(handler(2)))
+    assert asyncio.run(backend.edit(jpeg(), "fly")) == b"EDITED"
+    assert calls == {"POST": 1, "GET": 3}
+
+    calls.update(POST=0, GET=0)
+    backend = adapters.DashScopeBackend(conf, transport=httpx.MockTransport(handler(99)))
+    with pytest.raises(BackendError) as failure:
+        asyncio.run(backend.edit(jpeg(), "fly"))
+    assert calls == {"POST": 1, "GET": 4}
+    assert "result.invalid" in str(failure.value) and "SECRET" not in str(failure.value)
+
+
 def test_adapter_error_never_carries_the_key(tmp_path):
     conf = settings(tmp_path, image_backend="ark", image_api_key="KEY-123")
     backend = adapters.ArkBackend(conf, transport=httpx.MockTransport(lambda r: httpx.Response(401, text="bad key")))
@@ -188,3 +219,148 @@ def test_image_tool_finds_the_job_it_is_called_for(tmp_path):
     second.status = "running"
     assert "job_id" in asyncio.run(worker.edit_image("p"))["error"]                     # two jobs: an id is needed
     assert "not been checked" in asyncio.run(worker.edit_image("p", second.id))["error"]
+
+
+def test_candidate_adapters_send_what_the_official_references_ask_for(tmp_path):
+    """The request shapes read from the providers' API references on 2026-11-29. Not a call to either."""
+    from ail_demo.imaging.adapters import ark_size
+
+    sent = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, content=b"PNG")
+        sent[request.url.host] = (str(request.url), json.loads(request.content), request.headers["authorization"])
+        if "dashscope" in request.url.host:
+            return httpx.Response(200, json={"output": {"choices": [{"finish_reason": "stop", "message": {
+                "role": "assistant", "content": [{"image": "https://dashscope-result.invalid/x.png"}]}}]}})
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(b"PNG").decode(), "size": "1280x960"}]})
+
+    photo = jpeg((1024, 768))
+    for kind in ("dashscope", "ark"):
+        conf = settings(tmp_path, image_backend=kind, image_api_key="KEY-123")
+        assert asyncio.run(adapters.ADAPTERS[kind](conf, transport=httpx.MockTransport(handler)).edit(photo, "fly")) == b"PNG"
+
+    url, body, auth = sent["dashscope.aliyuncs.com"]
+    assert url == "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
+    assert auth == "Bearer KEY-123" and body["model"] == "qwen-image-2.0"
+    (message,) = body["input"]["messages"]                       # exactly one message, role user
+    assert message["role"] == "user" and [list(c) for c in message["content"]] == [["image"], ["text"]]
+    assert message["content"][0]["image"].startswith("data:image/jpeg;base64,")
+    assert body["parameters"] == {"n": 1, "watermark": False, "prompt_extend": False}
+
+    url, body, auth = sent["ark.cn-beijing.volces.com"]
+    assert url == "https://ark.cn-beijing.volces.com/api/v3/images/generations" and auth == "Bearer KEY-123"
+    assert body["image"].startswith("data:image/jpeg;base64,") and body["prompt"] == "fly"
+    assert body["response_format"] == "b64_json" and body["watermark"] is False   # the provider's default is true
+    assert body["size"] == "1109x832"                            # the photo's 4:3 shape, at the 921,600 pixel minimum
+    assert ark_size(jpeg((1536, 864))) == "1536x864"             # already large enough: unchanged
+
+
+def test_provider_refusals_are_reported(tmp_path):
+    conf = settings(tmp_path, image_backend="dashscope", image_api_key="KEY-123")
+    refuse = httpx.MockTransport(lambda r: httpx.Response(200, json={"code": "DataInspectionFailed", "message": "no"}))
+    with pytest.raises(Exception, match="DataInspectionFailed"):
+        asyncio.run(adapters.DashScopeBackend(conf, transport=refuse).edit(jpeg(), "x"))
+    refuse = httpx.MockTransport(lambda r: httpx.Response(200, json={"error": {"code": "x", "message": "sensitive"}}))
+    with pytest.raises(Exception, match="sensitive"):
+        asyncio.run(adapters.ArkBackend(conf, transport=refuse).edit(jpeg(), "x"))
+
+
+def test_agent_is_reminded_only_when_it_stopped_after_the_edit():
+    assert agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py", "image_edit_image fly"])
+    assert not agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py", "image_edit_image fly",
+                                     "sandbox_command_run python3 /opt/ail/finish.py"])
+    assert not agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py"])   # no edit: the retry handles it
+
+
+# -- Zhipu: a re-imagining in two steps. Never run against Zhipu; this holds the request shapes
+#    read from its documentation on 2026-11-29.
+def zhipu(tmp_path, handler, **changes):
+    from ail_demo.imaging.zhipu import ZhipuBackend
+    return ZhipuBackend(settings(tmp_path, image_api_key="KEY-123", **changes), transport=httpx.MockTransport(handler))
+
+
+def test_key_alone_selects_bailian_and_each_backend_says_what_it_is(tmp_path):
+    from ail_demo.imaging import resolve_kind
+
+    assert resolve_kind("", has_key=True) == "dashscope"      # the owner's provider, when nothing else is configured
+    assert resolve_kind("", has_key=False) == "stub"
+    assert resolve_kind("dashscope", has_key=False) == "stub" # no key: nothing is called
+    assert resolve_kind("ark", has_key=True) == "ark" and resolve_kind("zhipu", has_key=True) == "zhipu"
+    backend = make_backend(settings(tmp_path, image_backend="", image_api_key="KEY-123"))
+    assert (backend.name, backend.mode, backend.real) == ("dashscope", "edit", True)
+    zhipu_backend = make_backend(settings(tmp_path, image_backend="zhipu", image_api_key="k"))
+    assert (zhipu_backend.name, zhipu_backend.mode) == ("zhipu", "reimagine")   # selectable, and never called an edit
+    assert make_backend(settings(tmp_path, image_backend="", image_api_key="")).mode == "stub"
+    # the agent is told to keep people recognisable only where the photo itself is edited
+    assert "keeping the people recognisable" in agent.persona(settings(tmp_path, image_backend="", image_api_key="k"))
+    assert "keeping the people recognisable" not in agent.persona(settings(tmp_path, image_backend="zhipu", image_api_key="k"))
+
+
+def test_zhipu_describes_then_draws(tmp_path):
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, content=b"NEW-PICTURE")
+        body = json.loads(request.content)
+        calls.append((request.url.path, body, request.headers["authorization"]))
+        if request.url.path.endswith("/chat/completions"):
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": " 约三十人坐成几排，面向讲台。 "}}]})
+        return httpx.Response(200, json={"created": 1, "data": [{"url": "https://cdn.invalid/out.png"}]})
+
+    photo = jpeg((1536, 864))
+    picture, info = asyncio.run(zhipu(tmp_path, handler).edit_detailed(photo, "make everyone fly"))
+    assert picture == b"NEW-PICTURE"
+    (vision_path, vision, auth1), (image_path, image, auth2) = calls
+    assert vision_path == "/api/paas/v4/chat/completions" and image_path == "/api/paas/v4/images/generations"
+    assert auth1 == auth2 == "Bearer KEY-123"
+    assert vision["model"] == "glm-4.6v-flash" and vision["thinking"] == {"type": "disabled"}
+    picture_part, text_part = vision["messages"][0]["content"]
+    assert picture_part == {"type": "image_url", "image_url": {"url": base64.b64encode(photo).decode()}}   # raw base64, as the official example
+    assert "不要辨认" in text_part["text"]                    # told not to identify anyone
+    assert set(image) == {"model", "prompt", "size"}          # only documented fields: no image is sent
+    assert image["model"] == "glm-image" and image["size"] == "1728x960"   # the recommended size closest to 16:9
+    assert image["prompt"].startswith("make everyone fly") and "约三十人坐成几排" in image["prompt"]
+    assert info["description"] == "约三十人坐成几排，面向讲台。" and info["description_cut"] is False
+    assert "KEY-123" not in json.dumps(info)
+
+
+def test_zhipu_prompt_stays_within_the_documented_limit():
+    from ail_demo.imaging.zhipu import PROMPT_LIMIT, compose, pick_size
+
+    prompt, cut = compose("turn everyone into astronauts on the moon", "人" * 2000)
+    assert cut and prompt.startswith("turn everyone into astronauts")
+    assert len(prompt) <= PROMPT_LIMIT and 990 < len(prompt.encode()) <= PROMPT_LIMIT   # within the limit by characters and by bytes
+    prompt, cut = compose("fly", "人" * 250)                    # the length the vision model is asked for fits whole
+    assert not cut
+    prompt, cut = compose("fly", "三十人。")
+    assert not cut and prompt.endswith("三十人。")
+    assert pick_size(jpeg((768, 1024))) == "1088x1472" and pick_size(jpeg((500, 500))) == "1280x1280"
+
+
+def test_zhipu_failures_are_reported_without_the_key(tmp_path):
+    refuse = lambda request: httpx.Response(401, json={"error": {"code": "1000", "message": "身份验证失败"}})
+    with pytest.raises(Exception) as caught:
+        asyncio.run(zhipu(tmp_path, refuse).edit(jpeg(), "x"))
+    assert "401" in str(caught.value) and "KEY-123" not in str(caught.value)
+
+    def filtered(request):
+        if request.url.path.endswith("/chat/completions"):
+            return httpx.Response(200, json={"choices": [{"message": {"content": "一个房间。"}}]})
+        return httpx.Response(200, json={"created": 1, "data": [], "content_filter": [{"role": "user", "level": 1}]})
+    with pytest.raises(Exception, match="no picture"):
+        asyncio.run(zhipu(tmp_path, filtered).edit(jpeg(), "x"))
+
+
+def test_zhipu_probe_is_one_request_with_the_photo(tmp_path):
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(400, json={"error": {"code": "1210", "message": "API 调用参数有误"}})
+
+    verdict, picture = asyncio.run(zhipu(tmp_path, handler).probe_image_input(jpeg()))
+    assert len(seen) == 1 and picture is None and verdict.startswith("refused: HTTP 400")
+    assert seen[0]["image"].startswith("data:image/jpeg;base64,") and seen[0]["image"] == seen[0]["image_url"]

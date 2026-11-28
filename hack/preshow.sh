@@ -1,17 +1,39 @@
 #!/usr/bin/env bash
 # Pre-show health check of the demo, from wherever the presenter is.
-#   AIL_PRESENTER_TOKEN=<token> hack/preshow.sh <base URL of the demo> [--job]
+#   AIL_PRESENTER_TOKEN=<token> hack/preshow.sh [<base URL of the demo>] [--job]
+# The base URL may also come from AIL_DEMO_URL. The show's path is Tailscale only (owner
+# decision, 2026-11-29), so the URL is expected to be this tailnet's (a *.ts.net name or
+# a 100.64.0.0/10 address) or the Mac itself; anything else is reported as a warning.
 # Needs curl and python3 only, so it runs on the presenter's MacBook as well as on the Mac
 # that hosts the demo. Exit status 0: go. Anything else: see docs/runbook.md, "When to
 # switch to the recording". With --job it also runs one stage job with a generated test
 # card (about half a minute), which is the only check that exercises the whole path.
 set -uo pipefail
-BASE="${1:?usage: AIL_PRESENTER_TOKEN=... preshow.sh <base URL> [--job]}"; BASE="${BASE%/}"
+JOB=""; BASE="${AIL_DEMO_URL:-}"
+for arg in "$@"; do case "$arg" in --job) JOB=--job ;; *) BASE="$arg" ;; esac; done
+[ -n "$BASE" ] || { echo "usage: AIL_PRESENTER_TOKEN=... preshow.sh [<base URL>] [--job]   (or set AIL_DEMO_URL)" >&2; exit 2; }
+BASE="${BASE%/}"
 TOKEN="${AIL_PRESENTER_TOKEN:?set AIL_PRESENTER_TOKEN}"
-JOB="${2:-}"
 call() { curl -sS --max-time "${T:-90}" -H "Cookie: ail_presenter=$TOKEN" "$@"; }
 fail=0
 say() { printf '%-5s %-22s %s\n' "$1" "$2" "$3"; [ "$1" != FAIL ] || fail=1; }
+
+# Where the URL points. Private to the tailnet or to this machine is the plan; a public
+# name is not, and is said so. This reads the URL only; it cannot tell whether a tailnet
+# name was also published with Tailscale Funnel.
+python3 - "$BASE" <<'PY'
+import ipaddress, sys, urllib.parse
+host = urllib.parse.urlparse(sys.argv[1]).hostname or ""
+try:
+    ip = ipaddress.ip_address(host)
+    private = ip.is_loopback or ip in ipaddress.ip_network("100.64.0.0/10")
+except ValueError:
+    private = host == "localhost" or host.endswith(".ts.net")
+if private:
+    print(f"PASS  {'entry':22} {host}: the tailnet or this machine")
+else:
+    print(f"WARN  {'entry':22} {host} is not a Tailscale name or address: the plan is Tailscale only, no public entry")
+PY
 
 started=$(python3 -c 'import time; print(time.time())')
 health="$(T=10 call "$BASE/healthz" 2>&1)" && echo "$health" | grep -q '"ok":true' \
@@ -31,9 +53,16 @@ bad = False
 for name, c in sorted(r["checks"].items()):
     print(f"{'PASS' if c['ok'] else 'FAIL':5} {name:22} {c['detail']} ({c['ms']} ms)")
     bad |= not c["ok"]
-print(f"{'PASS' if r['image_backend_real'] else 'WARN':5} {'image backend':22} {r['image_backend']}"
-      + ("" if r["image_backend_real"] else ": the STUB, no image model. Do not present its output as an edit"))
+mode = r.get("image_backend_mode", "edit" if r["image_backend_real"] else "stub")
+note = {"stub": ": the STUB, no image model. Do not present its output as an edit",
+        "reimagine": ": a RE-IMAGINING, not an edit. A new picture from a description of the photo; say so on stage",
+        "edit": ": a real provider that edits the photo itself"}[mode]
+print(f"{'WARN' if mode == 'stub' else 'PASS':5} {'image backend':22} {r['image_backend']}{note}")
 print(f"{'PASS' if r['tracing'] else 'WARN':5} {'tracing':22} {'on' if r['tracing'] else 'off: the trace view shows the application timings instead'}")
+if r.get("audience_uploads"):
+    print(f"WARN  {'uploads':22} audience uploads are ON; the plan is presenter only")
+else:
+    print(f"PASS  {'uploads':22} presenter only")
 if r["busy"]:
     print(f"WARN  {'queue':22} a job is running right now")
 sys.exit(1 if bad else 0)

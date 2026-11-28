@@ -93,13 +93,19 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
         made += [cluster.put_secret("inference", "stage-camera-key", {"Authorization": "Bearer " + token()})
                  and "inference/stage-camera-key"]
     if "gateway" in step_ids:
+        # The gateway's own Secret for the `image-edit` route gets the key only when the
+        # route is what is used (AIL_IMAGE_BACKEND=gateway). Otherwise a placeholder, so
+        # that the key sits in one place.
         key = os.environ.get("IMAGE_API_KEY", "")
-        if key:
+        if key and os.environ.get("AIL_IMAGE_BACKEND") == "gateway":
             cluster.put_secret("inference", "external-image-api", {"Authorization": "Bearer " + key}, replace=True)
             log("secret inference/external-image-api set from IMAGE_API_KEY")
         else:
-            made += [cluster.put_secret("inference", "external-image-api", {"Authorization": "Bearer unset"})
-                     and "inference/external-image-api (placeholder: no IMAGE_API_KEY)"]
+            # Written every time, not only when missing: a key left there by an earlier
+            # deploy (or by a switch away from `gateway`) must not stay as a second copy.
+            existed = cluster.secret_exists("inference", "external-image-api")
+            cluster.put_secret("inference", "external-image-api", {"Authorization": "Bearer unset"}, replace=True)
+            made += [not existed and "inference/external-image-api (placeholder)"]
     if "demo-app" in step_ids:
         # What the application needs from Secrets of other namespaces, copied on every
         # deploy so that it follows them; its presenter token is kept once made.
@@ -110,16 +116,31 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
         presenter = (read("demo", "demo-app", "presenter-token") if cluster.secret_exists("demo", "demo-app")
                      else token())
         key = os.environ.get("IMAGE_API_KEY", "")
-        backend = os.environ.get("AIL_IMAGE_BACKEND", "stub") if key or os.environ.get("AIL_IMAGE_BACKEND") == "gateway" else "stub"
+        # Which backend runs (the same rule as the application's imaging.resolve_kind): with a
+        # key and nothing configured, Alibaba Model Studio (`dashscope`), the provider the
+        # owner chose; without a key, the stub.
+        wanted = os.environ.get("AIL_IMAGE_BACKEND", "")
+        backend = (wanted or "dashscope") if key or wanted == "gateway" else "stub"
         data = {"mcp-agent": read("inference", "mcp-api-keys", "agent"),
                 "mcp-operator": read("inference", "mcp-api-keys", "operator"),
                 "opensandbox-api-key": read("opensandbox-system", "opensandbox-api-key", "api-key"),
                 "presenter-token": presenter, "image-backend": backend,
-                "image-model": os.environ.get("AIL_IMAGE_MODEL", "")}
+                "image-model": os.environ.get("AIL_IMAGE_MODEL", ""),
+                "image-base-url": os.environ.get("AIL_IMAGE_BASE_URL", ""),
+                "vision-model": os.environ.get("AIL_ZHIPU_VISION_MODEL", "")}
         if key and backend not in ("stub", "gateway"):
+            # Deliberate and temporary (owner decision, 2026-11-29): the provider's key sits
+            # in the application's Secret, not at the gateway. docs/design.md, section 10.
             data["image-api-key"] = key
         cluster.put_secret("demo", "demo-app", data, replace=True)
-        log(f"image backend of the demo application: {backend}" + ("" if backend != "stub" else " (no provider key: nothing calls a paid API)"))
+        if wanted not in ("", "stub", "gateway") and not key:
+            log(f"AIL_IMAGE_BACKEND={wanted} but no IMAGE_API_KEY: the stub runs instead")
+        note = {"stub": " (no paid API is called)",
+                "dashscope": " (Alibaba Model Studio, a REAL provider: it edits the photo; every job is one billed call)",
+                "zhipu": " (REAL provider, every job is billed. A RE-IMAGINING, not an edit: a new picture drawn "
+                         "from a description of the photo)"}
+        log(f"image backend of the demo application: {backend}"
+            + note.get(backend, " (REAL provider: every job is one billed call)"))
     for name in filter(None, made):
         log(f"secret created: {name}")
 

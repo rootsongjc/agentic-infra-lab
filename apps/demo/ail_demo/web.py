@@ -80,7 +80,8 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
         return with_cookies(request, FileResponse(STATIC / "screen.html"))
 
     async def healthz(_: Request) -> Response:
-        return JSONResponse({"ok": True, "image_backend": state.backend_name, "image_backend_real": state.backend_real})
+        return JSONResponse({"ok": True, "image_backend": state.backend_name, "image_backend_real": state.backend_real,
+                             "image_backend_mode": state.backend_mode})
 
     async def get_state(request: Request) -> Response:
         return JSONResponse({**state.snapshot(), "presenter": is_presenter(request),
@@ -189,7 +190,9 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
         return JSONResponse({
             "ok": all(c["ok"] for c in checks.values()), "checks": checks,
             "image_backend": state.backend_name, "image_backend_real": state.backend_real,
+            "image_backend_mode": state.backend_mode,
             "tracing": bool(settings.jaeger_url), "busy": bool(state.running()),
+            "audience_uploads": settings.audience_uploads,
             "last_job": {"status": last.status, "error": last.error, "timings": last.timings} if last else None})
 
     async def create_job(request: Request) -> Response:
@@ -217,9 +220,10 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
         return JSONResponse(job.public()) if job else error(404, "no such job")
 
     async def image(request: Request) -> Response:
-        name = request.path_params["name"]
-        job = state.jobs.get(name.removesuffix(".jpg"))
-        path = settings.data_dir / "images" / f"{job.id}.jpg" if job else None
+        stem = request.path_params["name"].removesuffix(".jpg")
+        source = stem.endswith("-source")          # the normalised photo, shown beside the result
+        job = state.jobs.get(stem.removesuffix("-source"))
+        path = settings.data_dir / "images" / f"{job.id}{'-source' if source else ''}.jpg" if job else None
         if path is None or not path.exists():
             return error(404, "no such image")
         return FileResponse(path, media_type="image/jpeg", headers={"cache-control": "no-store"})
@@ -269,6 +273,7 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
             for job in list(state.jobs.values()):
                 if job.status in ("done", "failed"):
                     (settings.data_dir / "images" / f"{job.id}.jpg").unlink(missing_ok=True)
+                    (settings.data_dir / "images" / f"{job.id}-source.jpg").unlink(missing_ok=True)
                     del state.jobs[job.id]
             state.stage_photo = None
         else:

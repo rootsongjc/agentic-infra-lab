@@ -294,7 +294,9 @@ def check_demo_job(kube: Kube):
             Image.open(io.BytesIO(image.content)).verify()
             client.post("/api/control/purge")
     tools = [step["tool"].split("_")[0] for step in job["steps"]]
-    backend = "real image model" if health["image_backend_real"] else "STUB image backend, no image model"
+    backend = {"stub": "STUB image backend, no image model",
+               "reimagine": f"{health['image_backend']}: a re-imagining from a description, not an edit",
+               "edit": f"{health['image_backend']}: an image model edited the picture"}[health.get("image_backend_mode", "stub")]
     return (f"done in {time.time() - started:.0f} s; agent calls: {', '.join(tools)}; attempts {job['attempts']}; "
             f"last step by the {job['finished_by']}; {backend}")
 

@@ -50,7 +50,7 @@ class Worker:
 
     async def run_job(self, job: Job) -> None:
         job.status, job.started_ns = "running", telemetry.now_ns()
-        job.backend, job.backend_real = self.backend.name, self.backend.real
+        job.backend, job.backend_real, job.mode = self.backend.name, self.backend.real, self.backend.mode
         from .sandboxes import JobSandbox
         box = JobSandbox(self.settings)
         self.sandboxes[job.id] = box
@@ -154,13 +154,35 @@ class Worker:
             return {"ok": False, "error": "the photo has not been checked yet",
                     "next": "first run in the sandbox: python3 /opt/ail/normalize.py"}
         job.normalized = True
+        # The normalised photo is kept, to be shown beside the result.
+        images = self.settings.data_dir / "images"
+        images.mkdir(parents=True, exist_ok=True)
+        (images / f"{job.id}-source.jpg").write_bytes(source)
+        job.has_source = True
         started, started_ns = time.monotonic(), telemetry.now_ns()
-        edited = await self.backend.edit(source, prompt)
+        info: dict = {}
+        if hasattr(self.backend, "edit_detailed"):
+            edited, info = await self.backend.edit_detailed(source, prompt)
+        else:
+            edited = await self.backend.edit(source, prompt)
         job.timings["image_model"] = int((time.monotonic() - started) * 1000)
-        job.spans.append({"id": telemetry.new_span_id(), "parent": job.span_id, "start_ns": started_ns,
-                          "end_ns": telemetry.now_ns(),
-                          "name": f"image backend: {self.backend.name}" + ("" if self.backend.real else " (STUB, no image model)")})
+        what = {"stub": " (STUB, no image model)", "reimagine": " (re-imagined from a description, not an edit)"}
+        span = {"id": telemetry.new_span_id(), "parent": job.span_id, "start_ns": started_ns, "end_ns": telemetry.now_ns(),
+                "name": f"image backend: {self.backend.name}" + what.get(self.backend.mode, "")}
+        job.spans.append(span)
+        if "describe_ms" in info:   # the two steps of a re-imagining, as spans of their own
+            middle = started_ns + info["describe_ms"] * 1_000_000
+            job.spans += [{"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": started_ns, "end_ns": middle,
+                           "name": "vision model: describe the photo"},
+                          {"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": middle,
+                           "end_ns": span["end_ns"], "name": "image model: draw from the description"}]
+            job.timings["describe"], job.timings["generate"] = info["describe_ms"], info["generate_ms"]
+        job.description, job.image_prompt = info.get("description"), info.get("image_prompt")
+        job.description_cut = bool(info.get("description_cut"))
         await box.put("/work/edited.jpg", edited)
+        # What the label on the picture will say; finish.py reads it inside the sandbox.
+        label = {"reimagine": "AI-generated from a description of the photo", "stub": "STUB, not an image model"}
+        await box.put("/work/label.txt", label.get(self.backend.mode, "AI-edited").encode())
         job.edited, job.prompt = True, prompt
         self.state.publish()
         return {"ok": True, "status": "edited, NOT finished yet",

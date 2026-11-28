@@ -8,7 +8,8 @@
 #   AIL_ENTRY_BIND  address to listen on (default 127.0.0.1). Any other value makes the
 #                   demo reachable from other machines on that network: a deliberate
 #                   choice of the owner (docs/runbook.md, "Reaching it from the venue").
-# This script never creates a tunnel, a DNS record or a port mapping on a router.
+# This script never creates a tunnel, a DNS record, a port mapping on a router or a
+# Tailscale route; it prints the one Tailscale command the owner runs himself.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 [ -f "$KUBECONFIG" ] || die "no kubeconfig; run provision, bootstrap and deploy first"
@@ -30,7 +31,11 @@ cat >&2 <<MSG
 
   Big screen:         http://$host:$PORT/screen?token=$token
   Presenter's phone:  http://$host:$PORT/?token=$token
-  Audience phones:    http://$host:$PORT/
+  (Without the token: the audience page. Not used: the show has no audience phones.)
+
+  From the venue (Tailscale only; the owner's step, not done by this script):
+    tailscale serve --bg --https=8444 http://127.0.0.1:$PORT
+  then use https://<this Mac's tailnet name>:8444 in place of http://$host:$PORT above.
 
   The token is the key to the presenter controls: do not put it on a slide.
   Listening on $BIND:$PORT.$([ "$BIND" = 127.0.0.1 ] || echo " REACHABLE FROM OTHER MACHINES on that network.")

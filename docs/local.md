@@ -100,15 +100,21 @@ went, including whether the image backend was the stub.
 
 ## What is not there yet
 
-- **The image-editing backend is the stub** unless a provider and a key are configured.
-  No provider is chosen and no adapter has been run against its provider.
+- **The image step is the stub** until a key is in `.env.local`. The owner chose Alibaba
+  Model Studio (Bailian), which edits the photo itself; with a key it is what runs
+  ([`apps/demo/README.md`](../apps/demo/README.md), "The image step"). It was
+  run against the provider on 2026-11-29 with pictures without people; a photo of
+  people has not been tried. With a provider the
+  key sits in the application, a deliberate and temporary deviation from the design
+  ([`design.md`](design.md), section 10).
 - **PowerContext is skipped.** It has no published image, and building it on arm64 has
   not been tried. `make deploy` leaves the step out, and says so, unless the image
   `powercontext-server:1.6.0-seekdb` is already in the node's containerd. So there is no
   memory, and no follow-up job.
 - **The camera tool does not exist.** The room photo is uploaded from a phone. The
   gateway's `camera` tool target has no backend and is skipped.
-- **No entry from outside the Mac**, and nothing was run over one ([`runbook.md`](runbook.md)).
+- **No entry from outside the Mac**, and nothing was run over one. The plan is Tailscale
+  only, set up by the owner ([`runbook.md`](runbook.md)).
 - `make benchmark` is still a stub.
 
 ## Observed

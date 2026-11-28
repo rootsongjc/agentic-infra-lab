@@ -33,14 +33,17 @@ def tool_app(worker: Worker):
 
 async def serve() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    # httpx logs every request's URL at INFO; the image provider's result URLs are signed.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings()
     backend = make_backend(settings)
     state = State(settings)
-    state.backend_name, state.backend_real = backend.name, backend.real
+    state.backend_name, state.backend_real, state.backend_mode = backend.name, backend.real, backend.mode
     tele = Telemetry(settings)
     worker = Worker(settings, state, backend, tele)
     log = logging.getLogger("ail")
-    log.info("image backend: %s (%s)", backend.name, "real provider" if backend.real else "STUB, no image model")
+    log.info("image backend: %s, mode %s (%s)", backend.name, backend.mode,
+             "real provider" if backend.real else "STUB, no image model")
     log.info("jobs at once: %d; audience uploads: %s; tracing: %s", settings.max_concurrent_jobs,
              settings.audience_uploads, "on" if settings.jaeger_url else "off")
     servers = [uvicorn.Server(uvicorn.Config(web.build(settings, state, worker, tele), host="0.0.0.0", port=8080, log_level="warning")),
