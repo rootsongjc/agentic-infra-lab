@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Runs INSIDE the job's sandbox: labels the edited picture and makes a thumbnail.
 
-/work/edited.jpg -> /work/final.jpg (with the label "AI-edited") and /work/thumb.jpg.
+/work/edited.jpg -> /work/final.jpg (with a label: "AI-edited", or what /work/label.txt
+says the picture is) and /work/thumb.jpg.
 """
 import json
 import sys
@@ -19,7 +20,10 @@ try:
 except TypeError:
     font = ImageFont.load_default()
 draw = ImageDraw.Draw(picture)
-text = "AI-edited"
+try:  # the application says what the picture is: an edit, or a picture drawn from a description
+    text = open("/work/label.txt").read().strip()[:80] or "AI-edited"
+except OSError:
+    text = "AI-edited"
 box = draw.textbbox((0, 0), text, font=font)
 x, y = picture.width - box[2] - size, picture.height - box[3] - size
 draw.rectangle([x - size // 2, y - size // 3, picture.width, picture.height], fill=(0, 0, 0))

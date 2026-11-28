@@ -100,10 +100,12 @@ went, including whether the image backend was the stub.
 
 ## What is not there yet
 
-- **The image-editing backend is the stub** unless a provider and a key are configured
-  (two lines in `.env.local`; [`apps/demo/README.md`](../apps/demo/README.md)). No
-  provider is chosen and no adapter has been run against its provider. With a provider
-  the key sits in the application, a deliberate and temporary deviation from the design
+- **The image step is the stub** until a key is in `.env.local`. The owner chose Zhipu,
+  which cannot edit a photo: with a key the step is a re-imagining (a vision model
+  describes the photo, an image model draws a new picture), and everything that shows
+  the result says so ([`apps/demo/README.md`](../apps/demo/README.md), "The image
+  step"). Nothing has been run against Zhipu or any other provider. With a provider the
+  key sits in the application, a deliberate and temporary deviation from the design
   ([`design.md`](design.md), section 10).
 - **PowerContext is skipped.** It has no published image, and building it on arm64 has
   not been tried. `make deploy` leaves the step out, and says so, unless the image

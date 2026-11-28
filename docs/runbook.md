@@ -15,7 +15,7 @@ the owner has to do".
 | | What the room sees | What the presenter does | Observed on the Mac Mini |
 | --- | --- | --- | --- |
 | Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook, over Tailscale | Check: about 3 s; with `--job`, 25 s (on the Mac itself) |
-| Act 1 | The job's steps, then the picture | His phone: take the room photo, then "Start:" with the theme he chooses | Upload to result: 14 to 29 s, with the stub backend |
+| Act 1 | The job's steps, then the room photo beside the new picture, with the banner that says what the picture is | His phone: take the room photo, then "Start:" with the theme he chooses | Upload to result: 14 to 29 s with the stub. With Zhipu: unknown; its documentation says about 20 s for the picture alone, so expect well over half a minute |
 | Act 3 a | Passed and rejected counters | Screen key `3`; his phone: "Send 200 taps at once" | 200 requests at once: 40 passed, 160 answered 429 |
 | Act 3 b | The command, the gateway's `403`, its counter going up, a second attempt around the proxy that gets no connection, the receiver at 0 | Phone: "Start the egress drill" | Refused at once; the attempt around the proxy gives up after 4 s; counter on screen after the next scrape, at most about 5 s |
 | Act 3 c | A waterfall of the last job | Screen key `4` (`d` shows the drill's trace, `j` the job's) | 13 rows out of the trace's 41 spans |
@@ -25,8 +25,14 @@ taps (owner decision, 2026-11-29: no audience phones), GPU sharing, memory.
 The stage camera is dropped: the Mac with the cluster is not in the room. The room photo
 comes from the presenter's phone, which is the camera fallback the design already had.
 
-Not real yet: **the image model is a stub** until a provider and key are configured. The
-screen and the picture both say so. A show with the stub is not a show of image editing.
+**What the picture is.** The owner chose Zhipu for the image step (2026-11-29). Zhipu
+cannot edit a photo: a vision model describes the room photo in words and an image model
+draws a **new** picture from that description and the theme. The room will see a picture
+of a room like theirs, in the theme, with people who are **not** them. The screen says so
+in a banner and shows the photo beside the result; say it on stage too ("it re-imagines
+the scene; it does not edit your faces"). Not real yet: **without a key the image step
+is a stub**, and the screen and the picture both say that. Nothing was ever run against
+Zhipu ([`../apps/demo/README.md`](../apps/demo/README.md), "The image step").
 
 ## Reaching it from the venue
 
@@ -111,10 +117,11 @@ Nothing below was done. Each is a change to how this Mac is reached or kept runn
    power cut at home ends the live demo.
 5. **A quiet Mac:** stop other work on it for the show. With its usual workload the
    stack stalled twice (`local.md`, "Observed").
-6. **The image provider and key**, or the show runs the stub: two lines in `.env.local`
-   and `make deploy PROFILE=local` ([`../apps/demo/README.md`](../apps/demo/README.md)).
-   Then rehearse with a real group photo: the provider's speed, and what it does with
-   faces, are unknown until then.
+6. **A standard Zhipu API key** (not a Coding Plan key), or the show runs the stub: one
+   line in `.env.local` and `make deploy PROFILE=local`
+   ([`../apps/demo/README.md`](../apps/demo/README.md), "Switching it on"). Then, with
+   test pictures without people first: the probe once, a few jobs for the timing and the
+   look of the result, and only then a rehearsal with a real group photo.
 7. Someone who can be phoned at home, or the acceptance that nobody is.
 8. After the talk: `tailscale serve --https=8444 off`.
 
@@ -151,7 +158,8 @@ card. It needs `curl` and `python3` and nothing from this repository's `.out/`.
 | The venue's network blocks Tailscale | Not reachable from the venue Wi-Fi, reachable from a hotspot | Test on venue Wi-Fi on arrival | The MacBook and the phone on a hotspot |
 | Tailscale connects through a relay abroad | Reachable, but slow | Check the latency line of `preshow.sh` | Carry on if a job stays under about a minute |
 | The agent stops short | The screen says the agent was reminded of the last step, or that the application did it, or that the job failed | - | A reminder or the application's step needs nothing. A failed job: start it again once. Act 3 a and b do not need the agent |
-| The image provider is slow or refuses a photo of people | The job fails at "agent", or takes long | Rehearse with the real provider and a real group photo | Start again with another theme; then the recording of Act 1 |
+| Zhipu is slow, or refuses a photo of people or a prompt | The job fails at "agent", or takes long | Rehearse with the real key and a real group photo; time it | Start again with another theme; then the recording of Act 1 |
+| The picture disappoints: people who are plainly not the room | - | It is what a re-imagining is. Say so before the picture appears; rehearse the themes and keep the ones that read well | Carry on; the point of the act is the path, not the likeness |
 | Tracing lost the trace | The trace view says "timings measured by the demo application" | - | Say so; it is on the screen |
 | Nobody at home | - | Item 8 | Recording |
 
@@ -162,7 +170,8 @@ Decide by the check, not by hope. Switch, and say that it is a recording, when:
 - 30 minutes before: `preshow.sh --job` ends with `NO-GO` twice, ten minutes apart, on
   both the venue network and a hotspot. There is no other path to fall back to.
 - 5 minutes before: `preshow.sh` (without `--job`) ends with `NO-GO`.
-- During Act 1: the job has not finished after 90 seconds, or has failed twice.
+- During Act 1: the job has not finished after 90 seconds (set this again once Zhipu's
+  real timing is known), or has failed twice.
 - At any time: the big screen stops updating and a reload does not bring it back.
 
 Act 3 a and b can still be tried live after Act 1 fell back, if the page loads: they
@@ -198,5 +207,12 @@ jobs, all done in 16 to 19 s and finished by the agent (one after the reminder);
 numbers at the gateway; `hack/preshow.sh --job`: `GO`, job in 23 s; `make verify` twice:
 12 passed, 2 skipped. K3s did not restart in that session.
 
-Not run: any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
+Later on 2026-11-29, for the Zhipu re-imagining, with **a stand-in server in Zhipu's
+place** (no key exists; Zhipu was not called): eight stage jobs, all done in 22 to 37 s
+including the stand-in's 4.5 s of delays; three of them needed the reminder for the last
+step. The screen showed the banner, the photo beside the result and the description;
+`hack/preshow.sh` and `make verify` named the result a re-imagining; the job's trace
+had the two new rows. With the key removed again the stub ran.
+
+Not run: Zhipu or any other image provider; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
 provider; a photo of people; a full show from start to end in one go; the recorded run.

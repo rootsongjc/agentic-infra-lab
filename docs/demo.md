@@ -401,7 +401,9 @@ Notes on individual hops:
 - **Image editing** goes through Agentgateway in both options [L1]. In Local the gateway
   holds the provider's key; neither the demo app nor the sandbox sees it. **Temporarily not so**
   (owner decision, 2026-11-29): with the provider adapters the demo application holds the
-  key and calls the provider itself ([`design.md`](design.md), section 10).
+  key and calls the provider itself ([`design.md`](design.md), section 10). And with the provider
+  the owner chose for Local, Zhipu, the step is not an edit at all but a re-imagining
+  from a description of the photo (same section).
 - **`image_edit_image` loops through the gateway twice**: once as a tool call to the
   demo application, once as the application's model call. The owner's decision names the
   camera tool and the sandbox tool; this design sends the third tool the same way, so

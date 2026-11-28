@@ -241,3 +241,91 @@ def test_agent_is_reminded_only_when_it_stopped_after_the_edit():
     assert not agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py", "image_edit_image fly",
                                      "sandbox_command_run python3 /opt/ail/finish.py"])
     assert not agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py"])   # no edit: the retry handles it
+
+
+# -- Zhipu: a re-imagining in two steps. Never run against Zhipu; this holds the request shapes
+#    read from its documentation on 2026-11-29.
+def zhipu(tmp_path, handler, **changes):
+    from ail_demo.imaging.zhipu import ZhipuBackend
+    return ZhipuBackend(settings(tmp_path, image_api_key="KEY-123", **changes), transport=httpx.MockTransport(handler))
+
+
+def test_key_alone_selects_zhipu_and_it_says_what_it_is(tmp_path):
+    from ail_demo.imaging import resolve_kind
+
+    assert resolve_kind("", has_key=True) == "zhipu"          # the owner's provider, when nothing else is configured
+    assert resolve_kind("", has_key=False) == "stub"
+    assert resolve_kind("zhipu", has_key=False) == "stub"     # no key: nothing is called
+    assert resolve_kind("ark", has_key=True) == "ark"         # the alternatives stay selectable
+    backend = make_backend(settings(tmp_path, image_backend="", image_api_key="KEY-123"))
+    assert (backend.name, backend.mode, backend.real) == ("zhipu", "reimagine", True)   # not "edit"
+    assert make_backend(settings(tmp_path, image_backend="ark", image_api_key="k")).mode == "edit"
+    assert make_backend(settings(tmp_path, image_backend="", image_api_key="")).mode == "stub"
+
+
+def test_zhipu_describes_then_draws(tmp_path):
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, content=b"NEW-PICTURE")
+        body = json.loads(request.content)
+        calls.append((request.url.path, body, request.headers["authorization"]))
+        if request.url.path.endswith("/chat/completions"):
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": " 约三十人坐成几排，面向讲台。 "}}]})
+        return httpx.Response(200, json={"created": 1, "data": [{"url": "https://cdn.invalid/out.png"}]})
+
+    photo = jpeg((1536, 864))
+    picture, info = asyncio.run(zhipu(tmp_path, handler).edit_detailed(photo, "make everyone fly"))
+    assert picture == b"NEW-PICTURE"
+    (vision_path, vision, auth1), (image_path, image, auth2) = calls
+    assert vision_path == "/api/paas/v4/chat/completions" and image_path == "/api/paas/v4/images/generations"
+    assert auth1 == auth2 == "Bearer KEY-123"
+    assert vision["model"] == "glm-4.6v-flash" and vision["thinking"] == {"type": "disabled"}
+    picture_part, text_part = vision["messages"][0]["content"]
+    assert picture_part == {"type": "image_url", "image_url": {"url": base64.b64encode(photo).decode()}}   # raw base64, as the official example
+    assert "不要辨认" in text_part["text"]                    # told not to identify anyone
+    assert set(image) == {"model", "prompt", "size"}          # only documented fields: no image is sent
+    assert image["model"] == "glm-image" and image["size"] == "1728x960"   # the recommended size closest to 16:9
+    assert image["prompt"].startswith("make everyone fly") and "约三十人坐成几排" in image["prompt"]
+    assert info["description"] == "约三十人坐成几排，面向讲台。" and info["description_cut"] is False
+    assert "KEY-123" not in json.dumps(info)
+
+
+def test_zhipu_prompt_stays_within_the_documented_limit():
+    from ail_demo.imaging.zhipu import PROMPT_LIMIT, compose, pick_size
+
+    prompt, cut = compose("turn everyone into astronauts on the moon", "人" * 2000)
+    assert cut and prompt.startswith("turn everyone into astronauts")
+    assert len(prompt) <= PROMPT_LIMIT and 990 < len(prompt.encode()) <= PROMPT_LIMIT   # within the limit by characters and by bytes
+    prompt, cut = compose("fly", "人" * 250)                    # the length the vision model is asked for fits whole
+    assert not cut
+    prompt, cut = compose("fly", "三十人。")
+    assert not cut and prompt.endswith("三十人。")
+    assert pick_size(jpeg((768, 1024))) == "1088x1472" and pick_size(jpeg((500, 500))) == "1280x1280"
+
+
+def test_zhipu_failures_are_reported_without_the_key(tmp_path):
+    refuse = lambda request: httpx.Response(401, json={"error": {"code": "1000", "message": "身份验证失败"}})
+    with pytest.raises(Exception) as caught:
+        asyncio.run(zhipu(tmp_path, refuse).edit(jpeg(), "x"))
+    assert "401" in str(caught.value) and "KEY-123" not in str(caught.value)
+
+    def filtered(request):
+        if request.url.path.endswith("/chat/completions"):
+            return httpx.Response(200, json={"choices": [{"message": {"content": "一个房间。"}}]})
+        return httpx.Response(200, json={"created": 1, "data": [], "content_filter": [{"role": "user", "level": 1}]})
+    with pytest.raises(Exception, match="no picture"):
+        asyncio.run(zhipu(tmp_path, filtered).edit(jpeg(), "x"))
+
+
+def test_zhipu_probe_is_one_request_with_the_photo(tmp_path):
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(400, json={"error": {"code": "1210", "message": "API 调用参数有误"}})
+
+    verdict, picture = asyncio.run(zhipu(tmp_path, handler).probe_image_input(jpeg()))
+    assert len(seen) == 1 and picture is None and verdict.startswith("refused: HTTP 400")
+    assert seen[0]["image"].startswith("data:image/jpeg;base64,") and seen[0]["image"] == seen[0]["image_url"]

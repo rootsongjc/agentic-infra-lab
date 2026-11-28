@@ -1,10 +1,11 @@
-"""Adapters for the candidate providers of docs/deployment-options.md, section 6.
+"""Adapters for providers that EDIT the photo: the alternatives to Zhipu, which the owner
+chose on 2026-11-29 and which cannot edit (imaging/zhipu.py).
 
 NONE OF THEM HAS BEEN RUN AGAINST ITS PROVIDER: no key exists and no paid call was made.
 The tests cover only the request each one builds and the answer it reads.
 
-The two the owner is choosing between were checked on 2026-11-29 against the providers'
-current official API references (request and response shape, by reading, not by calling):
+The two the owner weighed before choosing Zhipu were checked on 2026-11-29 against the
+providers' current official API references (request and response shape, by reading, not by calling):
 
   dashscope  Alibaba Model Studio, Qwen-Image-Edit.
              https://help.aliyun.com/zh/model-studio/qwen-image-edit-api
@@ -50,6 +51,7 @@ def _data_url(image: bytes) -> str:
 
 class _Http:
     real = True
+    mode = "edit"
     timeout = 120.0
 
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:

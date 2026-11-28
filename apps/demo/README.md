@@ -52,22 +52,103 @@ screen says so.
 Prometheus and Jaeger are read with a fixed list of queries
 ([`ail_demo/telemetry.py`](ail_demo/telemetry.py)); there is no free-form query endpoint.
 
-## The image-editing backend
+## The image step
 
 One interface, `edit(image, prompt) -> image` ([`ail_demo/imaging/`](ail_demo/imaging/)),
-selected by `AIL_IMAGE_BACKEND`. **No provider is chosen, no key exists, no paid call was
-made, and no adapter has ever been run against its provider.**
+selected by `AIL_IMAGE_BACKEND`. **The owner chose Zhipu (2026-11-29). No key exists yet,
+no paid call was made, and no backend has ever been run against its provider.** With a
+key and nothing else configured, Zhipu runs; without a key, the stub.
 
-| Backend | What it is | Evidence |
-| --- | --- | --- |
-| `stub` (default) | A local recolouring with the banner "STUB: no image model was called". No network, no key | Runs. **Not an image model**; every screen that shows its output says so |
-| `dashscope` | Alibaba Model Studio, Qwen-Image-Edit. Default model `qwen-image-2.0` | Request and answer shape read against the [official API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api) on 2026-11-29, and held by a unit test. Never called |
-| `ark` | Volcengine Ark, Doubao Seedream 4.0. Default model `doubao-seedream-4-0-250828` | Request and answer shape read against the [official API reference](https://www.volcengine.com/docs/82379/1541523) on 2026-11-29, and held by a unit test. The model id comes from third-party copies of that page: confirm it in the Ark console. Never called |
-| `gateway` | OpenAI-shaped `/v1/images/edits` through Agentgateway (the `image-edit` route), which holds the key | Written from the API shape; not re-checked; never called |
-| `bfl` | Black Forest Labs, FLUX.2 | Same |
+| Backend | What the result is | What it is | Evidence |
+| --- | --- | --- | --- |
+| `stub` (no key) | **Not an image model** | A local recolouring with the banner "STUB: no image model was called". No network, no key | Runs |
+| `zhipu` (with a key) | **A re-imagining, not an edit** | Zhipu's vision model describes the photo; `glm-image` draws a new picture from the description | Request shapes read against the official documentation on 2026-11-29 and held by unit tests; run in the cluster against a stand-in server only. Never called |
+| `dashscope` | An edit of the photo | Alibaba Model Studio, Qwen-Image-Edit. Default model `qwen-image-2.0` | Read against the [official API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api), held by a unit test. Never called |
+| `ark` | An edit of the photo | Volcengine Ark, Doubao Seedream 4.0. Default model `doubao-seedream-4-0-250828` | Read against the [official API reference](https://www.volcengine.com/docs/82379/1541523), held by a unit test. The model id comes from third-party copies of that page. Never called |
+| `gateway` | An edit of the photo | OpenAI-shaped `/v1/images/edits` through Agentgateway (the `image-edit` route), which holds the key | Written from the API shape; not re-checked; never called |
+| `bfl` | An edit of the photo | Black Forest Labs, FLUX.2 | Same |
 
-The two candidates the owner is choosing between are `dashscope` and `ark`. What the
-reading settled, and what only a real call can:
+### Zhipu: what it can and cannot do
+
+**Zhipu cannot edit a photo.** Read in its documentation on 2026-11-29
+([image generation API](https://docs.bigmodel.cn/api-reference/模型-api/图像生成),
+[GLM-Image](https://docs.bigmodel.cn/cn/guide/models/image-generation/glm-image)): the
+image models take text only ("input modality: text, at most 1000 characters"), and the
+request has `model`, `prompt`, `quality`, `size`, `watermark_enabled` and `user_id`; no
+field takes an input image. So the `zhipu` backend does something else, in two calls,
+both to Zhipu ([`ail_demo/imaging/zhipu.py`](ail_demo/imaging/zhipu.py)):
+
+1. **Describe.** A vision model (`glm-4.6v-flash` by default, which the documentation
+   calls free; `AIL_ZHIPU_VISION_MODEL` selects another) gets the photo, after the
+   sandbox normalised it, and is asked for one paragraph of at most 250 Chinese
+   characters: about how many people and how they are arranged, the room, the colours
+   and light, notable objects. It is told not to identify anyone or describe an
+   individual's looks.
+2. **Draw.** `glm-image` gets the theme the agent wrote, then that description, and
+   draws a new picture in the recommended size closest to the photo's shape.
+
+**What this means, and where it is said.** The result is a new picture of a room like
+the one in the photo, with the theme applied. **The people in it are invented by the
+image model and do not look like the people in the photo.** It is not an edit and must
+not be called one:
+
+- the big screen shows a banner saying so, the photo and the result side by side, and
+  the vision model's description in full;
+- the label the sandbox puts on the picture reads "AI-generated from a description of
+  the photo", not "AI-edited";
+- the phone page, the job's trace ("vision model: describe the photo", "image model:
+  draw from the description"), `make deploy`, `make verify` and `hack/preshow.sh` each
+  name it a re-imagining.
+
+**What ran, and against what.** Not Zhipu. On 2026-11-29 the pipeline ran in the cluster
+against a stand-in server on the Mac that answers the two paths with a fixed sentence
+and a blank picture (it is not in the repository): eight stage jobs, all done, 22 to
+37 s each with the stand-in's 1.5 s and 3 s delays; the stand-in received the photo as
+base64 with the bearer header, and an image request with only `model`, `prompt` and
+`size`; the screen, the label, the trace and the checks all named the result a
+re-imagining. That shows the wiring. It shows nothing about Zhipu.
+
+Not known without a key: whether the request shapes work as read; latency (the
+documentation says about 20 s for a `glm-image` picture, to which the vision call adds);
+what the pictures look like; whether the free vision model is fast and available enough
+for a show; how the service treats a photo of people.
+
+**The 1000-character prompt limit.** It does constrain the description, and how much
+depends on something the documentation does not say: whether a Chinese character counts
+as one character or as its three UTF-8 bytes. The image prompt is the theme (41 to 48
+characters), a fixed sentence of 38, and the description. Counted in characters, about
+915 are left for the description; counted in bytes, about 280 Chinese characters. The
+backend stays within 1000 by both counts: the vision model is asked for at most 250
+characters, which fits whole either way, and anything longer is cut at the end, which
+the screen says. 250 characters is a few sentences: enough for the number and
+arrangement of people, the room, colours and a few objects, not for much more.
+
+**The probe: does the image endpoint take a photo after all?** One request, to be run
+once when a key exists (billed as one picture if it is accepted):
+
+```sh
+IMAGE_API_KEY=... python -m ail_demo.imaging --probe-image-input test-card.jpg probe-out.jpg
+```
+
+It sends the documented request plus two undocumented fields carrying the picture, and
+an instruction that only makes sense if the picture is seen ("keep this photo unchanged,
+make it black and white, add a large red dot"). If the service refuses the request, the
+answer is no. If a picture comes back, look at it: the test card in black and white with
+a red dot means the endpoint edits, and real editing should then replace the two-step
+pipeline; any other picture means the photo was ignored. Use a picture without people.
+
+**The key.** The image API needs a *standard* API key. A GLM Coding Plan key is a
+separate kind, not interchangeable since 2026-10-16, and the plan's quota is for the
+listed coding tools only
+([key management](https://docs.bigmodel.cn/cn/coding-plan/notice/api-key-management),
+[usage notes](https://docs.bigmodel.cn/cn/coding-plan/usage-notes)). `glm-image` is
+listed at 0.1 yuan a picture.
+
+### The alternatives that edit
+
+`dashscope` and `ark` edit the photo itself, so the people stay themselves. They stay
+selectable (`AIL_IMAGE_BACKEND`). What reading their references settled, and what only a
+real call can:
 
 | | `dashscope` | `ark` |
 | --- | --- | --- |
@@ -81,26 +162,26 @@ reading settled, and what only a real call can:
 | Prompt rewriting | On by default (`prompt_extend`); sent as off, so that the prompt is the one the agent wrote | Not sent |
 | Not known without a call | Whether the default address accepts a new account's key or the per-workspace address is required (`AIL_IMAGE_BASE_URL`); latency; what it does with a photo of people | Whether the model id is right and enabled for the account; latency; what it does with a photo of people |
 
-Zhipu was looked at and left out: its documented image API (`glm-image`,
-`/paas/v4/images/generations`) takes no input image, so it cannot edit a photo.
+### Switching it on
 
-**To switch a provider on**, two lines in `.env.local` at the repository root and one
-command; from then on every job is one billed call:
+One line in `.env.local` at the repository root and one command; from then on every job
+is billed (Zhipu: one vision call and one picture):
 
 ```sh
-AIL_IMAGE_BACKEND=dashscope     # or: ark
-IMAGE_API_KEY=...               # never committed, never printed
+IMAGE_API_KEY=...               # a standard Zhipu API key; never committed, never printed
 ```
 
 ```sh
 make deploy PROFILE=local       # puts the key into the application's Secret and restarts it
-make verify PROFILE=local       # its stage job then goes through the provider: one billed call
+make verify PROFILE=local       # its stage job then goes through the provider: billed
 ```
 
-To try a key once without the cluster (one billed call; without a key it runs the stub):
+For one of the alternatives, add `AIL_IMAGE_BACKEND=dashscope` (or `ark`) and use that
+provider's key. To try a key once without the cluster (billed; without a key it runs the
+stub):
 
 ```sh
-AIL_IMAGE_BACKEND=dashscope IMAGE_API_KEY=... python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
+IMAGE_API_KEY=... python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
 ```
 
 Without `IMAGE_API_KEY` the stub runs whatever is configured, and `make deploy` says so.
@@ -110,7 +191,7 @@ Without `IMAGE_API_KEY` the stub runs whatever is configured, and `make deploy` 
 **A deliberate, temporary deviation** (owner decision, 2026-11-29;
 [`../../docs/design.md`](../../docs/design.md), section 10). The design has the gateway
 hold the provider's key, so that neither the application nor the sandbox sees it and the
-image call is a gateway span. With `dashscope`, `ark` and `bfl` the key is in the
+image call is a gateway span. With `zhipu`, `dashscope`, `ark` and `bfl` the key is in the
 application's Secret (`demo-app`, key `image-api-key`) and the application calls the
 provider directly. The sandbox still never sees it. What is lost meanwhile: the image
 call does not pass the gateway, so it has no gateway span (the application sends its own
@@ -118,6 +199,11 @@ span, "image backend"), no gateway metric and no gateway policy.
 
 What moving it back would take, none of it tried:
 
+0. For Zhipu's vision call, which is an OpenAI-shaped chat completion: an
+   `AgentgatewayModel` with the provider's base address and the key in a Secret, like
+   the `qwen3-4b` route. This is the part of the Zhipu pipeline the design most plainly
+   wants at the gateway, and it was **not** done here: without a key the route could be
+   checked only as far as a 401.
 1. A route on the gateway's internal listener to the provider as an external HTTPS
    backend, with a policy that adds the `Authorization` header from a Secret in
    `inference`. For Ark the path is OpenAI-shaped (`/images/generations`); whether
@@ -151,12 +237,12 @@ ail_demo/worker.py      the queue and the stages of a job; the edit_image tool
 ail_demo/agent.py       the harness: profile patch, system prompt, one runtime per job
 ail_demo/sandboxes.py   one sandbox per job (OpenSandbox SDK)
 ail_demo/gateway.py     the application's own MCP call through the gateway (operator key)
-ail_demo/imaging/       the backend interface, the stub, the adapters
+ail_demo/imaging/       the backend interface, the stub, Zhipu's two-step re-imagining, the editing adapters
 ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application's own spans
 ail_demo/web.py         pages and API on 8080
 ail_demo/main.py        entry point; the MCP tool on 8081
 ail_demo/static/        phone.html, screen.html
-sandbox/                normalize.py, finish.py and upload.py (the drill), which run inside the sandbox
+sandbox/                normalize.py, finish.py (labels the picture with what it is) and upload.py (the drill)
 tests/                  no cluster, no model, no network
 ```
 

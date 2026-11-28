@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 class StubBackend:
     name = "stub"
     real = False
+    mode = "stub"
 
     def __init__(self, requested: str = "stub") -> None:
         self.requested = requested  # what was configured; differs when a key was missing

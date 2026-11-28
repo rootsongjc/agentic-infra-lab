@@ -25,3 +25,5 @@ body.screen img.result { max-height: 78vh; object-fit: contain; background: #000
 pre { background: #010409; border: 1px solid var(--line); border-radius: .5rem; padding: .7rem; white-space: pre-wrap; word-break: break-all; font-size: .8em; margin: .3rem 0; }
 .span { display: grid; grid-template-columns: 26rem 1fr 6rem; gap: 1rem; align-items: center; font-size: 1.2rem; padding: .3rem 0; border-bottom: 1px solid #1c2128; }
 .span .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } body .span .bar { height: 1.3rem; border-radius: .2rem; transition: none; } .span .ms { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; } figure { margin: 0; } figcaption { color: var(--dim); font-size: .7em; padding-top: .3rem; }
+body.screen .pair img.result { max-height: 62vh; width: 100%; }

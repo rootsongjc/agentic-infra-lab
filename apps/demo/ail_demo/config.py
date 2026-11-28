@@ -42,7 +42,9 @@ class Settings:
     sandbox_image: str = os.environ.get("AIL_SANDBOX_IMAGE", "docker.io/library/ail-demo:dev")
     # Host of the gateway's egress listener; resolved to an address, because sandboxes have no DNS.
     egress_host: str = os.environ.get("AIL_EGRESS_HOST", "inference-gateway.inference.svc.cluster.local")
-    image_backend: str = os.environ.get("AIL_IMAGE_BACKEND", "stub")
+    # Empty: Zhipu when a key is present, otherwise the stub (imaging.resolve_kind).
+    image_backend: str = os.environ.get("AIL_IMAGE_BACKEND", "")
+    zhipu_vision_model: str = os.environ.get("AIL_ZHIPU_VISION_MODEL") or "glm-4.6v-flash"
     image_api_key: str = field(default_factory=lambda: os.environ.get("IMAGE_API_KEY", ""), repr=False)
     image_model: str = os.environ.get("AIL_IMAGE_MODEL", "")
     image_base_url: str = os.environ.get("AIL_IMAGE_BASE_URL", "")
