@@ -34,10 +34,12 @@ What differs from `minimal`:
 Design, memory budget and the list of what Local can and cannot demonstrate:
 [`../../docs/deployment-options.md`](../../docs/deployment-options.md).
 
-Status: defined in [`profile.yaml`](profile.yaml), the ordered list of install steps that
-`make virtual-test` checks, including that every image exists for `linux/arm64`. Most
-steps were run once in throwaway VMs on the Mac Mini (2026-11-27), not all in the same
-one: the full set under Lima with Kata, the sandbox path under OrbStack with gVisor, the
-tool endpoint, public routes, rate limit and tracing under OrbStack with stand-ins for
-the unwritten code. PowerContext was not run.
-**Not validated as a whole**; `make deploy` does not exist yet.
+Status: `make provision`, `bootstrap`, `deploy`, `verify` and `destroy` work with
+`PROFILE=local` ([`../../hack/local/`](../../hack/local/)); how to run them and what was
+observed is in [`../../docs/local.md`](../../docs/local.md). They were run on the Mac Mini
+on 2026-11-28, the steps of [`profile.yaml`](profile.yaml) in one machine for the first
+time, with gVisor and with tracing on. **PowerContext is not deployed**: it has no
+published image and the build was not tried, so the step is skipped. The demo
+application, the OpenSandbox MCP server and the camera tool are not written, and the
+image-editing backend is a placeholder. The Kata opt-in is not automated.
+Optional settings: [`env.example`](env.example).

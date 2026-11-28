@@ -41,6 +41,22 @@ infrastructure:
       containerd: "v2.3.7-k3s1"
       runc: "v1.4.2"
       gateway-api-crd-chart: "1.6.301"   # Gateway API v1.6.3; replaced by our own install, see gateway-api below
+    # What `make bootstrap PROFILE=local` downloads (hack/local/), read from the release's
+    # sha256sum files and computed for install.sh at the tag on 2026-11-28.
+    sha256:
+      binary:
+        arm64: a779ccf1e5e2e33a62f5a29c2f1c0bbf99431e100579d4c10f0aa0742a6aa84b
+        amd64: 265b3ee6a3198ef14033c63ef46cbb32370d83795199fb6d1b01f21575eddbda
+      install_script: ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b
+  kubectl:
+    layer: Client for the pinned Kubernetes (fetched into .out/bin by hack/local/lib.sh; nothing is installed system-wide)
+    repo: https://github.com/kubernetes/kubernetes
+    version: "v1.37.2"
+    sha256:   # from dl.k8s.io/release/v1.37.2/bin/<os>/<arch>/kubectl.sha256, 2026-11-28
+      darwin-arm64: 55701af0d51815ee335f240e48acf0959c3c23017ed3fa816e880c4a92bae581
+      darwin-amd64: 88379aff5c8111de6be0a394adffba2819e44cde269f3ab23cef76de1a48eaa8
+      linux-arm64: fcc16f63186659d9722014b7e02d5fdd2d4e669cb8c0ab66365d7d3b8ba03509
+      linux-amd64: c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4
   kubernetes:
     layer: Orchestration (kubeadm fallback)
     repo: https://github.com/kubernetes/kubernetes
@@ -85,6 +101,9 @@ components:
     node_binaries:
       x86_64: https://storage.googleapis.com/gvisor/releases/release/20261123.1/x86_64/gvisor.tar.bz2
       aarch64: https://storage.googleapis.com/gvisor/releases/release/20261123.1/aarch64/gvisor.tar.bz2
+    node_binaries_sha512:   # from the .sha512 files beside the tarballs, 2026-11-28
+      x86_64: b8bcf8ebda5a0e3aa43026f26128759c3f74abc94d3f53839963fad01d152b8ec1c2c01cc0c84e8820aa5fb04fbc50df60332911f58884113a7984287737313a
+      aarch64: 930967c01eaa8c91a90903ba866070dd165c580d3197287747bb1444ee11dab7350db11d8f90bf00efb2cdcfb2318602d3f329c522c9e9436a86fe6a93c7b7fc
   kata-containers:
     layer: Sandbox runtime (opt-in, SANDBOX_RUNTIME=kata; needs KVM on the node)
     repo: https://github.com/kata-containers/kata-containers
@@ -370,6 +389,11 @@ local:
     repo: https://github.com/ggml-org/llama.cpp
     version: "v1.1.0"
     build: "b12774"              # the binary build v1.1.0 points to (nightly-tag.txt); used in the probe
+    # Release tarballs fetched into .out/local by hack/local/llama.sh; digests from the
+    # GitHub release assets, 2026-11-28.
+    sha256:
+      macos-arm64: 70311c4751ed3221e63f47769327dd088d7400f76dcfb81c66ec843db165814d
+      macos-x64: 0368e3dbdae70065a928c130aa235efc84090bb7817c3267998f00df4e6ed862
   whisper.cpp:
     layer: Native speech to text on Metal (optional; see the memory budget)
     repo: https://github.com/ggml-org/whisper.cpp
@@ -432,6 +456,7 @@ model:
     repo: https://huggingface.co/Qwen/Qwen3-4B-GGUF
     version: "bc640142c66e1fdd12af0bd68f40445458f3869b"
     file: "Qwen3-4B-Q4_K_M.gguf"   # 2.33 GiB; Apache-2.0; not gated
+    sha256: 7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5   # the file's LFS object id at that commit
   flux2-klein-4b:
     layer: Image-editing model (cloud profiles; 18 GiB HAMi quota, a paper budget)
     repo: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B
