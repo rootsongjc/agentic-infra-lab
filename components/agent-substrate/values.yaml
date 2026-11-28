@@ -1,0 +1,49 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test`. The same
+# chart with the values `kagent install` sets (everything below except `otel`) ran once in
+# a throwaway OrbStack machine on the Mac Mini, on arm64 (docs/compatibility.md, section P).
+# Design rationale: docs/design.md section 3.10a.
+#
+# Chart `substrate` 1.0.0, oci://ghcr.io/kagent-dev/substrate/helm/substrate, namespace
+# ate-system. `full` profile only. Agent Substrate is here for one reason: kagent 1.0.1
+# requires it (owner decision, 2026-11-27). It is NOT on the demo path: OpenSandbox stays
+# the sandbox manager in every profile.
+#
+# These are the values `kagent install --dry-run` (kagent CLI 1.0.1) writes for this
+# release, plus the `otel` block.
+ateApi:
+  authorization:
+    bootstrapOwners:
+      - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+      - system:serviceaccount:ate-system:ate-client
+# The node agent is its own release (substrate-atelet), installed first.
+atelet:
+  enabled: false
+atenetRouter:
+  ingressAllowedSPIFFEIDs:
+    - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+credentialProvider:
+  namespacePolicies:
+    - allowedNamespaces:
+        - kagent
+      atespace: kagent
+# PostgreSQL: one instance for Substrate and kagent, with separate logins and schemas. It
+# is the development database `kagent install` deploys in namespace kagent; the chart
+# itself deploys none. Authentication is by pod certificate, not by password.
+postgres:
+  clientCertificates:
+    enabled: true
+# Both are required by kagent 1.0.1 (its helm/README.md).
+preview:
+  - PerTemplateSnapshotLocation
+  - GoldenEgressPolicy
+# Traces go to the lab's Jaeger; no second tracing or metrics backend is installed for
+# Substrate. Jaeger takes traces only, so the other two signals are switched off rather
+# than sent to an endpoint that would refuse them. Not applied in the probe.
+otel:
+  traces:
+    enabled: true
+    endpoint: http://jaeger.tracing.svc.cluster.local:4317
+  metrics:
+    enabled: false
+  logs:
+    enabled: false

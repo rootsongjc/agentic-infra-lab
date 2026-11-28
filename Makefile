@@ -1,6 +1,7 @@
 # Agentic Infra Lab - command interface (early scaffold).
 # `help` and `virtual-test` work. Every other target is a stub: it reports that it
-# is not implemented and exits non-zero. Nothing here deploys anything yet.
+# is not implemented and exits non-zero. Nothing here deploys anything yet, except
+# `deploy-kagent`, the last step of `deploy` for the full profile.
 
 PROFILE ?= minimal
 PROFILES := external-api minimal full local
@@ -8,15 +9,21 @@ PROFILES := external-api minimal full local
 # `sandbox_runtimes` in its profile.yaml: gvisor). kata is an opt-in and needs KVM. See docs/sandbox-options.md.
 SANDBOX_RUNTIME ?=
 SANDBOX_RUNTIMES := gvisor kata runc
+# Distributed tracing (Jaeger). Empty means the profile's default: on in the Cloud profiles,
+# off in the local profile (owner decision 2026-11-27: memory is tight on the Mac Mini;
+# TRACING=on switches it on there). TRACING=off is accepted for PROFILE=local only.
+# See docs/deployment-options.md.
+TRACING ?=
+TRACING_MODES := on off
 STUB_TARGETS := provision bootstrap deploy verify demo benchmark destroy
 
 .DEFAULT_GOAL := help
-.PHONY: help virtual-test $(STUB_TARGETS)
+.PHONY: help virtual-test deploy-kagent $(STUB_TARGETS)
 
 help:
-	@echo "Agentic Infra Lab (early scaffold: only virtual-test is implemented)"
+	@echo "Agentic Infra Lab (early scaffold: virtual-test, and one deploy step, are implemented)"
 	@echo ""
-	@echo "Usage: make <target> [PROFILE=<profile>] [SANDBOX_RUNTIME=<runtime>]"
+	@echo "Usage: make <target> [PROFILE=<profile>] [SANDBOX_RUNTIME=<runtime>] [TRACING=on|off]"
 	@echo ""
 	@echo "Targets:"
 	@echo "  help         Show this help (default)"
@@ -27,6 +34,10 @@ help:
 	@echo "  provision    Create the Vultr servers (local: the VM)      [not implemented]"
 	@echo "  bootstrap    Install Kubernetes, the sandbox runtime and HAMi [not implemented]"
 	@echo "  deploy       Deploy the components of the profile         [not implemented]"
+	@echo "  deploy-kagent  The last step of deploy for PROFILE=full: install Agent Substrate and"
+	@echo "               kagent with the kagent CLI, against the current kubeconfig context."
+	@echo "               CHANGES THE CLUSTER. Run once in a local probe; unvalidated on the"
+	@echo "               cloud target. See hack/deploy-kagent.sh."
 	@echo "  verify       Check that every layer is healthy            [not implemented]"
 	@echo "  demo         Run the live photo-editing demo              [not implemented]"
 	@echo "  benchmark    Run the experiments and collect metrics      [not implemented]"
@@ -34,12 +45,21 @@ help:
 	@echo ""
 	@echo "Profiles: $(PROFILES)"
 	@echo "Sandbox runtimes: $(SANDBOX_RUNTIMES) (default: gvisor)"
+	@echo "Tracing: $(TRACING_MODES) (default: on, except PROFILE=local: off; off is accepted for local only)"
 	@echo "Current PROFILE: $(PROFILE)"
 
-# Runs for every profile and every sandbox runtime unless VIRTUAL_TEST_ARGS narrows the
-# profiles. PROFILE and SANDBOX_RUNTIME are not used.
+# Runs for every profile and every sandbox runtime, and for the local profile with tracing
+# off, unless VIRTUAL_TEST_ARGS narrows the profiles. PROFILE, SANDBOX_RUNTIME and TRACING
+# are not used.
 virtual-test:
 	@./hack/virtual-test.sh $(VIRTUAL_TEST_ARGS)
+
+# The only implemented part of `deploy`: its last step for the full profile. It installs
+# into whatever cluster the current kubeconfig context points at.
+deploy-kagent:
+	@if [ "$(PROFILE)" != "full" ]; then \
+	  echo "error: deploy-kagent belongs to PROFILE=full (kagent and Agent Substrate are in no other profile)" >&2; exit 2; fi
+	@./hack/deploy-kagent.sh
 
 $(STUB_TARGETS):
 	@case " $(PROFILES) " in \
@@ -50,5 +70,11 @@ $(STUB_TARGETS):
 	  *" $(SANDBOX_RUNTIME) "*) ;; \
 	  *) [ -z "$(SANDBOX_RUNTIME)" ] || { echo "error: unknown SANDBOX_RUNTIME '$(SANDBOX_RUNTIME)' (expected one of: $(SANDBOX_RUNTIMES))" >&2; exit 2; } ;; \
 	esac
+	@case " $(TRACING_MODES) " in \
+	  *" $(TRACING) "*) ;; \
+	  *) [ -z "$(TRACING)" ] || { echo "error: unknown TRACING '$(TRACING)' (expected one of: $(TRACING_MODES))" >&2; exit 2; } ;; \
+	esac
+	@if [ "$(TRACING)" = "off" ] && [ "$(PROFILE)" != "local" ]; then \
+	  echo "error: TRACING=off is only available with PROFILE=local" >&2; exit 2; fi
 	@echo "error: 'make $@' (PROFILE=$(PROFILE)) is not implemented yet; nothing was done." >&2
 	@exit 1

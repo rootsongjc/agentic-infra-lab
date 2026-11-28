@@ -44,6 +44,13 @@ spec:
       runtimeClassName: nvidia
       nodeSelector:
         gpu: "on"
+      # gpu-0 is tainted in the `full` profile so that pods which do not ask for it stay
+      # off the GPU node, first of all Agent Substrate's node agent (docs/design.md 3.10a).
+      # Harmless where the node has no taint.
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
       terminationGracePeriodSeconds: 60
       containers:
         - name: modelserver
@@ -66,9 +73,17 @@ spec:
             - "--reasoning-parser=qwen3"
             - "--disable-access-log-for-endpoints=/health,/metrics,/v1/models"
             - "--shutdown-timeout=45"
+            # Tracing (Cloud profiles; always on there). vLLM continues the trace the
+            # gateway started (W3C traceparent) and adds its own `llm_request` span, over
+            # OTLP/gRPC straight to Jaeger. If Jaeger is down the exporter logs errors and
+            # serving continues (inferred, not tried). `--collect-detailed-traces` is left
+            # off: upstream warns it can cost performance.
+            - "--otlp-traces-endpoint=http://jaeger.tracing.svc.cluster.local:4317"
           env:
             - name: HF_HOME
               value: /models
+            - name: OTEL_SERVICE_NAME
+              value: vllm-qwen3-4b
           ports:
             - name: modelserver
               containerPort: 8000

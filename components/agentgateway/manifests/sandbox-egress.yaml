@@ -1,0 +1,119 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test`; applied
+# once in a throwaway OrbStack machine on the Mac Mini, with a gVisor sandbox created by
+# OpenSandbox (docs/compatibility.md, section P).
+# Design rationale: docs/demo.md section 10, docs/design.md section 3.5b.
+#
+# Sandbox HTTP egress goes through Agentgateway (owner decision, 2026-11-27), so that a
+# refused request is a gateway decision with a status code, a counter, a log line and a
+# span, and not only a failed tool result.
+#
+# How a sandbox reaches it: the demo application creates every sandbox with `http_proxy`
+# and `https_proxy` set to the address of the Service `inference-gateway`, port 3128. It
+# passes the Service's cluster IP, not its name, because sandboxes have no DNS
+# (components/opensandbox/manifests/sandbox-network-policy.yaml).
+#
+# What the listener `egress` (in the Gateway manifest) does with a request:
+#
+#   host on the allow-list       forwarded, by the HTTPRoute that names the host.
+#                                The demo's sandboxes need no destination, so there is no
+#                                such route. To allow one, add an HTTPRoute on this
+#                                listener with `hostnames` and a `backendRefs`.
+#   egress-check.invalid         200 from the gateway itself. A rehearsal check that a
+#                                sandbox reaches the proxy at all; it leaves the cluster
+#                                nowhere.
+#   anything else                403 from the gateway itself, route `sandbox-egress-deny`.
+#   HTTPS (CONNECT)              routed like any request (the `connect` policy below), so
+#                                it gets the same 403. Without that policy the gateway
+#                                answers CONNECT with 405 before routing. HTTPS to an
+#                                allowed host does NOT work this way: the gateway would
+#                                forward the CONNECT request instead of opening a tunnel.
+#   not HTTP, or not via proxy   never reaches the gateway. The NetworkPolicy rejects it,
+#                                silently, as before.
+#
+# The NetworkPolicy stays the enforcement. Without it a sandbox reaches the internet
+# directly and the proxy is only a convention (seen in the probe).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: sandbox-egress-check
+  namespace: inference
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+      sectionName: egress
+  hostnames:
+    - egress-check.invalid
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: sandbox-egress-check
+  namespace: inference
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: sandbox-egress-check
+  traffic:
+    directResponse:
+      status: 200
+      body: "sandbox egress goes through agentgateway\n"
+---
+# The catch-all. No host name, so it matches whatever no other route on this listener
+# names. The screen counts its requests:
+#   agentgateway_requests_total{listener="egress",route="inference/sandbox-egress-deny",status="403"}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: sandbox-egress-deny
+  namespace: inference
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+      sectionName: egress
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: sandbox-egress-deny
+  namespace: inference
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: sandbox-egress-deny
+  traffic:
+    directResponse:
+      status: 403
+      body: "egress denied by agentgateway: destination is not on the allow-list\n"
+---
+# CONNECT requests are routed instead of being answered with 405. The API allows this
+# setting on a Gateway or a port, not on one listener, so it also holds for the other two
+# listeners: there a CONNECT request now gets 404 (no route) instead of 405.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: sandbox-egress-connect
+  namespace: inference
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+  frontend:
+    connect:
+      mode: Route

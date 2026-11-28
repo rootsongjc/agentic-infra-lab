@@ -11,6 +11,13 @@ in five steps (inference, execution in a sandbox via MCP, memory, session handof
 concurrency). The research questions are unchanged; what a "task" is, and some metrics,
 changed. Each experiment below says what.
 
+The demo's second iteration (three acts, 2026-11-27) leaves the job as it was and changes
+two things underneath it: **the agent's tool calls go through Agentgateway**, and the
+stack has **distributed tracing** (Jaeger). Each experiment below has a paragraph "What
+tracing and the gateway's tool path add". Nothing in those paragraphs has been measured;
+span and attribute names are given only where they were read in source at the pinned
+tags or seen in a local probe, and say which.
+
 ## The workload
 
 One **job** is one audience request: a photo and an instruction go in, an edited image
@@ -22,7 +29,8 @@ dramatic").
 
 For experiments the phones are replaced by a script that submits jobs from a fixed,
 versioned set of photos and instructions, so that runs are repeatable. Live audience
-traffic is never used as experiment data.
+traffic is never used as experiment data. The show's stage job (a camera frame instead
+of an upload), its vote and its two staged interceptions are not experiment workloads.
 
 **Where an experiment may run.** Results count only from the Cloud option. The Local
 option ([`../docs/deployment-options.md`](../docs/deployment-options.md)) can rehearse the
@@ -39,6 +47,12 @@ involved, "simulated"; it is never reported next to Cloud numbers as if comparab
   [Metric name sources](#metric-name-sources). They have not been checked against a
   running deployment.
 - **TODO** means no metric name could be verified. No metric name here is invented.
+- **Trace** means the value is read from spans in Jaeger, not from a metric. A span or
+  attribute name marked "(source)" was read in upstream code or documentation at the
+  pinned tag; one marked "(probe)" was seen in Jaeger in the local probe of 2026-11-27
+  ([`../docs/compatibility.md`](../docs/compatibility.md), section N), which had no
+  model, no EPP and no vLLM in it. Tracing is always on in the Cloud profiles, where
+  results count.
 - **Script** means the value is measured by the experiment script itself (client-side
   timestamps or scoring), not read from a component.
 - p50 and p95 taken from Prometheus histograms are bucket estimates. Where a script
@@ -82,6 +96,28 @@ tokens in total; `design.md`, section 6), so queueing on a full cache becomes a 
 effect at concurrency 4 and is itself a result. If the replica needs a context length
 below 8192 to start (`design.md`, R14), that value replaces 8192 below and is recorded
 with every run.
+
+**What tracing and the gateway's tool path add.** Histograms say how long requests
+took; a trace says where one request's time went. For a planning call the gateway emits a
+span around the call to the replica and a span around its callout to the EPP, the EPP
+emits spans for its scheduling steps, and vLLM emits a span for the request; on paper the
+three join into one trace per model call (`compatibility.md`, N32, N36 to N38; the
+EPP's joining is inferred). That gives two things the metric tables below cannot:
+
+- the routing time of an individual request, and which scheduling step it was spent in;
+- the replica chosen for an individual request, if the gateway fills the field it has
+  for it (N35), which turns "request distribution" from a ratio into a per-request fact
+  and lets cache-aware and round-robin runs be compared request by request.
+
+The image model's side stays opaque: vLLM-Omni emits no spans (N40), so an edit is one
+gateway span. One job is one trace: the demo application starts each job's harness
+runtime with the job's trace context, and the gateway continues it (`compatibility.md`,
+P1, P2). So a planning call is attributed to its job by trace id at any concurrency,
+which the first version of this plan could not do. The cost belongs in the experiment's
+description: one harness runtime per job, about 1 s of start-up and 0.55 GiB each in one
+measurement (P5), on the CPU node and outside what experiment 1 measures. The Local option
+runs one job at a time (owner decision, 2026-11-28), so every concurrency level above 1
+in this plan is a Cloud run.
 
 **Hypothesis (untested).** (a) At concurrency 1 the two configurations have similar
 TTFT; at concurrency 4 two replicas show lower queue depth and lower p95 TTFT than one.
@@ -128,6 +164,9 @@ memory limit or gets the whole GPU, is TODO.
 | Image-edit latency (p50, p95) | Time from the edit request reaching the gateway to the image returned | s | Script (client-side, at the demo app); gateway view: Agentgateway `agentgateway_gen_ai_server_request_duration` for the image route, if it is recorded for that route (unverified); a vLLM-Omni metric name is TODO |
 | TTFT while an edit runs | TTFT of planning calls that overlap an image edit, against those that do not | s | Script: joins per-request TTFT with edit start and end timestamps |
 | GPU memory of the image model vs quota | Memory used by the image model's vGPU against its limit | bytes | HAMi `hami_vgpu_memory_used_bytes` and `hami_vgpu_memory_limit_bytes` for that container |
+| Routing time per request | Time the gateway waits for the EPP's answer, for one planning call | ms | Trace: the gateway's span for its callout to the EPP (it exists in source; its name was not observed: TODO), and inside it the EPP's spans `request`, `run_scheduler_profile`, `filter_endpoints`, `scoring`, `pick_endpoints` (source: llm-d `tracing.md`) |
+| Replica per request | The replica that served one planning call | name | Trace: gateway span attribute `inferencepool.selected_endpoint` (source; not observed). Cross-check: the vLLM span's resource, whose attribute names are TODO |
+| Engine time per request | Time inside vLLM for one planning call | ms | Trace: vLLM span `llm_request` (source); its attribute names for queue and decode time are TODO |
 
 Notes:
 
@@ -157,6 +196,27 @@ default a measured basis: gVisor was chosen on installation effort and one local
 not on numbers from the cloud target. It also has a consequence for the hardware: the
 owner keeps `cp-0` on bare metal, which only the Kata arm needs, until this experiment
 has run, and revisits that afterwards.
+
+**What tracing and the gateway's tool path add.** The commands the agent runs now
+reach the sandbox as tool calls through Agentgateway, so the gateway sees every one:
+
+- **Tool-call duration per runtime.** The gateway's server span for a tool call lasts as
+  long as the tool does and names it (`compatibility.md`, N34). That is a second,
+  independent reading of "workload slowdown" and "sandbox share of a job", from outside
+  the sandbox and the same for all three runtimes.
+- **The egress check on the real path.** The isolation checklist's network check can be
+  made the way an agent would make the attempt, as a tool call through the gateway; the
+  attempt is refused by the gateway's egress listener with `403`, counted in
+  `agentgateway_requests_total` with `listener="egress"` and
+  `route="inference/sandbox-egress-deny"`, logged and traced (P10, P11, P16). Behind it
+  the `NetworkPolicy` still closes everything that does not use the proxy, and that
+  layer still reports nothing (N21, P14), so the checklist tests both.
+- **Who may call what.** A new checklist row: the agent's key lists and can call only
+  the allowed tool; the lifecycle tools are hidden (N6).
+
+OpenSandbox adds nothing of its own to traces: its server, controller and `execd` emit
+none (N41). Its OTLP metrics are still not collected: Jaeger is configured for traces
+only, so the wiring TODO below stands.
 
 **Hypothesis (untested).** Start-up time and memory per sandbox rise in the order runc,
 gVisor, Kata. runc fails the kernel-boundary check. gVisor passes it but fails the
@@ -196,6 +256,7 @@ and gVisor arms run anywhere.
 | Leftover resources | Sandbox pods remaining after the task ends | count | Kubernetes API (Script) |
 | Workload slowdown | Time of the demo's "normalise" script on the fixed test photo, divided by its time under runc | ratio | Script (execution time from OpenSandbox execd `execd.execution.duration`, or client-side) |
 | Sandbox share of a job | Time from job start until the sandbox is ready, divided by the job's total time | ratio | Script (demo app stage timestamps) |
+| Tool-call duration (p50, p95) | Time from the gateway receiving a `command_run` tool call until its result is returned | ms | Trace: the gateway's server span `tools/call` with attributes `gen_ai.tool.name` and `mcp.target` (probe). Volume cross-check: Agentgateway `agentgateway_mcp_requests_total` by `server` and `resource` (probe) |
 
 Notes:
 
@@ -234,13 +295,15 @@ against the cluster by the script.
 | VM boundary | The sandbox runs as a guest of a hypervisor: a QEMU process for it exists on the node and the sandbox sees no host process or device tree. Expected: only Kata passes. This is what separates "own kernel" from "own machine" |
 | Host filesystem | No host path is mounted or readable from inside the sandbox |
 | Host devices | No host device, including the GPU, is accessible from inside the sandbox |
-| Network egress policy | No destination is reachable from the sandbox; commands through the OpenSandbox server still work. The same `NetworkPolicy` applies to all three runtimes (seen working under gVisor, row M7) |
+| Network egress policy | Three requests from the sandbox, run as tool calls through the gateway: through the proxy to `egress-check.invalid` returns 200; through the proxy to any other host returns 403 and the gateway's refused-egress counter goes up by one; past the proxy (`--noproxy`) to an address fails with exit code 7. Commands through the OpenSandbox server still work. The same `NetworkPolicy` and listener apply to all three runtimes (seen under gVisor, rows P10 to P15; under Kata and runc inferred, P19) |
+| Tool authorisation | With the agent's key, `tools/list` on the gateway returns the allowed tools only, and a call to any other tool of the OpenSandbox MCP server (creating, listing, killing sandboxes) is refused. Seen in a probe with stand-in servers (row N6). Independent of the runtime; checked once per deployment |
 | Runtime class | The sandbox pod's `runtimeClassName` is the one of the arm under test (`kata-qemu-runtime-rs`, `gvisor`, or none for runc) |
 | Untrusted input stays inside | A deliberately malformed image is decoded in the sandbox; the failure is contained there and the demo app's process never parses the file |
 
-The exact commands are TODO. The egress mechanism is a `NetworkPolicy` on the sandbox
-namespace; OpenSandbox's per-sandbox egress sidecar is not used, because it does not work
-under gVisor.
+The exact commands are TODO. The egress mechanism is Agentgateway's `egress` listener
+as the sandboxes' HTTP proxy, with a `NetworkPolicy` on the sandbox namespace behind it;
+OpenSandbox's per-sandbox egress sidecar is not used, because it does not work under
+gVisor.
 
 ## 3. Context Continuity
 
@@ -257,6 +320,21 @@ agent's tool calls: the edit is applied to the session's current image, and the 
 carries the earlier intent. The fixed fact set becomes a fixed, versioned script of
 sessions (planned: 20), each with its expected image and the terms the follow-up prompt
 must retain.
+
+**What tracing and the gateway's tool path add.** The acceptance rule is a rule on the
+agent's tool calls, and those now pass through the gateway. Each call is a span that
+names the tool (`compatibility.md`, N34), so "which tools did session 2 call, in which
+order" can be read from the gateway instead of from the harness's transcript, whose
+format is still TODO. The spans carry the tool's name, not its arguments, so the check
+that the prompt retains the required terms still needs the transcript or the demo
+application's own record. The gateway's spans for model calls are documented to carry
+token counts per request (source: attribute `gen_ai.usage.input_tokens`; not observed),
+which would give "prompt tokens per task" per job where the histogram gives it only when
+nothing else uses the gateway. PowerContext can emit traces of its own (N42); if it does
+in this lab (N43), its spans time writes and retrievals, which its metric names, still
+TODO, do not yet do. Its span names were not looked up and are TODO as well. The
+harness passes no trace context to it (N44), so those spans are found by time, not by
+trace id.
 
 **Hypothesis (untested).** With memory, the handoff task succeeds more often and needs
 fewer turns and fewer prompt tokens than a fresh session, at the price of added memory
@@ -282,11 +360,11 @@ only through PowerContext.
 | --- | --- | --- | --- |
 | Recall hit rate | Facts of session 1 (current image id, instruction, prompt terms) that session 2 retrieves correctly, divided by the facts in the script | ratio | Script (scores retrieval against the session script) |
 | Handoff task success rate | Runs in which session 2 edits the current image with a prompt that retains the required terms, divided by N runs | ratio | Script (rule on the recorded tool calls) |
-| Prompt tokens per task | Sum of input tokens over all model requests of the task | tokens | Agentgateway `agentgateway_gen_ai_client_token_usage` (histogram, `gen_ai_token_type` label); cross-check: harness usage records (format TODO) |
+| Prompt tokens per task | Sum of input tokens over all model requests of the task | tokens | Agentgateway `agentgateway_gen_ai_client_token_usage` (histogram, `gen_ai_token_type` label); per request, Trace: gateway span attribute `gen_ai.usage.input_tokens` (source; not observed); cross-check: harness usage records (format TODO) |
 | Total tokens per task | Input plus output tokens over all model requests of the task | tokens | Same |
-| Turns to completion | Model turns in session 2 until the acceptance check passes | turns | Harness session transcript (format TODO) |
-| Memory write latency (p50, p95) | Time for PowerContext to accept a write | ms | PowerContext metric name TODO; fallback: Script |
-| Memory retrieval latency (p50, p95) | Time for PowerContext to answer a retrieval | ms | PowerContext metric name TODO; fallback: Script |
+| Turns to completion | Model turns in session 2 until the acceptance check passes | turns | Harness session transcript (format TODO); cross-check, Trace: the number of gateway spans for model calls in the job's time window, exact only at concurrency 1 |
+| Memory write latency (p50, p95) | Time for PowerContext to accept a write | ms | PowerContext metric name TODO; Trace: PowerContext span, name TODO; fallback: Script |
+| Memory retrieval latency (p50, p95) | Time for PowerContext to answer a retrieval | ms | PowerContext metric name TODO; Trace: PowerContext span, name TODO; fallback: Script |
 
 Notes:
 
@@ -320,3 +398,13 @@ moved from v0.34.0 to v0.31.0; every vLLM metric name used above was re-checked 
 | cAdvisor (in the kubelet) | `docs/storage/prometheus.md` in `google/cadvisor`, default branch, not pinned |
 | PowerContext | Not verified |
 | DeepSeek Harness | Not verified |
+
+Span and attribute names, added on 2026-11-27 with tracing:
+
+| Component | Where the names were checked |
+| --- | --- |
+| Agentgateway, spans | `crates/agentgateway/src/telemetry/log.rs` and `mcp/upstream/mod.rs` at v1.7.0 (`gen_ai.tool.name`, `mcp.target`, `mcp.method.name`, `inferencepool.selected_endpoint`, `gen_ai.usage.input_tokens`); the first three, the span name `tools/call` and the metric `agentgateway_mcp_requests_total` with its labels were also seen in the local probe |
+| llm-d EPP, spans | `docs/operations/observability/tracing.md` in llm-d at v1.0.0; `pkg/epp` in llm-d-router at v1.0.0 |
+| vLLM, spans | `vllm/tracing/` and `vllm/v1/engine/output_processor.py` at v0.31.0 (span name `llm_request` only; attribute names not listed here) |
+| vLLM-Omni, OpenSandbox, DeepSeek Harness | Emit no trace spans at the pinned versions (`compatibility.md`, N40, N41, N44) |
+| PowerContext, spans | Not verified |

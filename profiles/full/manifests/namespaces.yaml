@@ -1,9 +1,25 @@
 # UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
 # Design rationale: docs/design.md, section 4.
-# full profile only: the namespace of kagent, in addition to
-# components/namespaces/manifests/namespaces.yaml. The Secrets kagent needs (model API key
-# placeholder, PostgreSQL connection strings) are created in it at deploy time.
+# full profile only, in addition to components/namespaces/manifests/namespaces.yaml: the
+# namespace of kagent and the two namespaces of Agent Substrate, which kagent 1.0.1
+# requires (docs/design.md section 3.10a). The Secrets kagent needs (model API key
+# placeholder, PostgreSQL connection strings, object-store credentials) are created at
+# deploy time.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: kagent
+  labels:
+    # Substrate 1.0.0 admits API calls only from namespaces that carry this label
+    # (kagent 1.0.1, helm/README.md).
+    ate.dev/api-access: "true"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ate-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: podcertificate-controller-system

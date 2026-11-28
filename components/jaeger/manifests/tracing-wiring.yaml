@@ -1,0 +1,54 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test`; applied
+# once in a throwaway OrbStack machine on the Mac Mini (docs/compatibility.md, section N).
+# Design rationale: docs/design.md section 3.4a. Evidence: docs/compatibility.md, section N.
+#
+# What switches tracing on in the components that are not configured through a chart of
+# their own. Applied only when tracing is on, after the `tracing` step (Jaeger) and the
+# `gateway` step.
+#
+#   1. Agentgateway: a frontend tracing policy on the Gateway. The proxy then emits one
+#      server span per request and one child span per outbound call (model, EPP callout,
+#      MCP tool call, plain HTTP backend), and sends W3C `traceparent` on to the backend.
+#   2. PowerContext: a ConfigMap of environment variables. Its StatefulSet reads the
+#      ConfigMap with `optional: true`, so when tracing is off the ConfigMap is absent and
+#      the server starts with tracing disabled, which is its default.
+#
+# Not here: the llm-d EPP (chart values, components/llm-d/values.yaml) and vLLM (a flag in
+# its manifests; Cloud profiles only, where tracing is always on).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: tracing
+  namespace: inference
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+  frontend:
+    tracing:
+      # OTLP over gRPC, straight to Jaeger; no Collector in between.
+      url: http://jaeger.tracing.svc.cluster.local:4317
+      protocol: GRPC
+      # A request that arrives without a `traceparent` starts a new trace. Everything is
+      # sampled, except the tap route of Act 3: the room produces thousands of requests
+      # there in a few seconds and most are rejected; a 2% sample is enough to open one
+      # rejected request and keeps the flood from pushing the Act 1 trace out of Jaeger's
+      # bounded store.
+      randomSampling: 'request.path == "/api/tap" ? 0.02 : 1.0'
+      # A request that arrives with a sampled `traceparent` is always continued.
+      clientSampling: "true"
+      resources:
+        - name: service.name
+          expression: '"agentgateway"'
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tracing-env
+  namespace: powercontext
+data:
+  POWERCONTEXT_SERVER_TRACING_ENABLED: "true"
+  # PowerContext exports OTLP over HTTP; the SDK appends /v1/traces.
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger.tracing.svc.cluster.local:4318
+  OTEL_SERVICE_NAME: powercontext

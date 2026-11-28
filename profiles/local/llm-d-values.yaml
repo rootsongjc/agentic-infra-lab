@@ -16,6 +16,10 @@ router:
   modelServers:
     matchLabels:
       llm-d.ai/guide: "ail-local-sim"
+  # No EPP tracing in Local: the simulated gateway is not on the demo's request path, and
+  # tracing is off by default here (docs/deployment-options.md, section 3).
+  tracing:
+    enabled: false
 
 httpRoute:
   inferenceGatewayName: sim-gateway

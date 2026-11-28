@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Virtual test: paper compatibility checks for versions.yaml. See hack/virtual_test.py.
 # Needs: helm (>= 3.12), python3 with PyYAML, network access to chart/image registries.
-# kubeconform is downloaded into .out/virtual-test/bin when it is not on PATH.
+# kubeconform is downloaded into .out/virtual-test/bin when it is not on PATH; the kagent
+# CLI into .out/bin (hack/fetch-kagent.sh).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,4 +31,8 @@ if [ -z "$KUBECONFORM" ]; then
   fi
 fi
 
-exec python3 "$ROOT/hack/virtual_test.py" --out "$OUT" --kubeconform "$KUBECONFORM" "$@"
+# The kagent CLI, for the `kagent-install` check of the full profile (its --dry-run changes
+# nothing and needs no cluster). If it cannot be fetched, that check is reported as skipped.
+KAGENT="$("$ROOT/hack/fetch-kagent.sh" 2>/dev/null || true)"
+
+exec python3 "$ROOT/hack/virtual_test.py" --out "$OUT" --kubeconform "$KUBECONFORM" --kagent "$KAGENT" "$@"

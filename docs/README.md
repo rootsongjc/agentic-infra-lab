@@ -12,12 +12,20 @@ Design documentation.
 - [sandbox-options.md](sandbox-options.md): the runtime under the sandbox (Kata, gVisor,
   runc) and the sandbox manager (OpenSandbox, agent-sandbox) compared, with a
   recommendation and the open decisions.
-- [demo.md](demo.md): the live photo-editing demo, client to backend: pages, request
-  sequence, reachability, risks, privacy, the thin demo app, open decisions.
+- [demo.md](demo.md): the live photo-editing demo, a show in three acts: the acts and a
+  timed script, pages, the agent's tools through Agentgateway, request sequence,
+  reachability, the two staged interceptions and the trace, the stage camera and the
+  vote, risks, privacy, the two pieces of new code, the failure ladder and rehearsal
+  checklist, open decisions.
+- [observability-options.md](observability-options.md): ways to get one trace per request
+  and a visible egress decision: the stack as it is, fixes in place, agent-substrate with
+  or without kagent, a newer vLLM-Omni; what agent-substrate is. The owner chose the
+  fixes in place (V1); the document records that, what the probes of V1 showed, and what
+  stays open.
 - [compatibility.md](compatibility.md): the compatibility matrix for the pinned versions,
   every row with its evidence and status.
 - [roadmap.md](roadmap.md): the P0/P1/P2 phases.
 
 Status: describes the planned design, checked on paper and by an offline render
 (`make virtual-test`). Nothing here has been deployed. The only executed checks are the
-one-off local feasibility probe recorded in `deployment-options.md`, section 9.
+one-off local feasibility probes recorded in `deployment-options.md`, section 9.

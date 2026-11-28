@@ -15,6 +15,11 @@ as the record of the earlier shape with the changes marked:
   terminal. Requests start at an audience phone, not at the MacBook. See
   [`demo.md`](demo.md). The earlier demo is superseded, not deleted: the request paths
   below still describe what happens inside the cluster.
+- **The demo is now a show in three acts** (group photo, the audience takes over,
+  guardrails), and with it: **every tool call of the agent goes through Agentgateway**,
+  which closes the open question at the end of this document; a stage camera is a third
+  tool; and **distributed tracing (Jaeger) is a new component**, which the Local option
+  can switch off. See [`demo.md`](demo.md) and [`design.md`](design.md), section 10.
 
 ## Topology
 
@@ -39,8 +44,8 @@ needs KVM, and to revisit it afterwards.
 | Layer | Project | Role in the lab |
 | --- | --- | --- |
 | Agent Harness | DeepSeek Harness | The agent loop, embedded through its SDK and running in the cluster as part of the demo application's pod. Was: a terminal program on the MacBook |
-| Agent Control Plane | kagent | Optional module (`full` profile); not on the harness's required path |
-| AI & Agent Gateway | Agentgateway | Single entry point for model traffic; calls the llm-d EPP |
+| Agent Control Plane | kagent | Optional module (`full` profile); not on the harness's required path. It requires Agent Substrate, which `full` installs as its dependency and nothing else uses |
+| AI & Agent Gateway | Agentgateway | Single entry point for model traffic, calling the llm-d EPP; **and for the agent's tool calls (MCP)**, which it authenticates with a static key and authorises tool by tool; publishes the demo application on a listener of its own and rate-limits it |
 | Context Runtime | PowerContext | Memory and session context; the harness talks to it directly |
 | Database | seekdb (embedded, preferred) or OceanBase | Storage behind PowerContext |
 | Sandbox Management | OpenSandbox | Creates sandboxes on demand |
@@ -50,18 +55,23 @@ needs KVM, and to revisit it afterwards.
 | GPU Management | HAMi | Splits the single GPU: two vLLM replicas at 11 GiB, the image model at 18 GiB, speech at 3 GiB (a paper budget). Cloud only |
 | Orchestration | Kubernetes (K3s) | Runs everything in the cluster |
 | Metrics | Prometheus + Grafana | Short retention; preset dashboards |
+| Tracing | Jaeger | New with the three-act demo. One pod, traces in memory; receives OTLP directly, no collector. Off by default in Local |
 | Cloud | Vultr | Servers. Local: an OrbStack machine on the Mac Mini (a Lima VM for the Kata opt-in) |
 
-One piece is not an upstream project: the thin demo application (phone page, big-screen
-page, queue). It is the only new code the lab writes; see [`demo.md`](demo.md), section 6.
+Two small pieces are not upstream projects: the thin demo application (phone page,
+big-screen page, queue) and, since the three-act demo, the camera tool (one MCP tool that
+takes one frame). They are the only new code the lab writes; neither is written yet. See
+[`demo.md`](demo.md), section 6. With Jaeger the stack also has one more component than
+before.
 
 ## Request paths
 
 ### Entry point for the demo
 
 Audience phones reach a web page served by the demo application through one public HTTPS
-entry in front of Agentgateway. From there the application drives the agent loop, which
-uses the inference, execution and context paths below. The full sequence, with a
+entry in front of Agentgateway's public listener; model traffic and the tool endpoint are
+on another listener and are not published. From there the application drives the agent
+loop, which uses the inference, execution and context paths below. The full sequence, with a
 diagram, is in [`demo.md`](demo.md), section 3.
 
 ### Access from the MacBook
@@ -104,12 +114,20 @@ editing (`/v1/images/edits`).
 ### Execution
 
 ```text
-Harness -> MCP -> OpenSandbox -> sandbox pod (selected sandbox runtime)
+Harness -> Agentgateway (MCP) -> OpenSandbox MCP server -> OpenSandbox -> sandbox pod (selected sandbox runtime)
 ```
 
-The harness runs code through MCP tools backed by OpenSandbox. OpenSandbox creates a
+The harness runs code through an MCP tool backed by OpenSandbox, and since the owner's
+decision of 2026-11-27 it reaches that tool, like its other two (the stage camera and
+image editing), through Agentgateway: one endpoint, a static key, a rule per tool. It
+was `Harness -> MCP -> OpenSandbox`, directly. OpenSandbox creates a
 sandbox pod on demand, and the pod runs under the selected sandbox runtime: gVisor by
-default, Kata Containers as an opt-in. Sandbox pods have no network egress.
+default, Kata Containers as an opt-in. A sandbox pod has one way out: Agentgateway's
+`egress` listener, which it uses as its HTTP proxy and which refuses every destination
+that no route allows (the demo allows none). The refusal is a gateway decision with a
+status, a counter, a log line and a span. A Kubernetes `NetworkPolicy` closes everything
+else and keeps the proxy from being bypassed (owner decision, 2026-11-27; it was the
+`NetworkPolicy` alone).
 Other pods
 use the default runtime.
 
@@ -127,10 +145,20 @@ This path does not go through the gateway.
 Prometheus scrapes the components with short retention; a single Grafana instance
 shows preset dashboards from [`../dashboards/`](../dashboards/).
 
+Jaeger receives trace spans from Agentgateway, the llm-d EPP, vLLM and PowerContext.
+The image model, OpenSandbox and the harness emit none. The harness does send the
+static headers it is given, so the demo application starts one harness runtime per job
+with that job's trace context, and the gateway puts the job's model and tool calls into
+one trace (owner decision, 2026-11-27; probed locally; [`demo.md`](demo.md), section 10).
+Before that, one request was several traces lined up by time.
+
 ### Optional: kagent
 
 kagent is deployed only in the `full` profile. It sits beside the paths above; the
-harness does not depend on it.
+harness does not depend on it. kagent 1.0.1 runs its agents on Agent Substrate and
+requires it, so the `full` profile installs Substrate as well, with a PostgreSQL the two
+share ([`design.md`](design.md), section 3.10a). Substrate is not on the demo path:
+OpenSandbox manages the demo's sandboxes in every profile.
 
 ## Out of scope for now
 
@@ -150,7 +178,12 @@ come from this document:
 - Not a decision but an early measurement: whether an 11 GiB slice is enough for an LLM
   replica with an 8192-token context. The split and keeping 8192 were decided on
   2026-11-27 ([`design.md`](design.md), sections 6 and 10).
-- Whether MCP traffic to OpenSandbox transits Agentgateway or goes directly.
+- Decided on 2026-11-27, no longer open: MCP traffic goes through Agentgateway.
+- Decided on 2026-11-27, no longer open: the tracing backend is Jaeger, and in Local
+  tracing is off by default.
+- Whether other layers change project for the sake of end-to-end tracing
+  ([`observability-options.md`](observability-options.md)).
+- How the stage camera reaches the Cloud cluster ([`demo.md`](demo.md), section 11).
 - Server plans. [`design.md`](design.md) proposes that the bare-metal node hosts the Kata
   sandbox pods (kept on bare metal for the Kata opt-in, to be revisited after experiment 2); the GPU plan and region are open because the L40S plan
   was not listed as available when checked.

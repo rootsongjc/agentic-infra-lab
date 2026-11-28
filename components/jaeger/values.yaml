@@ -1,0 +1,76 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test`; applied
+# once in a throwaway OrbStack machine on the Mac Mini (docs/compatibility.md, section N).
+# Design rationale: docs/design.md section 3.4a, docs/demo.md section 10.
+# Chart: jaeger 4.20.1 (https://jaegertracing.github.io/helm-charts), release name "jaeger",
+# namespace tracing. Ships Jaeger v2.23.0, one image: jaegertracing/jaeger:2.23.0.
+#
+# One pod, traces in memory, nothing persisted: a restart loses every trace. That is the
+# small-footprint choice for a lab that is created and destroyed; it is not a trace archive.
+#
+# Jaeger v2 is itself an OpenTelemetry Collector distribution: it receives OTLP on 4317
+# (gRPC) and 4318 (HTTP) directly, so no separate Collector is deployed.
+#
+# `userconfig` replaces Jaeger's built-in all-in-one configuration completely. It is that
+# configuration (cmd/jaeger/internal/all-in-one.yaml at v2.23.0) cut down to what the lab
+# uses: OTLP in, memory storage, the query API and UI. The legacy Jaeger and Zipkin
+# receivers, remote sampling, expvar and zpages are left out. The one changed number is
+# `max_traces`: the built-in default is 100000.
+userconfig:
+  service:
+    extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [batch]
+        exporters: [jaeger_storage_exporter]
+    telemetry:
+      resource:
+        service.name: jaeger
+      metrics:
+        level: basic
+        readers:
+          - pull:
+              exporter:
+                prometheus:
+                  host: 0.0.0.0
+                  port: 8888
+      logs:
+        level: info
+  extensions:
+    healthcheckv2:
+      use_v2: true
+      http:
+        endpoint: 0.0.0.0:13133
+    jaeger_query:
+      storage:
+        traces: memstore
+    jaeger_storage:
+      backends:
+        memstore:
+          memory:
+            # Oldest traces are dropped beyond this. The show produces a few thousand
+            # traces at most; the Act 1 trace must still be there for the close.
+            max_traces: 20000
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+  processors:
+    batch: {}
+  exporters:
+    jaeger_storage_exporter:
+      trace_storage: memstore
+
+jaeger:
+  replicas: 1
+  # An assumption sized from one idle observation (compatibility.md, N-rows); the limit is
+  # what protects the node, since the store is bounded in traces, not in bytes.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi

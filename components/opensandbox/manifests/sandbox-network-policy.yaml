@@ -2,9 +2,15 @@
 # once in a throwaway OrbStack machine on the Mac Mini (docs/compatibility.md, section M).
 # Design rationale: docs/design.md section 3.8, docs/demo.md section 3.
 #
-# Sandbox pods run code derived from audience input. They get no network egress at all
-# (not even DNS), and accept connections only from the OpenSandbox server, which proxies
-# commands and files to them. Enforced by the NetworkPolicy controller embedded in K3s.
+# Sandbox pods run code derived from audience input. They accept connections only from
+# the OpenSandbox server, which proxies commands and files to them, and they may open
+# connections to one place: the `egress` listener of Agentgateway, port 3128, an HTTP
+# proxy that refuses every destination not on its allow-list
+# (components/agentgateway/manifests/sandbox-egress.yaml; owner decision, 2026-11-27).
+# Nothing else: no DNS, no other port of the gateway (its model, MCP and public
+# listeners stay closed to sandboxes), no direct connection anywhere.
+# Enforced by the NetworkPolicy controller embedded in K3s. Applied once in this form in a
+# throwaway OrbStack machine, under gVisor (docs/compatibility.md, section P).
 #
 # This is independent of the sandbox runtime. It replaces OpenSandbox's per-sandbox egress
 # sidecar, which does not work under gVisor; under Kata or runc the sidecar remains
@@ -22,4 +28,14 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: opensandbox-system
-  egress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: inference
+          podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: inference-gateway
+      ports:
+        - protocol: TCP
+          port: 3128

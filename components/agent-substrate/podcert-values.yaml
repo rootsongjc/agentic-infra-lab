@@ -1,0 +1,7 @@
+# UNVALIDATED ON REAL HARDWARE. See values.yaml in this directory.
+# Chart `substrate-podcert` 1.0.0, namespace podcertificate-controller-system: the
+# controller that signs pod certificates. The values `kagent install --dry-run` writes:
+# which service account may obtain a certificate for which PostgreSQL login.
+postgresClients:
+  - kagent/kagent-controller=kagent_owner_user
+  - kagent/kagent-controller=kagent_readwrite_user

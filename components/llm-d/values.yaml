@@ -58,6 +58,18 @@ router:
       extraLabels:
         release: monitoring
 
+  # Tracing (Cloud profiles; always on there). The EPP continues the trace found in the
+  # request headers the gateway sends it and adds spans for its scheduling steps. The
+  # upstream recipe (guides/recipes/router/features/tracing.values.yaml) samples 5% and
+  # exports to an OpenTelemetry Collector; the lab samples every request that arrives with
+  # a sampled parent and exports to Jaeger directly, which speaks OTLP itself.
+  tracing:
+    enabled: true
+    otelExporterEndpoint: "http://jaeger.tracing.svc.cluster.local:4317"
+    sampling:
+      sampler: "parentbased_traceidratio"
+      samplerArg: "1.0"
+
 provider:
   name: agentgateway
 

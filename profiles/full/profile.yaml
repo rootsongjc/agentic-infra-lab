@@ -1,7 +1,7 @@
 # Profile definition consumed by hack/virtual_test.py (and, later, by make deploy).
 # UNVALIDATED ON REAL HARDWARE. Steps are in install order; see docs/design.md.
 profile: full
-description: minimal plus kagent (optional agent control plane) and all experiments.
+description: minimal plus kagent (optional agent control plane), Agent Substrate (which kagent requires) and all experiments.
 # Sandbox runtime: which container runtime OpenSandbox gives sandbox pods. A pluggable choice,
 # not a fixed layer (docs/design.md, section 3.2). The first entry is the default; select
 # another with `make <target> SANDBOX_RUNTIME=<name>`. Steps marked `runtime: [...]` are
@@ -9,6 +9,24 @@ description: minimal plus kagent (optional agent control plane) and all experime
 # Owner decision 2026-11-27: gVisor is the default in every profile; Kata is an opt-in
 # (SANDBOX_RUNTIME=kata, needs KVM on the node); runc is the baseline of experiment 2.
 sandbox_runtimes: [gvisor, kata, runc]
+# Jobs the demo application runs at once (ConfigMap `demo-limits`; virtual test, `demo-limits`).
+demo_concurrency: 4
+# The GPU node and its taint (owner decision 2026-11-28: Agent Substrate's node agent runs
+# on the control node only, never on the GPU node). The node agent's chart has no node
+# selector or affinity and fixed tolerations, so the control is a taint on the node, set at
+# bootstrap: kubectl taint node gpu-0 nvidia.com/gpu=present:NoSchedule. Virtual test check
+# `gpu-node`: every workload that selects the GPU node tolerates the taint, and the
+# workloads under `must_not_run` neither tolerate it nor select the node.
+gpu_node:
+  selector: {gpu: "on"}
+  taint: {key: nvidia.com/gpu, value: present, effect: NoSchedule}
+  must_not_run: [DaemonSet/ate-system/atelet]
+# How Agent Substrate and kagent are installed: by the kagent CLI with this configuration
+# (hack/deploy-kagent.sh). The chart steps below named here render what the CLI applies;
+# virtual test check `kagent-install` compares the two with the CLI's --dry-run.
+kagent_install:
+  config: components/kagent/install-config.yaml
+  releases: [kagent-crds, substrate-crds, substrate-podcert, substrate-atelet, substrate, kagent]
 steps:
   - {id: namespaces, target: bootstrap, manifests: [components/namespaces/manifests/namespaces.yaml, profiles/full/manifests/namespaces.yaml]}
   - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
@@ -20,13 +38,27 @@ steps:
   - {id: hami, target: bootstrap, component: hami, release: hami, namespace: kube-system,
      values: [components/hami/values.yaml]}
   - {id: monitoring, target: deploy, component: monitoring, release: monitoring, namespace: monitoring,
-     values: [components/monitoring/values.yaml]}
+     values: [components/monitoring/values.yaml, components/jaeger/grafana-datasource-values.yaml]}
   - {id: scrape-bootstrap, target: deploy, manifests: [components/monitoring/manifests/scrape-bootstrap-components.yaml]}
   - {id: agentgateway-crds, target: deploy, component: agentgateway, chart: crds, release: agentgateway-crds,
      namespace: agentgateway-system}
   - {id: agentgateway, target: deploy, component: agentgateway, release: agentgateway, namespace: agentgateway-system,
      values: [components/agentgateway/values.yaml]}
   - {id: gateway, target: deploy, manifests: [components/agentgateway/manifests/gateway.yaml]}
+  # Tracing (Jaeger; docs/design.md section 3.4a). Always on in this profile.
+  - {id: tracing, target: deploy, component: jaeger, release: jaeger, namespace: tracing,
+     values: [components/jaeger/values.yaml]}
+  - {id: tracing-wiring, target: deploy, manifests: [components/jaeger/manifests/tracing-wiring.yaml]}
+  # The MCP endpoint of the gateway and the public routes of the demo (docs/demo.md). `unbuilt`
+  # names Services that first-party code will create and that do not exist yet.
+  - {id: mcp, target: deploy, manifests: [components/agentgateway/manifests/mcp.yaml],
+     unbuilt: [opensandbox-mcp.opensandbox-system, demo-app.demo]}
+  # Sandbox HTTP egress through the gateway (docs/demo.md section 10).
+  - {id: sandbox-egress, target: deploy, manifests: [components/agentgateway/manifests/sandbox-egress.yaml]}
+  - {id: demo-entry, target: deploy, manifests: [components/demo/manifests/demo-entry.yaml],
+     unbuilt: [demo-app.demo]}
+  # The limits of the demo application's queue (docs/demo.md section 4).
+  - {id: demo-limits, target: deploy, manifests: [components/demo/manifests/demo-limits.yaml]}
   - {id: vllm, target: deploy, manifests: [components/vllm/manifests/vllm.yaml]}
   - {id: image-model, target: deploy, manifests: [components/vllm-omni/manifests/flux2-klein.yaml]}
   - {id: speech, target: deploy, manifests: [components/vllm/manifests/whisper.yaml]}
@@ -37,6 +69,23 @@ steps:
      runtime_namespaces: [opensandbox],
      values: [components/opensandbox/values.yaml, components/opensandbox/runtime-<runtime>.yaml]}
   - {id: powercontext, target: deploy, manifests: [components/powercontext/manifests/powercontext.yaml]}
-  - {id: kagent-crds, target: deploy, component: kagent, chart: crds, release: kagent-crds, namespace: kagent}
+  # kagent 1.0.1 requires Agent Substrate (owner decision 2026-11-27; docs/design.md section
+  # 3.10a). Substrate is here only as kagent's dependency: OpenSandbox above stays the
+  # sandbox manager on the demo path. These six steps are installed together by
+  # `kagent install` (see `kagent_install` above), in this order, with these values; the
+  # CLI also creates what the charts do not: the certificate authorities, the PostgreSQL
+  # instance shared by Substrate and kagent, and their Secrets. Needs the Kubernetes
+  # feature gates listed in infra/k3s/README.md.
+  - {id: kagent-crds, target: deploy, component: kagent, chart: crds, release: kagent-crds, namespace: kagent,
+     values: [components/kagent/values.yaml]}
+  - {id: substrate-crds, target: deploy, component: agent-substrate, chart: crds, release: substrate-crds,
+     namespace: ate-system, values: [components/agent-substrate/values.yaml]}
+  - {id: substrate-podcert, target: deploy, component: agent-substrate, chart: podcert, release: substrate-podcert,
+     namespace: podcertificate-controller-system, values: [components/agent-substrate/podcert-values.yaml]}
+  - {id: substrate-atelet, target: deploy, component: agent-substrate, chart: atelet, release: substrate-atelet,
+     namespace: ate-system,
+     values: [components/agent-substrate/values.yaml, components/agent-substrate/atelet-values.yaml]}
+  - {id: substrate, target: deploy, component: agent-substrate, release: substrate, namespace: ate-system,
+     values: [components/agent-substrate/values.yaml]}
   - {id: kagent, target: deploy, component: kagent, release: kagent, namespace: kagent,
      values: [components/kagent/values.yaml]}

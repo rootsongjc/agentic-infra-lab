@@ -26,7 +26,8 @@ gVisor has no Helm chart. At bootstrap, on every node that runs sandbox pods:
 Then the profile's `gvisor` step applies
 [`manifests/runtimeclass.yaml`](manifests/runtimeclass.yaml).
 
-Under gVisor, OpenSandbox's per-sandbox egress sidecar does not work; egress is closed by
+Under gVisor, OpenSandbox's per-sandbox egress sidecar does not work; egress goes through
+Agentgateway's egress listener and everything else is closed by
 [`../opensandbox/manifests/sandbox-network-policy.yaml`](../opensandbox/manifests/sandbox-network-policy.yaml).
 
 Status: the steps above were carried out once by hand, on arm64, in a throwaway OrbStack

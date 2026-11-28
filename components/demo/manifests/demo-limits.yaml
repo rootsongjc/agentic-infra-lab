@@ -1,0 +1,18 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test` only.
+# Design rationale: docs/demo.md section 4, "Rate limiting and queueing".
+#
+# The limits the demo application's queue enforces. The application (not written yet)
+# reads this ConfigMap; it is here, and not in the application's code, so that the number
+# of jobs in flight is a property of the deployment option. Cloud: 4 at a time. The local
+# profile has its own copy with 1 (profiles/local/manifests/demo-limits.yaml).
+# Each job in flight has its own harness runtime (about 0.55 GiB in one measurement) and
+# its own sandbox.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-limits
+  namespace: demo
+data:
+  max_concurrent_jobs: "4"
+  max_queue_length: "30"
+  max_jobs_per_session: "5"

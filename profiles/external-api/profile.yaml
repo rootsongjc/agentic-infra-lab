@@ -9,6 +9,8 @@ description: CPU only. No GPU, HAMi, vLLM or llm-d; the model is an external API
 # Owner decision 2026-11-27: gVisor is the default in every profile; Kata is an opt-in
 # (SANDBOX_RUNTIME=kata, needs KVM on the node); runc is the baseline of experiment 2.
 sandbox_runtimes: [gvisor, kata, runc]
+# Jobs the demo application runs at once (ConfigMap `demo-limits`; virtual test, `demo-limits`).
+demo_concurrency: 4
 steps:
   - {id: namespaces, target: bootstrap, manifests: [components/namespaces/manifests/namespaces.yaml]}
   - {id: gateway-api-crds, target: bootstrap, crds: gateway-api}
@@ -17,13 +19,27 @@ steps:
      values: [components/kata/values.yaml]}
   - {id: gvisor, target: bootstrap, manifests: [components/gvisor/manifests/runtimeclass.yaml], runtime: [gvisor]}
   - {id: monitoring, target: deploy, component: monitoring, release: monitoring, namespace: monitoring,
-     values: [components/monitoring/values.yaml]}
+     values: [components/monitoring/values.yaml, components/jaeger/grafana-datasource-values.yaml]}
   - {id: scrape-bootstrap, target: deploy, manifests: [profiles/external-api/manifests/scrape-kata.yaml], runtime: [kata]}
   - {id: agentgateway-crds, target: deploy, component: agentgateway, chart: crds, release: agentgateway-crds,
      namespace: agentgateway-system}
   - {id: agentgateway, target: deploy, component: agentgateway, release: agentgateway, namespace: agentgateway-system,
      values: [components/agentgateway/values.yaml, profiles/external-api/agentgateway-values.yaml]}
   - {id: gateway, target: deploy, manifests: [profiles/external-api/manifests/gateway.yaml]}
+  # Tracing (Jaeger; docs/design.md section 3.4a). Always on in this profile.
+  - {id: tracing, target: deploy, component: jaeger, release: jaeger, namespace: tracing,
+     values: [components/jaeger/values.yaml]}
+  - {id: tracing-wiring, target: deploy, manifests: [components/jaeger/manifests/tracing-wiring.yaml]}
+  # The MCP endpoint of the gateway and the public routes of the demo (docs/demo.md). `unbuilt`
+  # names Services that first-party code will create and that do not exist yet.
+  - {id: mcp, target: deploy, manifests: [components/agentgateway/manifests/mcp.yaml],
+     unbuilt: [opensandbox-mcp.opensandbox-system, demo-app.demo]}
+  # Sandbox HTTP egress through the gateway (docs/demo.md section 10).
+  - {id: sandbox-egress, target: deploy, manifests: [components/agentgateway/manifests/sandbox-egress.yaml]}
+  - {id: demo-entry, target: deploy, manifests: [components/demo/manifests/demo-entry.yaml],
+     unbuilt: [demo-app.demo]}
+  # The limits of the demo application's queue (docs/demo.md section 4).
+  - {id: demo-limits, target: deploy, manifests: [components/demo/manifests/demo-limits.yaml]}
   - {id: sandbox-network-policy, target: deploy, manifests: [components/opensandbox/manifests/sandbox-network-policy.yaml]}
   - {id: opensandbox, target: deploy, component: opensandbox, release: opensandbox, namespace: opensandbox-system,
      runtime_namespaces: [opensandbox],

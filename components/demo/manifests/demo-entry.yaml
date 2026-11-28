@@ -1,0 +1,154 @@
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test`; the
+# routes and the rate limit, with a stand-in for the application, were applied once in a
+# throwaway OrbStack machine on the Mac Mini (docs/compatibility.md, section N).
+# Design rationale: docs/demo.md sections 4 and 10.
+#
+# The gateway side of the demo application: its public routes, the rate limits of the
+# show, and who may connect to it. The application itself (Deployment and Service
+# `demo-app`, namespace demo; port 8080 for pages and API, 8081 for its MCP tool) is not
+# written yet, so until it exists these routes have no backend.
+#
+# Everything here attaches to the `public` listener of the Gateway, which admits routes
+# from this namespace only.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: demo-app
+  namespace: demo
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+      namespace: inference
+      sectionName: public
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: demo-app
+          port: 8080
+---
+# Act 3 (a): the route the whole room taps on. Its own route, so that the limit below
+# applies to it alone and so that `route` in the gateway's metrics names it.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: demo-tap
+  namespace: demo
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+      namespace: inference
+      sectionName: public
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /api/tap
+      backendRefs:
+        - name: demo-app
+          port: 8080
+---
+# One bucket for the whole room: 20 requests per second, with a burst of 20. Deliberately
+# not keyed per client, so that the outcome on stage does not depend on how the public
+# entry presents client addresses: a few dozen phones tapping exceed it at once. The
+# gateway answers the excess with 429, `retry-after` and `x-ratelimit-*` headers, and
+# counts it in `agentgateway_requests_total{reason="RateLimit"}`. In the probe 120
+# requests sent at once got 40 answers from the application and 80 rejections. The
+# numbers are a proposal, to be tuned in rehearsal.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: demo-tap-rate-limit
+  namespace: demo
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: demo-tap
+  traffic:
+    rateLimit:
+      local:
+        - requests: 20
+          unit: Seconds
+          burst: 20
+---
+# Uploads and jobs: the standing protection, as opposed to the staged one above. 30 new
+# jobs per minute for the whole entry; the application's own per-session limits and its
+# bounded queue come after it (docs/demo.md section 4).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: demo-jobs
+  namespace: demo
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: inference-gateway
+      namespace: inference
+      sectionName: public
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /api/jobs
+          method: POST
+      backendRefs:
+        - name: demo-app
+          port: 8080
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: demo-jobs-rate-limit
+  namespace: demo
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: demo-jobs
+  traffic:
+    rateLimit:
+      local:
+        - requests: 30
+          unit: Minutes
+          burst: 10
+---
+# The application's pod (which also holds the agent loop and serves the `edit_image` MCP
+# tool) accepts connections from the gateway's proxy pods, and from Prometheus. Nothing
+# else in the cluster talks to it. Egress is not restricted here: the application calls
+# the gateway, OpenSandbox, PowerContext and the Kubernetes API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: demo-app-ingress
+  namespace: demo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: demo-app
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: inference
+          podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: inference-gateway
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        # 8080: pages and API, behind the public routes. 8081: the MCP endpoint of the
+        # `edit_image` tool, reached only through the gateway's /mcp route.
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 8081
