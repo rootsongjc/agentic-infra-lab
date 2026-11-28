@@ -1,0 +1,17 @@
+# UNVALIDATED AS A WHOLE. The local profile's variant of
+# components/demo/manifests/demo-limits.yaml; it differs in `max_concurrent_jobs` only.
+#
+# Owner decision 2026-11-28: the Local option runs ONE job at a time. Each job in flight
+# needs its own harness runtime (about 0.55 GiB) and its own sandbox, and the Mac Mini's
+# 16 GB has room for one of each (docs/deployment-options.md, section 3). Concurrency is
+# demonstrated in the Cloud option. The virtual test fails if this number is not the one
+# the profile declares (check `demo-limits`).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-limits
+  namespace: demo
+data:
+  max_concurrent_jobs: "1"
+  max_queue_length: "30"
+  max_jobs_per_session: "5"

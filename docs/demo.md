@@ -455,9 +455,37 @@ proposals.
 - **Not written yet:** a request body limit at the gateway.
 - **In the demo app:** one active job per browser session; a cap on jobs per session per
   event (proposed: 5); a bounded queue (proposed: 30) that answers "full, try again in a
-  minute" beyond that; a fixed number of concurrent jobs (Local: 2, Cloud: 4); one vote
-  per browser session.
+  minute" beyond that; a fixed number of concurrent jobs, **Cloud: 4, Local: 1** (owner
+  decision, 2026-11-28; it was Local: 2); one vote per browser session. The application
+  reads these numbers from the ConfigMap `demo-limits`
+  ([`demo-limits.yaml`](../components/demo/manifests/demo-limits.yaml); the local profile
+  has its own copy with 1), so the number of jobs in flight belongs to the deployment
+  option and the virtual test can hold it to what the profile declares. A job holds its
+  slot from the start of its sandbox to the delivery of its image; the stage job, the
+  close and the egress drill are jobs like any other and wait for the slot.
 - **Visible:** the phone shows its position; the big screen shows queue length.
+
+### What the Local option cannot show
+
+Decided by the owner on 2026-11-28: **the Local option runs one job at a time, and
+concurrency is demonstrated in the Cloud option.** Each job in flight needs its own
+harness runtime and its own sandbox, and the Mac Mini has memory for one of each
+([`deployment-options.md`](deployment-options.md), section 3). The three acts still run
+in Local; these parts of them do not, and the presenter should not suggest otherwise:
+
+| Act | Not shown in Local | What is shown instead |
+| --- | --- | --- |
+| Act 2 | **Several jobs running at once.** Requests arrive together but are served one after another | The queue: the phone shows its position, the screen the queue length. Expect 5 to 10 images in the act, not 40 to 75 (estimates) |
+| Act 2 | **Sandboxes appearing and disappearing side by side.** There is one sandbox at a time | One sandbox created and destroyed per job, in sequence |
+| Act 2 | **Replica routing under real concurrent load.** There is one model process on the Mac, and with one job in flight it never has two requests of the demo to spread | The simulated pool's routing, labelled "simulated backends", as before |
+| Act 2 | **GPU sharing.** No NVIDIA GPU (unchanged) | The panel says so |
+| Act 3 (a) | Nothing is lost: the rate limit is the gateway's and does not depend on jobs | - |
+| Act 3 (b) | **The drill beside running audience jobs.** It is a job, so it waits for the slot; the presenter pauses intake before it | The same refusal by the gateway |
+| Act 3 (c) | **Concurrent jobs told apart by trace**, which is what one trace per job is for. With one job at a time every trace is alone anyway. And by default tracing is off in Local | With `TRACING=on`: the stage job's trace. Without: the application's own timings, labelled |
+| Close | Nothing is lost | - |
+
+Experiment 1's concurrency levels and anything that says "N jobs at once" are Cloud
+results.
 
 ### Expected latency per stage
 
@@ -481,10 +509,10 @@ setting.
 With gVisor, the default, a sandbox is ready in about 2 s and no pool is needed: each job
 creates its own and deletes it. With the Kata opt-in, Local's 20-second sandbox start
 would dominate; only then does the demo app keep a small pool of pre-created sandboxes
-(Local: 2) and replace each one after use. At these rates the system serves roughly 4
-to 8 images per minute in Local and 15 to 30 in Cloud; a room of a few hundred people
+(Local: 1, with one job at a time) and replace it after use. At these rates the system
+serves roughly 2 to 4 images per minute in Local, one job at a time, and 15 to 30 in Cloud; a room of a few hundred people
 will queue, which the caps above turn into a visible, bounded wait. In the two and a half
-minutes of Act 2 that is some 40 to 75 images in Cloud and 10 to 20 in Local: the wall
+minutes of Act 2 that is some 40 to 75 images in Cloud and 5 to 10 in Local: the wall
 fills, and most of the room watches rather than gets a turn. Say so on stage.
 
 ## 5. The three experiments on this workload
@@ -705,10 +733,10 @@ iteration's list; items 11 to 24 are new.
     demo application gives each job's harness runtime the job's `traceparent`, and
     sandbox HTTP egress goes through an Agentgateway listener (section 10). Both were
     probed before being written in here.
-24. **Concurrent agent runs.** One harness runtime per job costs about 0.55 GiB per job
-    in flight [P5]. In Cloud that is memory on the CPU node. In Local it does not fit
-    beside two sandboxes: *recommendation: one job at a time in Local*
-    ([`deployment-options.md`](deployment-options.md), section 3).
+24. **Decided 2026-11-28: the Local option runs one job at a time.** One harness runtime
+    per job costs about 0.55 GiB per job in flight [P5]; in Cloud that is memory on the
+    CPU node, in Local it does not fit beside two sandboxes. Concurrency is demonstrated
+    in Cloud. What Local therefore cannot show: section 4.
 
 Decisions about where it runs (VM route, image provider) are listed in
 [`deployment-options.md`](deployment-options.md), section 10.

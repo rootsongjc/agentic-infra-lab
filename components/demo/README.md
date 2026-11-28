@@ -13,6 +13,11 @@ from the application's code, which does not exist yet
 - a `NetworkPolicy`: only the gateway's proxy pods and Prometheus may connect to the
   application.
 
+[`manifests/demo-limits.yaml`](manifests/demo-limits.yaml): the limits the application's
+queue reads, first of all how many jobs run at once. Cloud: 4. The local profile has its
+own copy with **1** (owner decision, 2026-11-28); the virtual test fails if the rendered
+number is not the one the profile declares.
+
 The routes point at a Service `demo-app` that nothing creates yet; the profiles declare it
 as `unbuilt`, which is how `make virtual-test` accepts the reference. The agent's tool
 endpoint is not here: it is on the internal listener, in

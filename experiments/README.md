@@ -115,7 +115,9 @@ runtime with the job's trace context, and the gateway continues it (`compatibili
 P1, P2). So a planning call is attributed to its job by trace id at any concurrency,
 which the first version of this plan could not do. The cost belongs in the experiment's
 description: one harness runtime per job, about 1 s of start-up and 0.55 GiB each in one
-measurement (P5), on the CPU node and outside what experiment 1 measures.
+measurement (P5), on the CPU node and outside what experiment 1 measures. The Local option
+runs one job at a time (owner decision, 2026-11-28), so every concurrency level above 1
+in this plan is a Cloud run.
 
 **Hypothesis (untested).** (a) At concurrency 1 the two configurations have similar
 TTFT; at concurrency 4 two replicas show lower queue depth and lower p95 TTFT than one.

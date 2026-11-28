@@ -83,7 +83,7 @@ The show is described in [`demo.md`](demo.md), sections 1 and 9.
 | | Cloud | Local with `TRACING=on` | Local, default (tracing off) |
 | --- | --- | --- | --- |
 | Act 1, the group photo | Yes. The camera path through a tunnel is the least tried hop [N11] | Yes. The camera is on the Mac; the edit is done by the external provider | The same |
-| Act 2, the audience takes over | Yes, 4 jobs at a time | Yes, **1 job at a time** (proposed, section 3: each job has its own harness runtime); expect 5 to 10 images in the act (estimate). It was 2 at a time | The same |
+| Act 2, the audience takes over | Yes, 4 jobs at a time | **1 job at a time** (owner decision, 2026-11-28): a queue, not concurrency; expect 5 to 10 images in the act (estimate). Concurrent jobs, sandboxes side by side and routing under load are Cloud only ([`demo.md`](demo.md), section 4) | The same |
 | Act 2, the infrastructure panels | Replica choice, GPU split, sandboxes | Sandboxes; replica choice for the simulated pool, labelled; **no GPU panel** | The same |
 | Act 3 (a), the rate limit | Yes | Yes; the gateway and its limit are the same [N18, N19] | The same: the counter comes from Prometheus, not from traces |
 | Act 3 (b), the blocked egress | Yes | Yes; the gateway listener, the policy, the runtime and the tool path are the same, and this is where they were probed [P10 to P16] | The same, without the span |
@@ -178,12 +178,15 @@ Inside the machine, by Kubernetes memory request:
 | Jaeger (only with `TRACING=on`) | 128 Mi | 30 to 48 Mi | Request from `profiles/local/jaeger-values.yaml`; observed in the third probe with its store empty and full [N27] |
 | **Total requests with `TRACING=on`** | **5340 Mi** | | Leaves 1.3 GiB of a 6.5 GiB machine, 1.5 GiB of a 6.75 GiB one |
 
-**What one trace per job does to the budget (proposed; an open decision, section 10).**
+**What one trace per job does to the budget (decided by the owner on 2026-11-28: Local
+runs one job at a time).**
 Each job in flight needs its own harness runtime, about 0.55 GiB in the probe [P5], where
 the budget had 256 Mi for the whole application. Two jobs at once would need about 1 GiB
 that the Mac does not have. One job at a time needs one runtime and one sandbox instead
 of two, which moves 512 Mi from the sandboxes to the application and leaves every total
-below unchanged [P32]. The price is that Act 2 in Local shows a queue, not concurrency.
+below unchanged [P32]. The price is that Act 2 in Local shows a queue, not concurrency;
+concurrency is demonstrated in Cloud. The number is set in the local profile's
+`demo-limits` ConfigMap and held there by the virtual test [Q9].
 The figure is one measurement with a stand-in model.
 
 **What the three-act demo and tracing do to the budget.** Two pods are new: the
@@ -225,7 +228,7 @@ a little wider than with Kata and still thin.** What Local drops or trims compar
   adds them. The
   llm-d EPP of the simulated gateway never traces in Local. The virtual test renders the
   profile both ways [N47].
-- **One job at a time** (proposed), so one harness runtime and one sandbox. The demo
+- **One job at a time** (decided 2026-11-28), so one harness runtime and one sandbox. The demo
   queue enforces it. Was: two concurrent sandboxes. gVisor sandboxes are
   small enough that more would fit if the workload's own memory allows; with the Kata
   opt-in two is the limit.
@@ -685,11 +688,10 @@ These came out of the probe and touch files that belong to the Cloud design
 9. **Decided 2026-11-27: tracing in Local is off by default**, switched on with
    `TRACING=on` when wanted. No longer open. With it on, the machine's ceiling goes to
    6.75 GiB and 0.25 GiB stays spare (section 3).
-11. **Concurrency in Local: one job at a time** (proposed above), so that each job can
-    have its own harness runtime and one trace. *Recommendation: yes.* The alternatives:
-    keep two jobs and drop PowerContext (frees 2 GiB of requests and the close's memory
-    step with it); or keep two jobs in one shared runtime and give up one trace per job
-    in Local only.
+11. **Decided 2026-11-28: the Local option runs one job at a time**; concurrency is
+    demonstrated in the Cloud option. No longer open. The alternatives were to keep two
+    jobs and drop PowerContext, or to keep two jobs in one shared harness runtime and
+    give up one trace per job in Local.
 10. **Where the show runs.** The three-act demo's camera is simplest in Local, where the
     Mac is on stage, and least tried in Cloud, where it needs a tunnel from a stage
     machine [N11]. Cloud is the only option that shows the GPU split and real replica
