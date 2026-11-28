@@ -101,8 +101,11 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
             cluster.put_secret("inference", "external-image-api", {"Authorization": "Bearer " + key}, replace=True)
             log("secret inference/external-image-api set from IMAGE_API_KEY")
         else:
-            made += [cluster.put_secret("inference", "external-image-api", {"Authorization": "Bearer unset"})
-                     and "inference/external-image-api (placeholder)"]
+            # Written every time, not only when missing: a key left there by an earlier
+            # deploy (or by a switch away from `gateway`) must not stay as a second copy.
+            existed = cluster.secret_exists("inference", "external-image-api")
+            cluster.put_secret("inference", "external-image-api", {"Authorization": "Bearer unset"}, replace=True)
+            made += [not existed and "inference/external-image-api (placeholder)"]
     if "demo-app" in step_ids:
         # What the application needs from Secrets of other namespaces, copied on every
         # deploy so that it follows them; its presenter token is kept once made.
