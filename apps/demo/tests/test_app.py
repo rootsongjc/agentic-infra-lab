@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 
 from ail_demo import agent, web
 from ail_demo.config import Settings
-from ail_demo.imaging import adapters, make_backend
+from ail_demo.imaging import BackendError, adapters, make_backend
 from ail_demo.state import QueueFull, State
 
 
@@ -113,6 +113,37 @@ def test_adapters_build_requests_and_read_answers(tmp_path, kind, reply):
     credentials = first.headers.get("authorization", "") + first.headers.get("x-key", "")
     assert ("KEY-123" in credentials) == (kind != "gateway")   # through the gateway, the gateway holds the key
     assert b"KEY-123" not in body
+
+
+def test_a_paid_result_is_fetched_again_before_it_is_given_up(tmp_path, monkeypatch):
+    """The download is retried without a second paid request; a failure names the host, not the signed URL."""
+    async def no_sleep(_):
+        return None
+    monkeypatch.setattr(adapters.asyncio, "sleep", no_sleep)
+    reply = {"output": {"choices": [{"message": {"content": [{"image": "https://result.invalid/x.png?Signature=SECRET"}]}}]}}
+    calls = {"POST": 0, "GET": 0}
+
+    def handler(fail_first):
+        def handle(request: httpx.Request) -> httpx.Response:
+            calls[request.method] += 1
+            if request.method == "POST":
+                return httpx.Response(200, json=reply)
+            if calls["GET"] <= fail_first:
+                raise httpx.ConnectError("[Errno -2] Name or service not known")
+            return httpx.Response(200, content=b"EDITED")
+        return handle
+
+    conf = settings(tmp_path, image_backend="dashscope", image_api_key="KEY-123")
+    backend = adapters.DashScopeBackend(conf, transport=httpx.MockTransport(handler(2)))
+    assert asyncio.run(backend.edit(jpeg(), "fly")) == b"EDITED"
+    assert calls == {"POST": 1, "GET": 3}
+
+    calls.update(POST=0, GET=0)
+    backend = adapters.DashScopeBackend(conf, transport=httpx.MockTransport(handler(99)))
+    with pytest.raises(BackendError) as failure:
+        asyncio.run(backend.edit(jpeg(), "fly"))
+    assert calls == {"POST": 1, "GET": 4}
+    assert "result.invalid" in str(failure.value) and "SECRET" not in str(failure.value)
 
 
 def test_adapter_error_never_carries_the_key(tmp_path):

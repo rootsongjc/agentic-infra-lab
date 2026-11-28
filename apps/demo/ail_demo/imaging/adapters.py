@@ -2,8 +2,10 @@
 (Bailian), is the provider the owner chose (2026-11-29) and the default when a key is
 present. (Zhipu, in imaging/zhipu.py, cannot edit and is an option that is not used.)
 
-NONE OF THEM HAS BEEN RUN AGAINST ITS PROVIDER: no key exists and no paid call was made.
-The tests cover only the request each one builds and the answer it reads.
+`dashscope` HAS BEEN RUN AGAINST ITS PROVIDER (2026-11-29, pictures without people; see
+apps/demo/README.md, "Observed"): the address, the key, the request and the answer are as
+read below. The others have never been called; the tests cover only the request each one
+builds and the answer it reads.
 
 `dashscope` was read twice against the provider's current official API reference, `ark`
 once, on 2026-11-29 (request and response shape, by reading, not by calling):
@@ -82,10 +84,24 @@ class _Http:
         url = item.get("url") or item.get("image") or item.get("sample")
         if not url:
             raise BackendError("image provider returned no image")
-        got = await client.get(url)
-        if got.status_code >= 400:
-            raise BackendError(f"fetching the result failed: HTTP {got.status_code}")
-        return got.content
+        # The picture exists and is paid for by now, so a passing failure to reach it is
+        # retried rather than answered with a second paid request. Seen with the real
+        # provider (2026-11-29): the name of the result's host did not resolve in the
+        # cluster, twice within 20 s. The URL is signed: errors name the host only.
+        host, problem = httpx.URL(url).host, ""
+        for wait in (0, 1, 2, 4):
+            await asyncio.sleep(wait)
+            try:
+                got = await client.get(url)
+            except httpx.TransportError as exc:
+                problem = type(exc).__name__
+                continue
+            if got.status_code < 500:
+                if got.status_code >= 400:
+                    raise BackendError(f"fetching the result from {host} failed: HTTP {got.status_code}")
+                return got.content
+            problem = f"HTTP {got.status_code}"
+        raise BackendError(f"fetching the result from {host} failed four times: {problem}")
 
 
 class GatewayBackend(_Http):

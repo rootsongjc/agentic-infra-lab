@@ -33,6 +33,8 @@ def tool_app(worker: Worker):
 
 async def serve() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    # httpx logs every request's URL at INFO; the image provider's result URLs are signed.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings()
     backend = make_backend(settings)
     state = State(settings)
