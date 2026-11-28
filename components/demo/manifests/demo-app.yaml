@@ -54,6 +54,9 @@ spec:
           ports:
             - {name: http, containerPort: 8080}
             - {name: mcp, containerPort: 8081}
+          # Tracing: present only when the `tracing-wiring` step created this ConfigMap.
+          envFrom:
+            - configMapRef: {name: tracing-env, optional: true}
           env:
             - {name: AIL_MAX_CONCURRENT_JOBS, valueFrom: {configMapKeyRef: {name: demo-limits, key: max_concurrent_jobs}}}
             - {name: AIL_MAX_QUEUE_LENGTH, valueFrom: {configMapKeyRef: {name: demo-limits, key: max_queue_length}}}

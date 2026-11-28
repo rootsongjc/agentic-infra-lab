@@ -21,3 +21,11 @@ monitoring:
     interval: 5s
     extraLabels:
       release: monitoring
+  proxy:
+    # The chart's PodMonitor for the proxy pods looks in the release namespace only, and
+    # the Gateways (and so their proxy pods) are in `inference`. Without this Prometheus
+    # never scrapes a proxy, and the request counters the big screen reads (rate limit,
+    # refused egress; docs/demo.md section 10) stay empty. Seen in the Local option.
+    namespaceSelector:
+      matchNames:
+        - inference

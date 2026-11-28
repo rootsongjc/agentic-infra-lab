@@ -29,6 +29,8 @@ class Job:
     created: float = field(default_factory=time.time)
     timings: dict[str, int] = field(default_factory=dict)   # stage -> milliseconds
     steps: list[dict] = field(default_factory=list)          # what the agent did, in order
+    started_ns: int = 0
+    spans: list[dict] = field(default_factory=list, repr=False)   # the application's own spans of this job
     trace_id: str = field(default_factory=lambda: secrets.token_hex(16))
     span_id: str = field(default_factory=lambda: secrets.token_hex(8))
     sandbox_id: str | None = None
@@ -68,7 +70,10 @@ class State:
         self.first_reached: dict[tuple[str, int], float] = {}
         self.winner: str | None = None
         self.stage_photo: bytes | None = None
-        self.taps = 0
+        self.taps = 0                                    # requests that reached /api/tap
+        self.phone_rejected: dict[str, int] = {}         # session -> 429 answers that phone counted
+        self.drop_hits = 0                               # requests that reached the drill's receiving end
+        self.drill: dict | None = None
         self.backend_name, self.backend_real = "stub", False
 
     # -- the vote (docs/demo.md, section 11) ---------------------------------------------
@@ -115,6 +120,8 @@ class State:
         latest = max(self.jobs.values(), key=lambda j: j.created, default=None)
         return {"view": self.view, "vote_open": self.vote_open, "tally": self.tally(), "votes": len(self.votes),
                 "winner": self.winner, "has_stage_photo": self.stage_photo is not None, "taps": self.taps,
+                "phone_rejected": sum(self.phone_rejected.values()), "drop_hits": self.drop_hits,
+                "drill": self.drill, "tap_limit": self.settings.tap_limit,
                 "themes": [{"id": t.id, "label": t.label} for t in self.settings.themes],
                 "job": latest.public() if latest else None,
                 "queued": sum(1 for j in self.jobs.values() if j.status == "queued"),

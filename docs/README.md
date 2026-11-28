@@ -11,6 +11,9 @@ Design documentation.
   memory budget; the Cloud GPU budget with the image model; the local feasibility probe.
 - [local.md](local.md): running the Local option: the `make` targets, optional settings,
   what `make verify` checks, what is missing, and what was observed.
+- [runbook.md](runbook.md): running the reduced live demo from a Mac at home: the show,
+  how the venue reaches it and what the owner must approve, the pre-show check, risks,
+  and when to switch to the recording.
 - [sandbox-options.md](sandbox-options.md): the runtime under the sandbox (Kata, gVisor,
   runc) and the sandbox manager (OpenSandbox, agent-sandbox) compared, with a
   recommendation and the open decisions.

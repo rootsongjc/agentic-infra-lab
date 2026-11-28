@@ -9,6 +9,7 @@ from mcp.server.mcpserver import MCPServer
 
 from . import web
 from .config import Settings
+from .telemetry import Telemetry
 from .imaging import make_backend
 from .state import State
 from .worker import Worker
@@ -36,11 +37,13 @@ async def serve() -> None:
     backend = make_backend(settings)
     state = State(settings)
     state.backend_name, state.backend_real = backend.name, backend.real
-    worker = Worker(settings, state, backend)
+    tele = Telemetry(settings)
+    worker = Worker(settings, state, backend, tele)
     log = logging.getLogger("ail")
     log.info("image backend: %s (%s)", backend.name, "real provider" if backend.real else "STUB, no image model")
-    log.info("jobs at once: %d; audience uploads: %s", settings.max_concurrent_jobs, settings.audience_uploads)
-    servers = [uvicorn.Server(uvicorn.Config(web.build(settings, state), host="0.0.0.0", port=8080, log_level="warning")),
+    log.info("jobs at once: %d; audience uploads: %s; tracing: %s", settings.max_concurrent_jobs,
+             settings.audience_uploads, "on" if settings.jaeger_url else "off")
+    servers = [uvicorn.Server(uvicorn.Config(web.build(settings, state, worker, tele), host="0.0.0.0", port=8080, log_level="warning")),
                uvicorn.Server(uvicorn.Config(tool_app(worker), host="0.0.0.0", port=8081, log_level="warning"))]
     await asyncio.gather(worker.run_forever(), *(s.serve() for s in servers))
 

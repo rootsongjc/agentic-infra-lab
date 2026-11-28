@@ -11,7 +11,7 @@ in the spirit of "Kubernetes The Hard Way", but for agentic infra.
 > The only executed checks are one-off feasibility probes on a Mac Mini, in throwaway VMs
 > ([`docs/deployment-options.md`](docs/deployment-options.md), section 9). There is no
 > Terraform code and no camera tool. A first demo application exists ([`apps/demo`](apps/demo/)): Act 1 of the demo
-> runs end to end in the Local option, with a stub in place of the image model. Install automation exists for
+> and Act 3 run end to end in the Local option, with a stub in place of the image model. Install automation exists for
 > the Local option only: `make provision`, `bootstrap`, `deploy`, `verify` and `destroy`
 > with `PROFILE=local` bring the stack up in an OrbStack machine on a Mac, without
 > PowerContext ([`docs/local.md`](docs/local.md)); and one step for Cloud,
@@ -176,7 +176,7 @@ make destroy                   # tear everything down
 of sandbox pods; the default is `gvisor`, and `kata` is an opt-in that needs KVM on the node.
 Tracing (Jaeger) is always installed in the Cloud profiles and off by default with
 `PROFILE=local`, where `TRACING=on` adds it. Today `make help` and `make virtual-test` work,
-`provision`, `bootstrap`, `deploy`, `verify` and `destroy` work with `PROFILE=local`
+`provision`, `bootstrap`, `deploy`, `verify`, `demo` and `destroy` work with `PROFILE=local`
 ([`docs/local.md`](docs/local.md)), and
 `make deploy-kagent PROFILE=full`, the last step of `deploy` for that profile (it changes
 the cluster the current kubeconfig context points at); every other target or profile prints that it
@@ -261,7 +261,7 @@ The demo application is in [`apps/demo/`](apps/demo/). The camera tool is not wr
 | Local option | Feasibility probed on a Mac Mini in throwaway VMs: the whole stack once under Lima with Kata, the sandbox path once under OrbStack with gVisor (now the default), and the gateway side of the three-act demo once under OrbStack (tool calls through the gateway, the rate limit, tracing). Since 2026-11-28 `make provision` to `make verify` bring it up in one OrbStack machine with gVisor ([`docs/local.md`](docs/local.md)); PowerContext is skipped (not built). Act 1 of the demo runs there end to end with a stub image backend |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |
 | Infrastructure automation (`provision` to `destroy`), harness configuration | Local: implemented, without PowerContext. Cloud and the harness configuration: planned |
-| Demo application | A first version: Act 1 runs end to end in the Local option, with a stub image backend ([`apps/demo`](apps/demo/)). Act 3 views, memory and a real image provider are missing |
+| Demo application | A first version: Act 1 and Act 3 run end to end in the Local option, on localhost, with a stub image backend ([`apps/demo`](apps/demo/), [`docs/runbook.md`](docs/runbook.md)). Memory, a real image provider and any run from outside the Mac are missing |
 | Camera tool, experiments, dashboards | Planned |
 
 The phases are described in [`docs/roadmap.md`](docs/roadmap.md).

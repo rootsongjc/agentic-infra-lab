@@ -3,7 +3,7 @@
 # read through `ver` exists. Needs no OrbStack and no cluster; runs in CI.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-for f in *.sh; do bash -n "$f"; done
+for f in *.sh ../preshow.sh; do bash -n "$f"; done
 python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' deploy.py verify.py
 python3 - <<'PY'
 import re, sys, pathlib, yaml

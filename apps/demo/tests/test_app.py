@@ -145,6 +145,29 @@ def test_tool_step_reads_harness_events():
     assert agent.tool_step({"type": "assistant/message", "data": {}}) is None
 
 
+def test_trace_is_simplified_to_the_hops_that_matter():
+    from ail_demo.telemetry import simplify
+
+    def row(service, name, status=""):
+        return {"service": service, "name": name, "status": status, "start": 0, "ms": 1, "id": name, "parent": None}
+
+    rows = [row("demo-app", "demo app: job"), row("agentgateway", "initialize /mcp", "200"),
+            row("agentgateway", "subscriptions/listen /mcp", "200"), row("agentgateway", "tools/list sandbox"),
+            row("agentgateway", "POST /v1/chat/completions", "200"), row("agentgateway", "POST host:8080 /v1/chat/completions"),
+            row("agentgateway", "tool call: command_run", "200"), row("agentgateway", "tool call: command_run"),
+            row("agentgateway", "egress refused: photo-drop.example.invalid", "403")]
+    assert [r["name"] for r in simplify(rows)] == [
+        "demo app: job", "model call", "tool call: command_run", "egress refused: photo-drop.example.invalid"]
+
+
+def test_drill_reads_the_command_output_from_a_tool_result():
+    from ail_demo.gateway import tool_text
+
+    execution = {"id": "x", "exit_code": 22, "logs": {"stdout": [{"text": "HTTP 403: egress denied by agentgateway"}], "stderr": []}}
+    as_text = {"content": [{"type": "text", "text": json.dumps(execution)}]}
+    assert "HTTP 403: egress denied" in tool_text(as_text)
+    assert "HTTP 403: egress denied" in tool_text({"structuredContent": execution, "content": []})
+
 def test_image_tool_finds_the_job_it_is_called_for(tmp_path):
     """With several jobs running the tool needs the job id; with one, as in Local, it does not."""
     from ail_demo.worker import Worker

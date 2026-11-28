@@ -31,6 +31,27 @@ spec:
         - name: demo-app
           port: 8080
 ---
+# A standing ceiling on everything else the public listener serves (pages, votes, state,
+# the WebSocket upgrade, presenter controls): 100 requests a second for the whole entry.
+# It is there from the start for the day the entry is reachable from outside; the tap
+# and job routes have their own, tighter limits below. Not tuned and not load-tested.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: demo-app-rate-limit
+  namespace: demo
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: demo-app
+  traffic:
+    rateLimit:
+      local:
+        - requests: 100
+          unit: Seconds
+          burst: 200
+---
 # Act 3 (a): the route the whole room taps on. Its own route, so that the limit below
 # applies to it alone and so that `route` in the gateway's metrics names it.
 apiVersion: gateway.networking.k8s.io/v1

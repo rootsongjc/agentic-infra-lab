@@ -21,3 +21,7 @@ body.screen .row { grid-template-columns: 14rem 1fr 5rem; } body.screen .bar { h
 body.screen img.result { max-height: 78vh; object-fit: contain; background: #000; }
 .banner { padding: .5rem 1rem; border-radius: .5rem; background: #3d2c00; color: #ffd866; border: 1px solid var(--warn); margin: .5rem 0; }
 .keys { position: fixed; bottom: .6rem; right: 1rem; color: var(--dim); font-size: .8rem; }
+.big { font-size: 2.6rem; font-weight: 700; margin: .4rem 0; font-variant-numeric: tabular-nums; }
+pre { background: #010409; border: 1px solid var(--line); border-radius: .5rem; padding: .7rem; white-space: pre-wrap; word-break: break-all; font-size: .8em; margin: .3rem 0; }
+.span { display: grid; grid-template-columns: 26rem 1fr 6rem; gap: 1rem; align-items: center; font-size: 1.2rem; padding: .3rem 0; border-bottom: 1px solid #1c2128; }
+.span .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } body .span .bar { height: 1.3rem; border-radius: .2rem; transition: none; } .span .ms { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }

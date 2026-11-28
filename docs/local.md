@@ -91,7 +91,9 @@ kubectl -n demo get secret demo-app -o jsonpath='{.data.presenter-token}' | base
 # presenter's phone: http://127.0.0.1:18088/?token=<token>
 ```
 
-This reaches nothing beyond the Mac. A public entry is not set up by anything here.
+`make demo PROFILE=local` does the same after a health check and prints the URLs. It
+reaches nothing beyond the Mac: a public entry is not set up by anything here. Running
+the show from elsewhere is in [`runbook.md`](runbook.md).
 
 `make verify` also runs one stage job with a generated test card and reports how it
 went, including whether the image backend was the stub.
@@ -104,12 +106,10 @@ went, including whether the image backend was the stub.
   not been tried. `make deploy` leaves the step out, and says so, unless the image
   `powercontext-server:1.6.0-seekdb` is already in the node's containerd. So there is no
   memory, and no follow-up job.
-- **Act 3:** the tap route and the egress listener exist at the gateway, but the
-  big-screen views for them and for the trace are placeholders.
 - **The camera tool does not exist.** The room photo is uploaded from a phone. The
   gateway's `camera` tool target has no backend and is skipped.
-- **No entry from outside the Mac.**
-- `make demo` and `make benchmark` are still stubs.
+- **No entry from outside the Mac**, and nothing was run over one ([`runbook.md`](runbook.md)).
+- `make benchmark` is still a stub.
 
 ## Observed
 
@@ -147,6 +147,13 @@ registry.k8s.io 2, quay.io 5). The two `cr.agentgateway.dev` images have no cach
 came through the proxy.
 
 Things that went wrong, and what was changed:
+
+- **Prometheus never scraped the gateway's proxy pods.** The Agentgateway chart's
+  `PodMonitor` looks in its release namespace, and the proxies run in `inference`, so
+  the request counters the big screen needs did not exist in Prometheus. Fixed with one
+  value, `monitoring.proxy.namespaceSelector`, in
+  [`components/agentgateway/values.yaml`](../components/agentgateway/values.yaml); it
+  applies to every profile. After it both proxies were scraped.
 
 - **K3s restarted once and eight pods restarted** in the first run, when image pulls, the
   model load and the first sandbox overlapped on a Mac already deep in swap (load average
