@@ -19,8 +19,9 @@ Design documentation.
   checklist, open decisions.
 - [observability-options.md](observability-options.md): ways to get one trace per request
   and a visible egress decision: the stack as it is, fixes in place, agent-substrate with
-  or without kagent, a newer vLLM-Omni; what agent-substrate is; a recommendation and the
-  open decisions. A comparison, not a change.
+  or without kagent, a newer vLLM-Omni; what agent-substrate is. The owner chose the
+  fixes in place (V1); the document records that, what the probes of V1 showed, and what
+  stays open.
 - [compatibility.md](compatibility.md): the compatibility matrix for the pinned versions,
   every row with its evidence and status.
 - [roadmap.md](roadmap.md): the P0/P1/P2 phases.

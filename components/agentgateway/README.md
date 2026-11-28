@@ -13,8 +13,15 @@ jobs:
   second listener, `public`, which admits routes of the `demo` namespace only; the routes
   and their rate limits are in [`../demo/`](../demo/).
 
-It is not an egress gateway here: that role of Agentgateway belongs to agent-substrate,
-which this stack does not have. Its tracing is switched on by a policy in
-[`../jaeger/`](../jaeger/).
+- **Egress proxy of the sandboxes** (owner decision, 2026-11-27). A third listener,
+  `egress` on port 3128, which sandbox pods use as their HTTP proxy.
+  [`manifests/sandbox-egress.yaml`](manifests/sandbox-egress.yaml) gives it a catch-all
+  route that the gateway answers with `403`, and a check route; nothing is forwarded.
+  The sandbox `NetworkPolicy` in [`../opensandbox/`](../opensandbox/) admits sandboxes to
+  that port only. This is not the egress-gateway role of the reference keynote, which
+  belongs to agent-substrate and knows sandboxes by identity; here the gateway sees an
+  address.
 
-Status: configuration on paper. `values.yaml` (charts `agentgateway-crds` and `agentgateway` v1.7.0), `manifests/gateway.yaml` and `manifests/mcp.yaml`. The MCP endpoint and the two listeners were applied once in a throwaway local VM with stand-in tool servers (`docs/compatibility.md`, section N). It is rendered and schema-checked by `make virtual-test` and is **unvalidated on real hardware**; nothing has been deployed. See [`../../docs/design.md`](../../docs/design.md).
+Its tracing is switched on by a policy in [`../jaeger/`](../jaeger/).
+
+Status: configuration on paper. `values.yaml` (charts `agentgateway-crds` and `agentgateway` v1.7.0), `manifests/gateway.yaml`, `manifests/mcp.yaml` and `manifests/sandbox-egress.yaml`. The MCP endpoint and the listeners were applied in throwaway local VMs with stand-in tool servers, the egress listener with a real gVisor sandbox (`docs/compatibility.md`, sections N and P). It is rendered and schema-checked by `make virtual-test` and is **unvalidated on real hardware**; nothing has been deployed. See [`../../docs/design.md`](../../docs/design.md).

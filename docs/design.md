@@ -130,6 +130,16 @@ K3s server flags that matter: `--disable=traefik`, `--disable=servicelb`,
 same upstream release ourselves so that the K3s and kubeadm paths are identical),
 `--node-ip` and `--flannel-iface` on the VPC, `--tls-san` for the public address.
 
+**`full` profile only: three Kubernetes feature gates**, because Agent Substrate, which
+kagent requires, signs pod certificates with them (3.10a) [O5, P20]:
+`--kube-apiserver-arg=feature-gates=ClusterTrustBundle=true,ClusterTrustBundleProjection=true,PodCertificateRequest=true`,
+`--kube-apiserver-arg=runtime-config=certificates.k8s.io/v1beta1=true`, and the same
+`feature-gates` value as `--kube-controller-manager-arg` on the server and as
+`--kubelet-arg` on every node. They are set when K3s is installed, so a cluster built
+for `minimal` has to be reinstalled or restarted with them to become `full`. They change
+the API server for every component. In the local probe the gateway, Jaeger, gVisor and
+OpenSandbox ran on a K3s started with them [P20]; HAMi, vLLM and llm-d have not [P30].
+
 ### Runtime classes
 
 | RuntimeClass | Created by | Handler | Used by | Node |
@@ -268,11 +278,32 @@ Agentgateway. The reasoning, the tools and the limits: [`demo.md`](demo.md), sec
 | MCP endpoint | [`components/agentgateway/manifests/mcp.yaml`](../components/agentgateway/manifests/mcp.yaml): `AgentgatewayBackend` `tools` with three MCP targets over Streamable HTTP (`sandbox`, `image`, `camera`), `failureMode: FailOpen`; `HTTPRoute` `tools` for `/mcp` on the `default` listener [N1 to N3] |
 | Authentication | `AgentgatewayPolicy` `tools-authn`: Agentgateway's API-key check against the Secret `mcp-api-keys`, created at deploy time. No identity provider [N4] |
 | Authorisation | `AgentgatewayPolicy` `tools-authz`: a CEL rule per tool. Key role `agent` may call `capture_frame`, `command_run` and `edit_image`; key role `operator` may call `command_run`. Everything else the three servers offer is hidden and refused [N5, N6] |
-| Network | `NetworkPolicy` `opensandbox-mcp-from-gateway`: the OpenSandbox MCP server accepts connections from the Gateway's proxy pods only. The sandbox `NetworkPolicy` is unchanged [N14] |
+| Network | `NetworkPolicy` `opensandbox-mcp-from-gateway`: the OpenSandbox MCP server accepts connections from the Gateway's proxy pods only. The sandbox `NetworkPolicy` is not touched by the MCP path [N14]; it has since gained one opening, for sandbox egress (3.5b) |
 | Public routes | [`components/demo/manifests/demo-entry.yaml`](../components/demo/manifests/demo-entry.yaml), namespace `demo`: `HTTPRoute`s on the `public` listener for the demo application; local rate limits of 20 requests a second on `/api/tap` and 30 a minute on `POST /api/jobs` [N17, N18]; a `NetworkPolicy` admitting the Gateway's proxy pods and Prometheus to the application |
 | Not there yet | The three MCP servers. The OpenSandbox MCP server has no upstream image [N7] and is to run from the demo application's image; the `image` target is the demo application; the `camera` target is the camera tool on a machine on stage, here a placeholder host to be replaced by a tunnel's name at deploy time [N11]. The profiles declare these Services as `unbuilt` so that the virtual test accepts the references |
 | Probed | The local variant of the MCP manifest and the public routes were applied once on K3s v1.37.2 with stand-ins for the missing servers [N6, N8, N9, N18] |
 | Verified after install | `tools/list` on `/mcp` with the `agent` key returns three tools, and without a key the Gateway answers 401; `/v1/models` on the `public` listener answers 404 |
+
+### 3.5b Agentgateway as the sandboxes' egress proxy
+
+By owner decision of 2026-11-27 (section 10; variant V1 of
+[`observability-options.md`](observability-options.md)) sandbox HTTP egress goes through
+Agentgateway, so that a refused request is a gateway decision. Behaviour and staging:
+[`demo.md`](demo.md), section 10 (b).
+
+| | |
+| --- | --- |
+| Install | One plain manifest, step `sandbox-egress`, after `mcp`: [`components/agentgateway/manifests/sandbox-egress.yaml`](../components/agentgateway/manifests/sandbox-egress.yaml). The listener itself is in the Gateway manifest of each profile |
+| Listener | `egress`, port 3128, HTTP, on the Gateway `inference-gateway`; routes from its own namespace only |
+| Routes | `sandbox-egress-deny`: no host name, no backend, answered by the gateway with `403` (a `directResponse` policy). `sandbox-egress-check`: host `egress-check.invalid`, answered with `200`, for rehearsal and `make verify`. No route forwards anything: the demo's sandboxes need no destination. An allowed destination would be one more `HTTPRoute` naming its host [P10] |
+| HTTPS | Policy `sandbox-egress-connect`: `frontend.connect.mode: Route`, so a `CONNECT` request meets the same catch-all and gets `403` instead of the gateway's default `405` [P12]. The API accepts this policy on a Gateway or a port, not on one listener [P13], so it also holds for the other two listeners, where `CONNECT` now gets `404` |
+| How a sandbox uses it | The demo application sets `http_proxy` and `https_proxy` on every sandbox it creates, to the Service's cluster IP and port 3128 (sandboxes have no DNS) |
+| Enforcement | [`sandbox-network-policy.yaml`](../components/opensandbox/manifests/sandbox-network-policy.yaml): sandbox pods may connect to the Gateway's proxy pods on TCP 3128 and to nothing else. Without it the proxy can be bypassed [P15] |
+| What it shows | Status `403`; `agentgateway_requests_total{listener="egress",route="inference/sandbox-egress-deny",status="403",reason="DirectResponse"}`; a log line and a span with the host asked for [P11, P16] |
+| What it does not do | Tell sandboxes apart by identity (it sees an address); allow HTTPS destinations; see traffic that does not use the proxy |
+| Virtual test | Check `sandbox-egress`: the policy opens exactly the listener's port to exactly the Gateway's pods; the listener has one catch-all refused with a 4xx; any forwarding route names a host |
+| Probed | As committed, from a gVisor sandbox created by OpenSandbox, on K3s v1.37.2, arm64 [P10 to P16] |
+| Verified after install | From a sandbox: `http://egress-check.invalid/` returns 200; any other URL returns 403; a request with `--noproxy '*'` fails |
 
 ### 3.6 vLLM
 
@@ -343,7 +374,7 @@ Unknown: whether the `vllm-openai` image carries the audio dependencies Whisper 
 | Values | [`components/opensandbox/values.yaml`](../components/opensandbox/values.yaml): API key from a Secret created at deploy time; `[secure_runtime] type = "kata"`, `k8s_runtime_class = "kata-qemu-runtime-rs"`, so every sandbox pod is a Kata pod [E8, E9]; one of [`runtime-kata.yaml`](../components/opensandbox/runtime-kata.yaml), `runtime-gvisor.yaml`, `runtime-runc.yaml` carries the server config for the selected sandbox runtime (section 3.2); ingress gateway, node agent and fast-sandbox off; the chart does not create `opensandbox-system` (the `namespaces` step does) [K11] |
 | CRDs it brings | `sandbox.opensandbox.io/v1alpha1` (and the `sandbox.fast.io` CRDs, unused) |
 | Dependencies | The RuntimeClass of the selected sandbox runtime (none for `runc`); the namespaces `opensandbox-system` and `opensandbox` from the `namespaces` step |
-| Network | [`sandbox-network-policy.yaml`](../components/opensandbox/manifests/sandbox-network-policy.yaml): sandbox pods have no egress and accept connections only from `opensandbox-system`, whatever the runtime. Enforced by K3s's built-in NetworkPolicy controller; seen working with gVisor in the probe [M7] |
+| Network | [`sandbox-network-policy.yaml`](../components/opensandbox/manifests/sandbox-network-policy.yaml): sandbox pods accept connections only from `opensandbox-system` and may connect only to the Gateway's `egress` listener (3.5b), whatever the runtime. No DNS. Enforced by K3s's built-in NetworkPolicy controller; seen working with gVisor in the probes [M7, P14, P15]. Was: no egress at all |
 | MCP server | `opensandbox-mcp==1.2.1`, as a Deployment in `opensandbox-system` speaking Streamable HTTP, behind Agentgateway (3.5a). Not in any profile yet: upstream publishes no image for it [N7]. Was: a stdio process beside the harness on the MacBook |
 | SDK | `opensandbox==1.2.1`, used by the demo application to create, fill and delete sandboxes [F1] |
 | Resources | Server 250m / 512Mi (limit 1 CPU / 2Gi), reduced from the chart's 1 CPU / 4Gi; controller 10m / 64Mi (chart default) |
@@ -375,14 +406,51 @@ custom image build is acceptable (section 9).
 
 | | |
 | --- | --- |
-| Install | Helm charts `kagent-crds` `1.0.1` then `kagent` `1.0.1`, `oci://ghcr.io/kagent-dev/kagent/helm/...` |
-| Images | `ghcr.io/kagent-dev/kagent/controller:1.0.1`, `ghcr.io/kagent-dev/kagent/ui:1.0.1`, `ghcr.io/kagent-dev/kagent/tools:0.3.0` |
-| Namespace | `kagent` |
-| Values | [`components/kagent/values.yaml`](../components/kagent/values.yaml): default provider `OpenAI` pointed at the in-cluster gateway (`openAI.baseUrl`), model `Qwen/Qwen3-4B` [H1, H2] |
+| Install | Helm charts `kagent-crds` `1.0.1` then `kagent` `1.0.1`, `oci://ghcr.io/kagent-dev/kagent/helm/...`, with Agent Substrate between them (3.10a) |
+| Images | `ghcr.io/kagent-dev/kagent/controller:1.0.1`, `ghcr.io/kagent-dev/kagent/ui:1.0.1`, `ghcr.io/kagent-dev/kagent/tools:0.3.0`; for its worker pool `ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0` |
+| Namespace | `kagent`, labelled `ate.dev/api-access=true` so that Substrate admits its API calls [P22] |
+| Values | [`components/kagent/values.yaml`](../components/kagent/values.yaml): default provider `OpenAI` pointed at the in-cluster gateway (`openAI.baseUrl`), model `Qwen/Qwen3-4B` [H1, H2]; and the Substrate settings `kagent install` writes (API endpoint, router URL, client certificates, one worker pool, the default Harnesses) [P22] |
 | Model-provider requirement | An OpenAI-compatible endpoint and an API-key Secret (a placeholder; vLLM does not check it) |
-| Dependencies | **An external PostgreSQL** [H3], which is not part of this lab's stack; the inference path. **Found on 2026-11-27: kagent 1.0.1 also requires agent-substrate v1.0.0** [O12], which no profile installs, so this step cannot work as written. An open decision in [`observability-options.md`](observability-options.md), section 9 |
-| Resources | Chart defaults |
-| Verified after install | Controller and UI `Ready`; the default `ModelConfig` is accepted |
+| Dependencies | **Agent Substrate v1.0.0** [O12] (3.10a); **PostgreSQL** [H3], one instance shared with Substrate (3.10a); the inference path |
+| Resources | Chart defaults. With its database and one worker pod: 768 Mi of memory requests, 191 Mi in use idle in the probe [P25] |
+| Probed | `kagent install` (CLI 1.0.1) with its own defaults, next to this lab's gateway, Jaeger and OpenSandbox: controller, UI, tools, database and one worker pod `Running`; three default Harnesses created [P23]. **Not run: any agent, this lab's provider values, the model path** [P29] |
+| Verified after install | Controller and UI `Ready`; the default `ModelConfig` is accepted; the worker pool reports ready |
+
+### 3.10a Agent Substrate (`full` profile only, as kagent's dependency)
+
+By owner decision of 2026-11-27 (section 10): kagent 1.0.1 requires Agent Substrate, so
+the `full` profile installs it. **It is there only for kagent. OpenSandbox stays the
+sandbox manager on the demo path in every profile**, and nothing of the demo touches
+Substrate. What Substrate is: [`observability-options.md`](observability-options.md),
+section 2.
+
+| | |
+| --- | --- |
+| Which Substrate | **`kagent-dev/substrate` v1.0.0**, kagent's fork of `agent-substrate/substrate`. This is what kagent 1.0.1 installs: it states "Kagent requires Substrate v1.0.0" and its installer pulls four charts at `1.0.0` from the fork [O12, P21]. Upstream is at v1.0.1 and publishes no chart [O7]. **This differs from what the decision assumed** (upstream, a Go-built installer): with the fork there are charts and no Go toolchain is needed. Whether kagent 1.0.1 works on upstream v1.0.1 is unknown [P31]. To be confirmed by the owner (section 9) |
+| Install | Four Helm charts from `oci://ghcr.io/kagent-dev/substrate/helm/`, in the order `kagent install` uses: `substrate-crds`, `substrate-podcert` (namespace `podcertificate-controller-system`), `substrate-atelet` (the node agent, a DaemonSet), `substrate`; all `1.0.0`; namespace `ate-system` [P21]. Profile steps of the same names |
+| What no chart does | Create the certificate authorities, the PostgreSQL instance with its logins and schemas, and the Secrets (connection strings, object-store credentials). **`kagent install` does them**, with the released `kagent` CLI; `kagent install --dry-run` exports the Helm commands and says that the prerequisites are then the operator's [P21]. So `make deploy` for `full` either runs `kagent install` with this repository's values files, or repeats those steps; which, is not written yet |
+| Values | [`components/agent-substrate/`](../components/agent-substrate/): what `kagent install --dry-run` writes for the three releases that take values, plus traces to the lab's Jaeger and Substrate's own metrics and logs export switched off [P21]. The Jaeger part was not applied in the probe [P29] |
+| Kubernetes prerequisites | Feature gates `ClusterTrustBundle`, `ClusterTrustBundleProjection`, `PodCertificateRequest` and the API `certificates.k8s.io/v1beta1`, on the API server, controller manager and kubelet (section 2) [O5, P20] |
+| PostgreSQL | **One instance for both**, in namespace `kagent`: the development database `kagent install` deploys (`postgres:18-alpine`, 256 Mi requested, a 500 Mi volume). kagent and Substrate use separate logins, roles and schemas (`kagent`, `substrate`) in it and authenticate with pod certificates. Upstream says it "is not intended for production" [P24]. This answers open decision 9. It is the lab's only PostgreSQL; nothing else uses it |
+| Object store | RustFS, bundled by the `substrate` chart (256 Mi requested, a 1 Gi volume), for actor snapshots [P21] |
+| Sandbox runtime | Substrate's worker pod runs gVisor from its own image. It does not use the node's `runsc` or the `gvisor` `RuntimeClass`, which stay OpenSandbox's [P26] |
+| Its own gateways | Two more Agentgateway v1.7.0 proxies (router and egress), run standalone from a config file inside `ate-system`, not by this lab's controller and not on the demo's path [O11, P23] |
+| Resources | Memory requests: 1536 Mi for Substrate, 2304 Mi with kagent, its database and one worker pod. In use, idle: about 360 Mi and 550 Mi. No GPU. On `cp-0` (32 GB) [P25] |
+| Probed | On K3s v1.37.2 with the feature gates, arm64, next to this lab's gateway, Jaeger, gVisor and OpenSandbox: all pods `Running`; an OpenSandbox gVisor sandbox kept working, with its egress still going through the lab's gateway [P23, P26] |
+| Verified after install | `atelet` ready on every node; the API server and router ready; kagent's worker pool ready |
+
+**What installing it touches, said plainly** (the decision asked for conflicts to be
+reported, not worked around):
+
+| | Finding | Status |
+| --- | --- | --- |
+| Feature gates | Cluster-wide, set at K3s start, three gates and a beta API that are off by default. No conflict seen with the gateway, Jaeger, gVisor and OpenSandbox. Not run with HAMi, vLLM, llm-d or Kata | Verified by local probe for the first four [P20]; Unknown for the rest [P30] |
+| Two sandbox systems on one node | No collision seen: different namespaces, different CRD groups for what is in use, and Substrate does not use the `gvisor` `RuntimeClass`. Both ran gVisor workloads at once | Verified by local probe, one sandbox and one idle worker [P26] |
+| The node agent on the GPU node | `atelet` is a DaemonSet with no node selector in the values used, so it also lands on `gpu-0`. It mounts `/dev` and the kubelet's device-plugin directory from the host. How that sits next to HAMi's device plugin is not known. Restricting it to `cp-0` is the cautious choice; the chart value for it was not looked up | Unknown [P30] |
+| A CRD group in common | OpenSandbox's chart installs `sandbox.fast.io` CRDs it does not use (3.8). Substrate's CRDs are in `ate.dev`. No overlap was found in the rendered charts | Verified by dry-run [P28] |
+| A second tracing and metrics stack | Avoided: the values send traces to the lab's Jaeger and switch the other signals off. Upstream's own installer in its local mode installs a Collector, Jaeger and Prometheus of its own; the fork's charts do not | Verified by dry-run for the values [P28]; an upstream install sent traces to the lab's Jaeger in the probe [P27] |
+| "One layer, one project" | Not broken for the demo path. But the `full` profile now holds two projects that manage sandboxes, one of them only because kagent brings it. The README says so | - |
+| Leftovers between installs | In the probe a first, upstream install left a cluster-scoped `ValidatingAdmissionPolicy` behind after its own delete command, and the fork's chart then refused to install until it was removed. Only an issue when switching between the two | Verified by local probe [P27] |
 
 ### 3.11 DeepSeek Harness (in the cluster, through its SDK)
 
@@ -393,10 +461,10 @@ demo, embedded through its SDK and running in the cluster. Details and caveats:
 | | |
 | --- | --- |
 | Install | Python package `deepseek-harness-sdk==0.2.2rc2`, a dependency of the demo application. It pulls `deepseek-harness-runtime-bin==0.2.2rc2`, which carries the `dsh` runtime for Linux x64 and arm64 [L30]. No chart, no image of its own |
-| Where it runs | As a child process of the demo application, in that application's pod (not yet in any profile). The SDK starts `dsh` in its SDK profile and talks to it over stdio JSON-RPC [L16] |
+| Where it runs | As a child process of the demo application, in that application's pod (not yet in any profile). The SDK starts `dsh` in its SDK profile and talks to it over stdio JSON-RPC [L16]. **One runtime process per job**, started with a generated profile patch and closed when the job ends, because that is how each job gets its own trace context [P3]. About 1 s to start and 0.55 GiB while it runs, in the probe [P5] |
 | Model | Agentgateway, `http://inference-gateway.inference.svc.cluster.local/v1`, OpenAI-compatible [G10] |
 | Tools | One MCP server: Agentgateway's `/mcp` endpoint, with a static key in a header [N15]. Behind it, three tools: the stage camera, the sandbox, image editing (3.5a). Was: two MCP servers reached directly. Intended: no shell or file tools of its own; the SDK's minimal profile includes local execution, and whether it can be removed is unknown [L33] |
-| Tracing | None: the harness emits no spans and passes no trace context on [N44] |
+| Tracing | The harness emits no spans [N44]. The demo application gives each job's runtime a static `traceparent` header for the model provider and for the MCP server; the gateway then puts the job's model and tool calls into the job's trace [P1, P2] |
 | Memory | The PowerContext plugin, installed into the harness home on the pod's volume [G9] |
 | Settings that matter | Session-log upload to DeepSeek off [L25]; a harness home that is not shared with anything else |
 | Verified after install | The runtime starts; one instruction produces the expected two tool calls; a follow-up in the same session gets its context from PowerContext |
@@ -467,6 +535,7 @@ flowchart TD
     NETPOL[Sandbox NetworkPolicy]
     OSB[OpenSandbox 1.2.1]
     PC[PowerContext + embedded seekdb]
+    SUB[Agent Substrate 1.0.0: crds, podcert, atelet, substrate]
     KAGENT[kagent-crds, kagent 1.0.1]
   end
   TF --> NODE --> K3S
@@ -497,6 +566,10 @@ flowchart TD
   NS --> NETPOL --> OSB
   MON --> PC
   LLMD --> KAGENT
+  NS --> SUB --> KAGENT
+  JG -.OTLP endpoint.-> SUB
+  GW --> EGR[sandbox-egress]
+  EGR -.proxy port.-> NETPOL
 ```
 
 ### Steps, Makefile targets and profiles
@@ -509,8 +582,8 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | 2 | Terraform: `gpu-0` | `provision` | no | yes | yes |
 | 3 | Node prep on `cp-0` (gVisor binaries and containerd drop-in; KVM check only for the `kata` opt-in) | `bootstrap` | yes | yes | yes |
 | 4 | Node prep on `gpu-0` (driver, toolkit) | `bootstrap` | no | yes | yes |
-| 5 | K3s server, agent, node labels, kubeconfig to the MacBook | `bootstrap` | server only | yes | yes |
-| 6 | `namespaces`: every namespace the profile uses (`full` adds `kagent`) | `bootstrap` | yes | yes | yes |
+| 5 | K3s server, agent, node labels, kubeconfig to the MacBook | `bootstrap` | server only | yes | yes, with the three feature gates of section 2 |
+| 6 | `namespaces`: every namespace the profile uses (`full` adds `kagent`, `ate-system` and `podcertificate-controller-system`) | `bootstrap` | yes | yes | yes |
 | 7 | `gateway-api-crds` | `bootstrap` | yes | yes | yes |
 | 8 | `inference-extension-crds` | `bootstrap` | no | yes | yes |
 | 9 | `gvisor` (the default: its `RuntimeClass`); or `kata` with `SANDBOX_RUNTIME=kata`; nothing for `runc` | `bootstrap` | yes | yes | yes |
@@ -520,7 +593,7 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | 13 | `agentgateway-crds`, `agentgateway` | `deploy` | yes, Inference Extension support off | yes | yes |
 | 14 | `gateway` | `deploy` | Gateway plus an `AgentgatewayModel` for the external provider | yes | yes |
 | 14a | `tracing` (Jaeger), `tracing-wiring` | `deploy` | yes | yes | yes |
-| 14b | `mcp` (the Gateway's MCP endpoint), `demo-entry` (public routes, rate limits) | `deploy` | yes | yes | yes |
+| 14b | `mcp` (the Gateway's MCP endpoint), `sandbox-egress` (the routes of the egress listener), `demo-entry` (public routes, rate limits) | `deploy` | yes | yes | yes |
 | 15 | `vllm` | `deploy` | no | yes | yes |
 | 16 | `image-model` (FLUX.2 [klein] 4B on vLLM-Omni) | `deploy` | no | yes | yes |
 | 17 | `speech` (Whisper on vLLM) | `deploy` | no | yes | yes |
@@ -528,7 +601,7 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | 19 | `sandbox-network-policy` | `deploy` | yes | yes | yes |
 | 20 | `opensandbox` | `deploy` | yes | yes | yes |
 | 21 | `powercontext` (image build and import, then the manifest) | `deploy` | yes | yes | yes |
-| 22 | `kagent-crds`, `kagent` | `deploy` | no | no | yes |
+| 22 | `kagent-crds`; `substrate-crds`, `substrate-podcert`, `substrate-atelet`, `substrate` (3.10a); `kagent`. With what no chart does: certificate authorities, the shared PostgreSQL, Secrets | `deploy` | no | no | yes |
 | 23 | Per-layer health checks ("verified after install" in section 3) | `verify` | yes | yes | yes |
 | 24 | The demo. Was: the five-step coding-agent task, replaced by the live photo-editing demo ([`demo.md`](demo.md)) | `demo` | yes | yes | yes |
 | 25 | Experiments | `benchmark` | 2 and 3 only (no GPU) | all three, at the profile's scope | all three |
@@ -595,7 +668,15 @@ DeepSeek Harness (demo application's pod)
   -> opensandbox-mcp.opensandbox-system:8000
                                          MCP over Streamable HTTP; admits the proxy pods only
   -> OpenSandbox lifecycle server        HTTP + API key; proxies the command to the sandbox
-  -> sandbox pod on cp-0                 runtimeClassName gvisor; no egress (NetworkPolicy)
+  -> sandbox pod on cp-0                 runtimeClassName gvisor
+
+and out of the sandbox, the only way there is:
+
+sandbox pod (http_proxy, https_proxy = the gateway Service's address, port 3128)
+  -> Agentgateway proxy pod, listener `egress`
+                                         answers 403 itself for every host that no route names
+                                         (the demo: every host); counts, logs and traces it
+anything else from the sandbox           rejected by the NetworkPolicy
 ```
 
 The other two tools take the same first two hops and then go to the demo application
@@ -672,12 +753,15 @@ PowerContext.
 | --- | --- | --- |
 | Phone to demo application | Agentgateway (server span, `public` listener) | Starts the trace |
 | Demo application to speech or image model | Agentgateway; vLLM for speech; nothing from vLLM-Omni [N40] | Yes, if the application passes the context on (to be written) |
-| Harness to model | Agentgateway, the EPP, vLLM | **No**: the harness passes no context, so each model turn is a new trace [N44]. Within it the three join (the EPP inferred [N37]) |
-| Harness to a tool | Agentgateway (`tools/call`, with the tool's name and duration [N34]) | **No**, a new trace per call. Nothing from OpenSandbox [N41] |
-| Harness to PowerContext | PowerContext, if it traces [N43] | **No** |
+| Harness to model | Agentgateway, the EPP, vLLM | **Yes.** The demo application starts each job's harness runtime with the job's `traceparent` as a static header; the gateway continues it [P1, P2]. Within the model call the three join (the EPP inferred [N37]) |
+| Harness to a tool | Agentgateway (`tools/call`, with the tool's name and duration [N34]) | **Yes**, the same way [P1]. Nothing from OpenSandbox [N41] |
+| Sandbox to the outside | Agentgateway (server span, `egress` listener, status 403) | Yes when the command's request carries the context, as the scripted drill does [P16]; otherwise a trace of its own |
+| Harness to PowerContext | PowerContext, if it traces [N43] | No: the plugin is not known to pass a context on |
 
-So one audience request is several traces. The demo application lines them up by time,
-which is exact only while one job runs ([`demo.md`](demo.md), section 10; risk R26).
+So one audience request is one trace, with the harness's turns flat under one span of
+the demo application ([`demo.md`](demo.md), section 10). It costs one harness runtime per
+job (risk R26). Before the owner's decision of 2026-11-27 each model turn and tool call
+was a trace of its own, lined up by time.
 
 ## 6. GPU memory budget
 
@@ -800,7 +884,11 @@ it:
 10. checks tracing both ways: with it, every OTLP endpoint a manifest names is a Service
     and port of the rendered Jaeger; without it (the `local` profile's default),
     nothing is rendered into the tracing namespace and no manifest names an endpoint
-    there [N47].
+    there [N47];
+11. checks that sandbox egress is closed except through the gateway: the sandbox
+    `NetworkPolicy` opens exactly the port of the Gateway listener `egress` to exactly
+    that Gateway's pods, the listener has one catch-all route refused with a 4xx, and
+    any route on it that forwards names a host [P18].
 
 It **cannot** prove: that the GPU is detected, that the driver and toolkit work with
 HAMi, that `runsc` is installed and gVisor pods start, that KVM is available, that a Kata guest boots, that HAMi schedules or limits
@@ -838,8 +926,11 @@ not have added evidence about GPU, Kata or KVM anyway.
 | R22 | With gVisor, the default sandbox runtime, the demo's image code hits a system call gVisor does not implement, or runs much slower [M12] | A sandbox script fails or times out under `gvisor` and passes under `runc` | Another image library or build; then `SANDBOX_RUNTIME=kata` on a node with KVM |
 | R23 | A command sent right after a sandbox reports running fails [M8] | `BACKEND_CONNECTION_FAILED` from the OpenSandbox server | The demo application retries for a few seconds before giving up |
 | R24 | gVisor does not behave on the x86_64 cloud nodes as it did on arm64 in the probe [M11, M19] | Pods with RuntimeClass `gvisor` do not start on `cp-0`, or the containerd drop-in is not picked up | Check gVisor's platform choice for that kernel and its documented requirements; then `SANDBOX_RUNTIME=kata`, which `cp-0` can run because it stays bare metal |
-| R25 | Sandbox egress now rests on one `NetworkPolicy` instead of OpenSandbox's per-sandbox sidecar [M6, M7] | A sandbox reaches an address outside the cluster; or the policy is missing after a redeploy | `make verify` runs the egress test from inside a sandbox (the probe's control test) every time; the policy is its own profile step. A finer per-sandbox allow-list is not available under gVisor |
-| R26 | **One request is not one trace.** The pinned harness emits no spans and passes no trace context on, so its model turns and tool calls are separate traces [N44, N45] | The trace view shows requests mixed, or cannot attribute a model turn to a job | The demo application lines traces up by time and shows the trace of a job that ran alone (the stage job). A harness release that propagates context would remove the gap; the pin moves only with evidence |
+| R25 | Sandbox egress rests on one `NetworkPolicy`, which now has one opening, to the gateway's egress listener [M7, P14, P15] | A sandbox reaches an address outside the cluster, or a gateway port other than 3128; the policy is missing after a redeploy; or someone adds a forwarding route without a host name | `make verify` runs three requests from inside a sandbox on every deployment (through the proxy to the check host, to another host, and past the proxy); the virtual test checks the policy against the listener [P18] |
+| R26 | **One trace per request costs one harness runtime per job** [P3, P5]: about 1 s of start-up and 0.55 GiB each, measured once with a stand-in model. And the mechanism rests on a pre-release harness sending static headers unchanged | Jobs start slowly or the demo application's pod runs out of memory under concurrency; or a harness release stops sending the header | Limit concurrent jobs (Local: one); if the header stops working, fall back to traces lined up by time, as first designed |
+| R32 | The first turn of a harness runtime waited about 21 s when the harness ran on the node and addressed the gateway by cluster IP; not from a pod. Not explained [P8] | The first model call of a job comes 20 s after the job starts | Run the harness in a pod, as designed; time it in rehearsal; if it appears, look at the MCP client's stream to the gateway first |
+| R33 | (`full` only) Agent Substrate's feature gates or its node agent disturb another component: HAMi's device plugin on `gpu-0`, vLLM, Kata [P30] | Pods that worked in `minimal` fail in `full`; the GPU is no longer advertised | Keep the node agent off `gpu-0`; if a gate is the cause, leave kagent out of `full` (it is optional) |
+| R34 | (`full` only) The pin is kagent's fork of Agent Substrate at v1.0.0, not upstream v1.0.1 [P21, P31] | The fork and upstream diverge, or the owner wants upstream | Upstream needs its Go-built installer and has no chart; whether kagent 1.0.1 runs on it is unknown |
 | R27 | The stage camera cannot be reached from the Cloud cluster, or its tunnel does not carry MCP [N11] | `capture_frame` fails or the tool is missing from the list | The first act continues from a photo the presenter uploads (`demo.md`, section 12). If the tunnel cannot be made to work at all: the Local option at the venue |
 | R28 | A tool server that does not answer slows every agent session: 10 s on each `initialize` and `tools/list` in the probe, despite `FailOpen` [N10] | Agent runs start slowly when the camera machine is off or the tunnel is down | A connect timeout on the target (set, untested); check before the show and remove the target if it cannot be fixed |
 | R29 | The public entry, not the gateway, rejects the room's taps in the third act: a Quick Tunnel is capped at 200 requests in flight [L22] | Rejections that the gateway's counter does not show | A named tunnel or a public listener for the show; the per-phone tap rate is capped in the page |
@@ -867,17 +958,29 @@ not have added evidence about GPU, Kata or KVM anyway.
    gateway?) and which embedding model. The stack has no embedding model; without one
    there is no vector search.
 8. **`external-api`**: which provider and model, and whether it is one server or two.
-9. **kagent's PostgreSQL** for the `full` profile: where it runs.
+9. **Answered by the design, to be confirmed: kagent's PostgreSQL** for the `full`
+   profile is the development database `kagent install` deploys in namespace `kagent`,
+   shared with Agent Substrate (3.10a).
 10. **Qwen3 thinking mode**: keep `--reasoning-parser=qwen3` with thinking on, or disable
     thinking for the demo.
 11. **GPU compute sharing**: no `gpucores` limit is planned, now with four pods on the card, one of them a diffusion model (risk R16). Acceptable for experiment 1?
 12. **kubeadm fallback pin**: keep v1.37.3 (latest patch) or align with K3s's v1.37.2.
+13. **Which Agent Substrate in `full`**: kagent's fork at v1.0.0 with its charts, as
+    pinned, or upstream v1.0.1 with its Go-built installer (3.10a). *Recommendation: the
+    fork, because it is what kagent 1.0.1 installs and tests against, and it has charts.*
+14. **How `full` installs kagent and Substrate**: by running `kagent install` with this
+    repository's values, or by repeating its steps with Helm and scripts. *Recommendation:
+    `kagent install`; it is the upstream path and the one that ran.*
+15. **The Substrate node agent on `gpu-0`**: allow it, or keep it on `cp-0` (3.10a,
+    risk R33). *Recommendation: keep it on `cp-0`.*
+16. **vLLM-Omni v0.34.0 for its tracer** (variant V3): not decided.
+    [`observability-options.md`](observability-options.md), section 10. *Recommendation: no, not for tracing alone.*
 
 Decisions opened by the two deployment options and the new demo are listed where they
 arise: [`deployment-options.md`](deployment-options.md), section 10 (image
 provider, the `external-api` profile) and
 [`demo.md`](demo.md), section 8 (public entry, approval and privacy terms, the demo
-application; and, for the second iteration, items 11 to 22 there: the tracing backend,
+application; and, for the second iteration, items 11 to 24 there: the tracing backend,
 how the third act is staged, the camera in Cloud). Decision 3 above (access from the
 MacBook) now concerns the operator only. Decisions 7 and 10 also affect the demo.
 
@@ -904,3 +1007,6 @@ MacBook) now concerns the operator only. Decisions 7 and 10 also affect the demo
 | 2026-11-27 | Owner, on pull request 4 | **Tracing in the Local option is off by default and switched on when wanted** (`TRACING=on`). The design had recommended on by default; with it on only 0.25 GiB of the Mac Mini's 16 GB would be spare ([`deployment-options.md`](deployment-options.md), section 3). In the Cloud profiles tracing stays always on. |
 | 2026-11-27 | Owner, on pull request 4 | **Tracing backend: Jaeger, confirmed.** |
 | 2026-11-27 | Owner, on pull request 4 | **A direction, not yet a choice: for better tracing and observability, components of the original plan may be replaced, and agent-substrate may be installed.** "One layer, one project" stays; which project fills a layer is open again where it improves end-to-end tracing and observability. The variants are compared in [`observability-options.md`](observability-options.md); no manifest and no row of the layer table changes until the owner chooses. |
+| 2026-11-27 | Owner | **Observability variant V1: components are not replaced; the tracing gaps are fixed in place.** The demo application creates a trace context per job and passes it on through the harness's static headers, so one request is one trace; sandbox HTTP egress goes through an Agentgateway listener, so a blocked egress is a gateway decision visible in metrics, not only a failed tool result. V2a (Agent Substrate for sandboxes and egress, harness kept) stays documented as the runner-up, V2b and V3 as evaluated options ([`observability-options.md`](observability-options.md)). Both mechanisms were probed locally before being written into the plan (`compatibility.md`, section P). What follows from it and was not part of the decision: one harness runtime per job, at about 0.55 GiB each (3.11, risk R26). Sections 3.5b, 3.11 and 5; [`demo.md`](demo.md), section 10. |
+| 2026-11-27 | Owner | **Agent Substrate is installed in the `full` profile, because kagent 1.0.1 requires it.** It is there only as kagent's dependency; OpenSandbox remains the sandbox manager on the demo path in every profile. Local is not affected. The design pins what kagent itself installs, its fork `kagent-dev/substrate` at v1.0.0 with four charts, not upstream v1.0.1 with a Go-built installer as the decision assumed; that difference is put back to the owner (section 9, item 13). Section 3.10a. |
+| 2026-11-27 | Owner | **Not decided: moving vLLM-Omni to v0.34.0 for its tracer** (variant V3). Left open with a recommendation (section 9, item 16). |

@@ -18,7 +18,7 @@ only, where tracing is always on. In the `local` profile tracing is **off by def
 ([`../../profiles/local/jaeger-values.yaml`](../../profiles/local/jaeger-values.yaml)) and
 the gateway policy.
 
-Which components emit traces, which do not, and why one request is several traces:
+Which components emit traces, which do not, and how one request becomes one trace:
 [`../../docs/demo.md`](../../docs/demo.md), section 10. Why Jaeger and not Grafana Tempo:
 the same section.
 

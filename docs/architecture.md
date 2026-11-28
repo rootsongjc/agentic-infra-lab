@@ -44,7 +44,7 @@ needs KVM, and to revisit it afterwards.
 | Layer | Project | Role in the lab |
 | --- | --- | --- |
 | Agent Harness | DeepSeek Harness | The agent loop, embedded through its SDK and running in the cluster as part of the demo application's pod. Was: a terminal program on the MacBook |
-| Agent Control Plane | kagent | Optional module (`full` profile); not on the harness's required path |
+| Agent Control Plane | kagent | Optional module (`full` profile); not on the harness's required path. It requires Agent Substrate, which `full` installs as its dependency and nothing else uses |
 | AI & Agent Gateway | Agentgateway | Single entry point for model traffic, calling the llm-d EPP; **and for the agent's tool calls (MCP)**, which it authenticates with a static key and authorises tool by tool; publishes the demo application on a listener of its own and rate-limits it |
 | Context Runtime | PowerContext | Memory and session context; the harness talks to it directly |
 | Database | seekdb (embedded, preferred) or OceanBase | Storage behind PowerContext |
@@ -122,8 +122,12 @@ decision of 2026-11-27 it reaches that tool, like its other two (the stage camer
 image editing), through Agentgateway: one endpoint, a static key, a rule per tool. It
 was `Harness -> MCP -> OpenSandbox`, directly. OpenSandbox creates a
 sandbox pod on demand, and the pod runs under the selected sandbox runtime: gVisor by
-default, Kata Containers as an opt-in. Sandbox pods have no network egress; a Kubernetes
-`NetworkPolicy` sees to that, not the gateway.
+default, Kata Containers as an opt-in. A sandbox pod has one way out: Agentgateway's
+`egress` listener, which it uses as its HTTP proxy and which refuses every destination
+that no route allows (the demo allows none). The refusal is a gateway decision with a
+status, a counter, a log line and a span. A Kubernetes `NetworkPolicy` closes everything
+else and keeps the proxy from being bypassed (owner decision, 2026-11-27; it was the
+`NetworkPolicy` alone).
 Other pods
 use the default runtime.
 
@@ -142,14 +146,19 @@ Prometheus scrapes the components with short retention; a single Grafana instanc
 shows preset dashboards from [`../dashboards/`](../dashboards/).
 
 Jaeger receives trace spans from Agentgateway, the llm-d EPP, vLLM and PowerContext.
-The image model, OpenSandbox and the harness emit none, and the harness passes no trace
-context on, so one request is several traces that the demo application lines up by time
-([`demo.md`](demo.md), section 10).
+The image model, OpenSandbox and the harness emit none. The harness does send the
+static headers it is given, so the demo application starts one harness runtime per job
+with that job's trace context, and the gateway puts the job's model and tool calls into
+one trace (owner decision, 2026-11-27; probed locally; [`demo.md`](demo.md), section 10).
+Before that, one request was several traces lined up by time.
 
 ### Optional: kagent
 
 kagent is deployed only in the `full` profile. It sits beside the paths above; the
-harness does not depend on it.
+harness does not depend on it. kagent 1.0.1 runs its agents on Agent Substrate and
+requires it, so the `full` profile installs Substrate as well, with a PostgreSQL the two
+share ([`design.md`](design.md), section 3.10a). Substrate is not on the demo path:
+OpenSandbox manages the demo's sandboxes in every profile.
 
 ## Out of scope for now
 

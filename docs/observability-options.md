@@ -1,16 +1,23 @@
 # Observability options: which stack gives one request, one trace
 
-Status: **a comparison for the owner, not a change.** No manifest, pin or layer-table
-entry was changed for this document. It answers the owner's direction of 2026-11-27 on
-pull request 4 ([`design.md`](design.md), section 10): for better tracing and
-observability, components of the original plan may be replaced, and agent-substrate may
-be installed. "One layer, one project" stays; which project fills a layer is open again
-where that improves end-to-end tracing.
+Status: **decided.** The owner chose **V1** on 2026-11-27: components are not replaced,
+the tracing gaps are fixed in place. V1 is now the plan in [`demo.md`](demo.md) section
+10, [`design.md`](design.md) sections 3.5b and 3.11, and the manifests. **V2a stays the
+named runner-up; V2b and V3 are evaluated options.** With the same decision Agent
+Substrate went into the `full` profile, only because kagent requires it
+(`design.md`, section 3.10a); that is not V2. Sections 1 to 8 are the comparison as it
+was put to the owner; section 9 says what was decided and what the probes of V1 then
+showed; section 10 lists what is still open.
 
-Every claim carries a row in [`compatibility.md`](compatibility.md) (section O for this
-document, section N for the earlier tracing work) and one of the five statuses used
-there. Two throwaway local probes were run for it and deleted afterwards; section 7 says
-exactly what ran. Nothing here has run on a GPU, on x86_64 or on the Vultr target.
+It answered the owner's direction of 2026-11-27 on pull request 4: for better tracing
+and observability, components of the original plan may be replaced, and agent-substrate
+may be installed. "One layer, one project" stays.
+
+Every claim carries a row in [`compatibility.md`](compatibility.md) (sections O and P for
+this document, section N for the earlier tracing work) and one of the five statuses used
+there. Throwaway local probes were run for it and deleted afterwards; section 7 and
+section 9 say exactly what ran. Nothing here has run on a GPU, on x86_64 or on the Vultr
+target.
 
 ## 1. The problem, in four findings
 
@@ -69,12 +76,12 @@ Described in [`demo.md`](demo.md), section 10.
 
 | Gap | Fix | What it recovers | Status |
 | --- | --- | --- | --- |
-| 1, the harness | The demo app opens one span per job and starts that job's harness session with a `traceparent` header in the two places the harness accepts static headers: the model provider and each MCP server. Every gateway span of that job then has the job's span as parent | One request is one trace. The tree is flat under the job span: the harness's own turns are not spans | **Inferred** [O27]: the header fields exist at the pinned tag [N44] and the gateway continues an incoming `traceparent` [N33]; not run with the harness. Depends on one harness session per job |
+| 1, the harness | The demo app opens one span per job and starts that job's harness session with a `traceparent` header in the two places the harness accepts static headers: the model provider and each MCP server. Every gateway span of that job then has the job's span as parent | One request is one trace. The tree is flat under the job span: the harness's own turns are not spans | Inferred when this was written; **since run: Verified by local probe** [P1, P2]. It needs one harness runtime per job, not only one session: the header is fixed when a runtime starts [P3] |
 | 1, the demo app | The demo app, new code anyway, creates spans around what it calls itself: transcription, the image edit, PowerContext | Those hops are in the same trace | Inferred [O27]; design, nothing written |
 | 2, vLLM-Omni | Nothing at v0.30.0. The gateway's span around the call gives the duration. See V3 | - | Verified by source [N40] |
 | 3, OpenSandbox | Nothing to switch on: upstream puts distributed tracing out of scope. The gateway's `tools/call` server span gives the tool's duration and name | - | Verified by source [N41], Verified by local probe [N34] |
 | 2 and 3, auto-instrumentation or a sidecar | Wrapping the vLLM-Omni or OpenSandbox processes with an OpenTelemetry agent means building custom images of both. Not researched further; it would add two image builds to gain spans inside hops that are already timed | - | **Unknown** [O30] |
-| 4, blocked egress | Add a second listener to the existing Agentgateway as the sandbox's HTTP proxy (`http_proxy` in the sandbox), with a route only for what is allowed. A request to anything else is answered by the gateway: `404`, log line and `agentgateway_requests_total` with `reason="NotFound"`, carrying the request's trace id. The `NetworkPolicy` stays as the enforcement and additionally allows the sandbox to reach that listener | The block is a gateway decision with a metric, a log and a span. **Plain HTTP only as probed**: an HTTPS request through that listener (`CONNECT`) gets `405`, so it is refused and counted but cannot be allowed. The gateway's API also has a CONNECT frontend mode and a `dynamicForwardProxy` backend, which were not tried [N13] | **Verified by local probe** for the gateway's behaviour [O26]. **Inferred** inside an OpenSandbox sandbox under gVisor with the changed policy [O28] |
+| 4, blocked egress | Add a second listener to the existing Agentgateway as the sandbox's HTTP proxy (`http_proxy` in the sandbox), with a route only for what is allowed. A request to anything else is answered by the gateway: `404`, log line and `agentgateway_requests_total` with `reason="NotFound"`, carrying the request's trace id. The `NetworkPolicy` stays as the enforcement and additionally allows the sandbox to reach that listener | The block is a gateway decision with a metric, a log and a span. **Plain HTTP only as probed**: an HTTPS request through that listener (`CONNECT`) gets `405`, so it is refused and counted but cannot be allowed. The gateway's API also has a CONNECT frontend mode and a `dynamicForwardProxy` backend, which were not tried [N13] | **Verified by local probe** for the gateway's behaviour [O26]. Inside an OpenSandbox sandbox under gVisor with the changed policy: inferred when this was written, **since run: Verified by local probe** [P10 to P15] |
 
 What V1 does not recover: spans inside the sandbox and inside the image model, the
 harness's turns as spans, and an egress decision attributed to a sandbox identity (the
@@ -227,25 +234,66 @@ If the owner wants the keynote's stack more than the lab's original one, the ord
 reversed: V2b is that stack, and the three Unknowns in O23 and O24 are what to probe
 first.
 
-## 9. Open decisions for the owner
+## 9. What was decided, and what the probes of V1 showed
+
+| # | Question put to the owner | Decided 2026-11-27 |
+| --- | --- | --- |
+| 1 | Which variant | **V1.** V2a remains the runner-up, V2b and V3 evaluated options |
+| 2 | With V1, route sandbox egress through an Agentgateway listener | **Yes.** In every profile |
+| 3 | Probe Substrate further | Not asked for. It was installed again as kagent's dependency (below), which settled O22 |
+| 4 | kagent in the `full` profile, which requires Substrate | **Install Agent Substrate in `full`**, only as kagent's dependency; OpenSandbox stays the sandbox manager on the demo path |
+| 5 | vLLM-Omni v0.34.0 (V3) | **Not decided.** Section 10 |
+| 6 | Agent-substrate under `evaluated:` in `versions.yaml` | Kept for upstream v1.0.1 (the V2a candidate); what `full` installs is pinned as a component |
+
+V1's two mechanisms were inferred when it was recommended. Both were probed before V1
+was written into the plan (`compatibility.md`, section P; one throwaway OrbStack
+machine, K3s v1.37.2, gVisor, arm64, deleted afterwards).
+
+**The harness carrying a per-job trace context: works, at a cost.**
+
+| | Result | Row |
+| --- | --- | --- |
+| A `traceparent` in the harness's provider and MCP headers | Sent on every model and tool call; the gateway's spans join that trace; one job was one trace of 19 spans, and the model server received the trace id | P1 |
+| Concurrent jobs | The header is fixed when a runtime starts; a value meant to change per request did not. So per-job values need **one harness runtime per job**. Three jobs in three runtimes gave three clean traces | P2, P3 |
+| What that costs | About 1 s to start a runtime and about 0.55 GiB while it runs, per job in flight (a stand-in model, short conversations). The first design kept one warm runtime; four sessions in one runtime took 0.58 GiB together | P5 |
+| Follow-ups | A new runtime resumes the earlier session from the shared harness home | P6 |
+| Found on the way | The provider that takes a base URL and headers is in the profile `sdk`, not `sdk-minimal`; `sdk` offers the model 34 tools. And on the node, not in a pod, the first turn of each runtime waited 21 s, unexplained | P7, P8 |
+| Not in the probe | The real model, the EPP and vLLM, the PowerContext plugin, the demo application | P9 |
+
+**Sandbox HTTP egress through the gateway: works for refusing; the `NetworkPolicy` stays.**
+
+| | Result | Row |
+| --- | --- | --- |
+| From a gVisor sandbox created by OpenSandbox | An allowed host succeeds; any other gets `403` from the gateway in milliseconds | P10 |
+| What shows the refusal | Status `403`; `agentgateway_requests_total{listener="egress",route="inference/sandbox-egress-deny",status="403",reason="DirectResponse"}`; a log line with `http.host` and `http.path`; a span that joins the tool call's trace when the request carries the context | P11, P16 |
+| HTTPS | `CONNECT` gets `405` by default. With CONNECT routed it gets the same `403`. It cannot be allowed this way: the gateway forwards the `CONNECT` instead of tunnelling | P12, P13 |
+| Not HTTP, or past the proxy | Never reaches the gateway; the `NetworkPolicy` rejects it, with no trace of it anywhere | P14 |
+| Is the `NetworkPolicy` still needed | **Yes.** Without it the sandbox reached the internet directly. It now opens one port, the listener's | P15 |
+
+**Does this change the recommendation? No.** Both mechanisms do what V1 needs. Two
+things are weaker than the recommendation said, and are now stated in the plan: one
+trace per job costs one harness runtime per job, which in Local means one job at a time
+(`deployment-options.md`, section 3); and the gateway can refuse HTTPS but not allow it,
+which the demo does not need. If the per-job runtime proves too heavy with the real
+model, what V1 still delivers is the egress half and the traces of first design, lined
+up by time.
+
+## 10. What is still open
 
 | # | Decision | Recommendation | What each choice changes |
 | --- | --- | --- | --- |
-| 1 | Which variant | V1 | **V1:** `demo.md` section 10 and the demo app's scope gain span creation and header injection; one listener, route and `NetworkPolicy` rule are added; the layer table is unchanged. **V2a:** the Sandbox Management row becomes Substrate; OpenSandbox, its probes and the sandbox `NetworkPolicy` go; an installer step replaces a chart; K3s start flags change; a sandbox tool server becomes a third piece of new code; Local needs a trimmed PostgreSQL. **V2b:** as V2a, and the Agent Harness row becomes kagent; the harness and its PowerContext plugin leave the request path; kagent moves from optional to every profile |
-| 2 | With V1: route sandbox egress through an Agentgateway listener for Act 3(b)? | Yes, for HTTP only, with the `NetworkPolicy` kept | Yes: the screen reads a gateway counter and the script can say "the gateway refused it"; one more listener and a policy rule to probe. No: Act 3(b) stays a failed tool result, as designed in pull request 4 |
-| 3 | Probe Substrate further before deciding? | Only if V2 is seriously considered | A second probe would cover: our stack next to it, a sandbox tool through the MCP gateway, an allow rule, and the harness in an actor. About a day; no spend |
-| 4 | **kagent in the `full` profile.** kagent 1.0.1 requires Substrate v1.0.0 [O12], which the profile does not install | Under V0 or V1, drop the optional kagent step or mark it blocked; do not install Substrate only for it | Keep: `full` cannot deploy kagent as written. Drop: one fewer optional component; the roadmap's P2 kagent item goes. Under V2 the question disappears |
-| 5 | Move vLLM-Omni to v0.34.0 (V3)? | No, not for tracing alone | Yes: possible spans inside the image edit, unverified [O31], and the pin leaves the llm-d guide's pairing |
-| 6 | Record agent-substrate under `evaluated:` in `versions.yaml`? | Done in this pull request as an evaluated entry only, like agent-sandbox; no profile uses it | Remove it if the owner prefers the file to list only what is installed |
+| 1 | **Move vLLM-Omni to v0.34.0 for its tracer (V3)?** | **No, not for tracing alone.** Take it only if the pin moves for another reason | Yes: possible `omni.pipeline` and `omni.stage` spans inside the image edit [O29]. To re-check first: whether the image-edit endpoint hands the incoming `traceparent` to the tracer at all [O31]; `/v1/images/edits` with FLUX.2 [klein] under the 18 GiB HAMi quota, unknown at either version [L9]; that it still fits the llm-d v1.0.0 guide's serving recipe, which ships v0.30.0 [C2]; the image tag and its CUDA base against the pinned driver [C9, C10]; the manifest's flags, including which flag or variable switches its tracing on, to be read at the tag and not guessed |
+| 2 | Concurrency in Local with one runtime per job | One job at a time | `deployment-options.md`, section 10, item 11 |
+| 3 | Which Agent Substrate `full` installs for kagent: kagent's fork at v1.0.0 (pinned) or upstream v1.0.1 | The fork | `design.md`, section 9, items 13 to 15 |
 
-## 10. Every Unknown in this document
+## 11. Every Unknown in this document
+
 
 | Row | Unknown | Settled by |
 | --- | --- | --- |
 | N13 | Agentgateway's CONNECT mode and `dynamicForwardProxy` backend, which could extend V1's egress listener to HTTPS | Only if decision 2 is taken further than plain HTTP |
 | O20 | Whether a denied egress appears as a span in Substrate's install (its Agentgateway egress config sets no tracing policy) | Read the trace after a denial with tracing added to that config |
 | O21 | Whether the egress gateway's `agentgateway_requests_total` is scraped in Substrate's install | Query it directly on the egress pod |
-| O22 | Substrate next to this repository's Gateway API and Agentgateway controller install | Install both in one probe machine |
 | O23 | The DeepSeek Harness as a kagent bring-your-own runtime or inside a Substrate actor; the PowerContext plugin there | Only if V2 is chosen |
 | O24 | A sandbox tool on Substrate: `agent-substrate/env` (alpha), or our own server behind the MCP gateway | Only if V2 is chosen |
 | O25 | Substrate on x86_64, under load, with more than two actors | Only if V2 is chosen |
@@ -253,5 +301,6 @@ first.
 | O31 | Whether vLLM-Omni v0.34.0's image-edit endpoint continues an incoming `traceparent` | Read `serving` code paths at the tag, or run it |
 | - | Whether kagent and Substrate can share one PostgreSQL; Local memory under V2b | Only if V2b is chosen |
 
-Inferred, to be confirmed by the first agent-loop run: O27 (the harness carrying a
-`traceparent` given per session) and O28 (the proxy listener from a gVisor sandbox).
+| P9 | V1's trace mechanism with the real model, the EPP and vLLM, the PowerContext plugin and the demo application | First run of the agent loop |
+
+O22, O27 and O28 were settled by the later probes (section 9).

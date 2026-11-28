@@ -51,6 +51,11 @@ llm-d behind Agentgateway v1.7.0, Kata overhead metrics), on arm64 only.
   with stand-ins for the code that does not exist. Tool calls through the gateway, the
   rate limit, the blocked egress as a tool result and the gateway's traces in Jaeger were
   seen working (`compatibility.md`, section N). One run; the VM was deleted.
+- The owner's decision for observability variant V1 (2026-11-27), and a fourth probe
+  for it: the harness SDK carrying a per-job trace context through the gateway, and a
+  gVisor sandbox's HTTP egress refused by a gateway listener, both seen working; Agent
+  Substrate and kagent installed next to the stack (`compatibility.md`, section P).
+  The egress listener is in every profile; Substrate is in `full`.
 
 Not validation: no model, no harness, no EPP, no gVisor and no PowerContext were in that
 probe, and the two pieces of code the demo needs are not written.
@@ -193,7 +198,16 @@ with every version taken from `versions.yaml`.
 
 Add kagent as the optional agent control plane (`full` profile).
 
-Blocked as written: kagent 1.0.1 requires agent-substrate, which no profile installs
-([`compatibility.md`](compatibility.md), O12). Whether to drop this phase or install
-agent-substrate is an open decision in
-[`observability-options.md`](observability-options.md), section 9.
+kagent 1.0.1 requires Agent Substrate. By owner decision of 2026-11-27 the `full`
+profile installs it, only as kagent's dependency ([`design.md`](design.md), section
+3.10a). What this phase has to do on the Cloud target:
+
+- Start K3s with the three feature gates Substrate needs (`design.md`, section 2), and
+  repeat the `minimal` health checks on that cluster: nothing but a local probe says the
+  gates leave HAMi, vLLM and llm-d alone (`compatibility.md`, P30).
+- Install Substrate and kagent the way `kagent install` does, with this repository's
+  values; decide where Substrate's node agent may run (not on `gpu-0` unless shown
+  harmless).
+- Run one kagent agent on Qwen3-4B through the gateway (P29, H4).
+
+Installed once locally with kagent's defaults, no agent run (`compatibility.md`, P23).

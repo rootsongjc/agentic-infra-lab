@@ -110,11 +110,12 @@ EPP's joining is inferred). That gives two things the metric tables below cannot
   and lets cache-aware and round-robin runs be compared request by request.
 
 The image model's side stays opaque: vLLM-Omni emits no spans (N40), so an edit is one
-gateway span. And one job is several traces, because the harness passes no trace context
-on (N45); the experiment script, which knows each job's start and end, has to group them,
-and at concurrency above 1 it cannot attribute a planning call to a job from traces
-alone. Planned remedy inside the experiment only: the script, not the harness, sends the
-planning calls of the "edits off" arm, and can then set its own `traceparent`.
+gateway span. One job is one trace: the demo application starts each job's harness
+runtime with the job's trace context, and the gateway continues it (`compatibility.md`,
+P1, P2). So a planning call is attributed to its job by trace id at any concurrency,
+which the first version of this plan could not do. The cost belongs in the experiment's
+description: one harness runtime per job, about 1 s of start-up and 0.55 GiB each in one
+measurement (P5), on the CPU node and outside what experiment 1 measures.
 
 **Hypothesis (untested).** (a) At concurrency 1 the two configurations have similar
 TTFT; at concurrency 4 two replicas show lower queue depth and lower p95 TTFT than one.
@@ -203,8 +204,11 @@ reach the sandbox as tool calls through Agentgateway, so the gateway sees every 
   the sandbox and the same for all three runtimes.
 - **The egress check on the real path.** The isolation checklist's network check can be
   made the way an agent would make the attempt, as a tool call through the gateway; the
-  shape of a blocked attempt's result is known (N22). The gateway is not what blocks:
-  the `NetworkPolicy` is, and the network layer itself reports nothing (N21).
+  attempt is refused by the gateway's egress listener with `403`, counted in
+  `agentgateway_requests_total` with `listener="egress"` and
+  `route="inference/sandbox-egress-deny"`, logged and traced (P10, P11, P16). Behind it
+  the `NetworkPolicy` still closes everything that does not use the proxy, and that
+  layer still reports nothing (N21, P14), so the checklist tests both.
 - **Who may call what.** A new checklist row: the agent's key lists and can call only
   the allowed tool; the lifecycle tools are hidden (N6).
 
@@ -289,14 +293,15 @@ against the cluster by the script.
 | VM boundary | The sandbox runs as a guest of a hypervisor: a QEMU process for it exists on the node and the sandbox sees no host process or device tree. Expected: only Kata passes. This is what separates "own kernel" from "own machine" |
 | Host filesystem | No host path is mounted or readable from inside the sandbox |
 | Host devices | No host device, including the GPU, is accessible from inside the sandbox |
-| Network egress policy | No destination is reachable from the sandbox; commands through the OpenSandbox server still work. The same `NetworkPolicy` applies to all three runtimes (seen working under gVisor, row M7). Run as a tool call through the gateway: an attempt by address returns exit code 7, by name exit code 28 (seen under runc, row N22) |
+| Network egress policy | Three requests from the sandbox, run as tool calls through the gateway: through the proxy to `egress-check.invalid` returns 200; through the proxy to any other host returns 403 and the gateway's refused-egress counter goes up by one; past the proxy (`--noproxy`) to an address fails with exit code 7. Commands through the OpenSandbox server still work. The same `NetworkPolicy` and listener apply to all three runtimes (seen under gVisor, rows P10 to P15; under Kata and runc inferred, P19) |
 | Tool authorisation | With the agent's key, `tools/list` on the gateway returns the allowed tools only, and a call to any other tool of the OpenSandbox MCP server (creating, listing, killing sandboxes) is refused. Seen in a probe with stand-in servers (row N6). Independent of the runtime; checked once per deployment |
 | Runtime class | The sandbox pod's `runtimeClassName` is the one of the arm under test (`kata-qemu-runtime-rs`, `gvisor`, or none for runc) |
 | Untrusted input stays inside | A deliberately malformed image is decoded in the sandbox; the failure is contained there and the demo app's process never parses the file |
 
-The exact commands are TODO. The egress mechanism is a `NetworkPolicy` on the sandbox
-namespace; OpenSandbox's per-sandbox egress sidecar is not used, because it does not work
-under gVisor.
+The exact commands are TODO. The egress mechanism is Agentgateway's `egress` listener
+as the sandboxes' HTTP proxy, with a `NetworkPolicy` on the sandbox namespace behind it;
+OpenSandbox's per-sandbox egress sidecar is not used, because it does not work under
+gVisor.
 
 ## 3. Context Continuity
 

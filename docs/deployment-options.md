@@ -83,11 +83,11 @@ The show is described in [`demo.md`](demo.md), sections 1 and 9.
 | | Cloud | Local with `TRACING=on` | Local, default (tracing off) |
 | --- | --- | --- | --- |
 | Act 1, the group photo | Yes. The camera path through a tunnel is the least tried hop [N11] | Yes. The camera is on the Mac; the edit is done by the external provider | The same |
-| Act 2, the audience takes over | Yes, 4 jobs at a time | Yes, 2 jobs at a time; expect 10 to 20 images in the act, not 40 to 75 (estimates) | The same |
+| Act 2, the audience takes over | Yes, 4 jobs at a time | Yes, **1 job at a time** (proposed, section 3: each job has its own harness runtime); expect 5 to 10 images in the act (estimate). It was 2 at a time | The same |
 | Act 2, the infrastructure panels | Replica choice, GPU split, sandboxes | Sandboxes; replica choice for the simulated pool, labelled; **no GPU panel** | The same |
 | Act 3 (a), the rate limit | Yes | Yes; the gateway and its limit are the same [N18, N19] | The same: the counter comes from Prometheus, not from traces |
-| Act 3 (b), the blocked egress | Yes | Yes; the policy, the runtime and the tool path are the same [M7, N22] | The same |
-| Act 3 (c), the trace | The gateway, the EPP, vLLM, PowerContext; nothing from inside the image model or the sandbox | The gateway's spans, and PowerContext's if it traces: every hop has a bar, none has an inside. The model is a single bar [N46] | **No trace.** The view shows the demo application's own stage timings, labelled as that |
+| Act 3 (b), the blocked egress | Yes | Yes; the gateway listener, the policy, the runtime and the tool path are the same, and this is where they were probed [P10 to P16] | The same, without the span |
+| Act 3 (c), the trace | One trace per job: the gateway, the EPP, vLLM, PowerContext; nothing from inside the image model or the sandbox | One trace per job: the gateway's spans, and PowerContext's if it traces: every hop has a bar, none has an inside. The model is a single bar [N46] | **No trace.** The view shows the demo application's own stage timings, labelled as that |
 | The close, memory | Yes | Yes, once PowerContext runs on arm64 [K20] | The same |
 
 ## 3. Local: Kubernetes on the Mac
@@ -170,13 +170,21 @@ Inside the machine, by Kubernetes memory request:
 | of which EPP | 256 Mi | 56 Mi | Lima probe |
 | of which OpenSandbox server | 256 Mi | 187 Mi | Lima probe |
 | PowerContext + embedded seekdb | 2048 Mi | **not run** | Unknown [K20] |
-| Demo app (not written yet) | 256 Mi | - | A placeholder. It also hosts the harness SDK runtime, whose memory is unknown [L32] |
-| Two concurrent gVisor sandboxes | 1024 Mi | About 60 MiB of gVisor processes per sandbox on top of the workload | 512 Mi limit each; the gVisor `RuntimeClass` declares no overhead. Verified by local probe, three idle pods [M4] |
+| Demo app (not written yet), with **one** harness runtime | 768 Mi | - | A placeholder for the application plus one runtime at about 0.55 GiB, measured once with a stand-in model [P5]. It was 256 Mi, with the runtime's memory unknown |
+| **One** gVisor sandbox at a time | 512 Mi | About 60 MiB of gVisor processes per sandbox on top of the workload | 512 Mi limit; the gVisor `RuntimeClass` declares no overhead. Verified by local probe, three idle pods [M4]. It was two sandboxes, 1024 Mi |
 | **Total requests, first iteration of the demo** | **5084 Mi** | | Left about 1.5 GiB of the machine for K3s beyond what requests cover |
 | OpenSandbox MCP server (three-act demo) | 128 Mi | 66 Mi | A placeholder request; the observation is from the third probe, idle after a few calls [N52] |
 | **Total requests, default (tracing off)** | **5212 Mi** | | Leaves 1.4 GiB of a 6.5 GiB machine beyond requests |
 | Jaeger (only with `TRACING=on`) | 128 Mi | 30 to 48 Mi | Request from `profiles/local/jaeger-values.yaml`; observed in the third probe with its store empty and full [N27] |
 | **Total requests with `TRACING=on`** | **5340 Mi** | | Leaves 1.3 GiB of a 6.5 GiB machine, 1.5 GiB of a 6.75 GiB one |
+
+**What one trace per job does to the budget (proposed; an open decision, section 10).**
+Each job in flight needs its own harness runtime, about 0.55 GiB in the probe [P5], where
+the budget had 256 Mi for the whole application. Two jobs at once would need about 1 GiB
+that the Mac does not have. One job at a time needs one runtime and one sandbox instead
+of two, which moves 512 Mi from the sandboxes to the application and leaves every total
+below unchanged [P32]. The price is that Act 2 in Local shows a queue, not concurrency.
+The figure is one measurement with a stand-in model.
 
 **What the three-act demo and tracing do to the budget.** Two pods are new: the
 OpenSandbox MCP server, which the demo needs either way, and Jaeger, which only tracing
@@ -217,7 +225,8 @@ a little wider than with Kata and still thin.** What Local drops or trims compar
   adds them. The
   llm-d EPP of the simulated gateway never traces in Local. The virtual test renders the
   profile both ways [N47].
-- **Two concurrent sandboxes budgeted.** The demo queue enforces it. gVisor sandboxes are
+- **One job at a time** (proposed), so one harness runtime and one sandbox. The demo
+  queue enforces it. Was: two concurrent sandboxes. gVisor sandboxes are
   small enough that more would fit if the workload's own memory allows; with the Kata
   opt-in two is the limit.
 
@@ -503,7 +512,7 @@ Risks of putting the image model on the shared card (`design.md`, R15 to R17):
 | --- | --- | --- | --- |
 | `local` (new) | **Local** | Mac Mini, OrbStack machine | `profile.yaml`, values and manifests added; checked by `make virtual-test` |
 | `minimal` (default) | **Cloud** | Vultr, CPU + 1 GPU | LLM quotas lowered to 11 GiB; steps `image-model` and `speech` added (section 7); a `namespaces` step first. The demo app is **not added yet** |
-| `full` | Cloud | as `minimal` | As `minimal`, plus kagent |
+| `full` | Cloud | as `minimal` | As `minimal`, plus kagent and Agent Substrate, which kagent requires. K3s must be started with three feature gates ([`design.md`](design.md), section 2) |
 | `external-api` | neither | Vultr, CPU only | A `namespaces` step first; otherwise unchanged. Still useful for trying the execution and context paths in the cloud without a GPU; whether to keep it now that `local` exists is an owner decision |
 
 Since the second iteration of the demo every profile also has the steps `tracing`,
@@ -541,8 +550,8 @@ manifest be used unchanged.
 
 ## 9. What the local probes did
 
-Three probes on 2026-11-27, on the Mac Mini. The third, for the three-act demo, is
-described at the end of this section. This table is the first, in a Lima VM with
+Four probes on 2026-11-27 and 28, on the Mac Mini. The third, for the three-act demo, and
+the fourth, for variant V1 and Agent Substrate, are described at the end of this section. This table is the first, in a Lima VM with
 Kata, in this order. The second, in an OrbStack machine with gVisor (now the default
 route), is listed in [`sandbox-options.md`](sandbox-options.md) and rows M3 to M8, M15
 and M22 of `compatibility.md`; it did not repeat rows 11 to 14 below. Everything was run from temporary
@@ -598,6 +607,38 @@ of section N of `compatibility.md`.
 Not exercised: the harness, any model, the EPP's and vLLM's spans, PowerContext, gVisor
 together with the MCP path, the camera itself, a tunnel, anything under sustained load.
 
+### The fourth probe: variant V1, and Agent Substrate for kagent
+
+On 2026-11-27 and 28, in one throwaway OrbStack machine with K3s `v1.37.2+k3s1` and
+gVisor, deleted afterwards with every file it used; a stand-in model server ran as a
+native process on the Mac and was stopped. Nothing was installed system-wide; a Go
+toolchain and the `kagent` CLI were unpacked in a temporary directory and removed.
+
+| # | Check | Result | Row |
+| --- | --- | --- | --- |
+| 1 | The harness SDK `0.2.2rc2` with a `traceparent` in its provider and MCP headers, through the gateway | One job is one trace of 19 spans; the model server receives the trace id | P1 |
+| 2 | Three jobs at once, one harness runtime each | Three separate traces | P2 |
+| 3 | One runtime, a header meant to change per request | It does not change: fixed at start | P3 |
+| 4 | The harness calling the sandbox tool through the gateway | Works, under the name `mcp__tools__sandbox_command_run` | P4 |
+| 5 | A runtime's start time and memory | About 1 s; 0.3 GiB idle, 0.55 GiB after a session | P5 |
+| 6 | A follow-up in a new runtime | Resumes the earlier session | P6 |
+| 7 | The same on the node instead of in a pod | The first turn waits 21 s; not explained | P8 |
+| 8 | A gVisor sandbox created by OpenSandbox, with the proxy variables: the check host, an allowed host, any other host | 200, 200, **403 from the gateway** | P10 |
+| 9 | The refusal in the gateway's metrics, log and trace | Counter, log line and span, as quoted in the rows | P11, P16 |
+| 10 | HTTPS through the proxy | 405 by default; 403 with CONNECT routed; cannot be allowed this way | P12, P13 |
+| 11 | Past the proxy: by address, by name, raw TCP, the gateway's other ports | All fail | P14 |
+| 12 | The same with the `NetworkPolicy` removed | The sandbox reaches the internet directly | P15 |
+| 13 | Upstream Substrate v1.0.1 (Go-built installer) next to the lab's stack | Installs; traces reach the lab's Jaeger; leaves a cluster-scoped object behind | P27 |
+| 14 | `kagent install` 1.0.1 (Substrate from kagent's fork, a shared PostgreSQL, kagent) next to the lab's stack | Installs; all pods run; 2.3 Gi requested, 0.55 Gi used | P23 to P26 |
+
+A mistake made in the probe, for the record: while removing the leftovers of step 13 a
+name filter also deleted five built-in `ClusterRole` and `ClusterRoleBinding` objects of
+the throwaway cluster; K3s recreated them on restart, and step 14 ran after that.
+
+Not exercised: a real model, the EPP and vLLM, PowerContext and its plugin, the demo
+application, Kata and runc, x86_64, any kagent agent, kagent with this repository's
+values, HAMi or a GPU next to Substrate, anything under load.
+
 ### Findings that also concern the Cloud design
 
 These came out of the probe and touch files that belong to the Cloud design
@@ -644,6 +685,11 @@ These came out of the probe and touch files that belong to the Cloud design
 9. **Decided 2026-11-27: tracing in Local is off by default**, switched on with
    `TRACING=on` when wanted. No longer open. With it on, the machine's ceiling goes to
    6.75 GiB and 0.25 GiB stays spare (section 3).
+11. **Concurrency in Local: one job at a time** (proposed above), so that each job can
+    have its own harness runtime and one trace. *Recommendation: yes.* The alternatives:
+    keep two jobs and drop PowerContext (frees 2 GiB of requests and the close's memory
+    step with it); or keep two jobs in one shared runtime and give up one trace per job
+    in Local only.
 10. **Where the show runs.** The three-act demo's camera is simplest in Local, where the
     Mac is on stage, and least tried in Cloud, where it needs a tunnel from a stage
     machine [N11]. Cloud is the only option that shows the GPU split and real replica

@@ -59,8 +59,8 @@ What is real, simulated, substituted or absent in each, layer by layer, is in
 | Layer | Project | Notes |
 | --- | --- | --- |
 | Agent Harness | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | The agent loop, embedded through its SDK and running in the cluster with the demo application. Was planned as a terminal program on the developer's MacBook |
-| Agent Control Plane | [kagent](https://github.com/kagent-dev/kagent) | Optional module, not on the harness's required path |
-| AI & Agent Gateway | [Agentgateway](https://github.com/agentgateway/agentgateway) | Single gateway, single replica; calls the llm-d EPP. Also the gateway for the agent's tool calls (MCP): a static key, a rule per tool. Publishes and rate-limits the demo application |
+| Agent Control Plane | [kagent](https://github.com/kagent-dev/kagent) | Optional module (`full` profile), not on the harness's required path. kagent 1.0.1 requires [Agent Substrate](https://github.com/agent-substrate/substrate), so `full` installs that too, only as kagent's dependency: it is not a layer of the demo path, where OpenSandbox manages the sandboxes |
+| AI & Agent Gateway | [Agentgateway](https://github.com/agentgateway/agentgateway) | Single gateway, single replica; calls the llm-d EPP. Also the gateway for the agent's tool calls (MCP): a static key, a rule per tool. Publishes and rate-limits the demo application. Also the sandboxes' HTTP egress proxy: it refuses what is not allowed, and the refusal is counted and traced |
 | Context Runtime | [PowerContext](https://github.com/oceanbase/powercontext) | Single instance, accessed directly by the harness |
 | Database | [seekdb](https://github.com/oceanbase/seekdb) / [OceanBase](https://github.com/oceanbase/oceanbase) | Embedded seekdb preferred |
 | Sandbox Management | [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) | Sandboxes created on demand. The agent reaches it through its MCP server, behind Agentgateway |
@@ -114,8 +114,10 @@ reach the page is an open decision ([`docs/demo.md`](docs/demo.md)). The operato
 using a kubeconfig fetched from the K3s server.
 
 Prometheus scrapes the components and Grafana displays them. Jaeger collects traces
-from the gateway, the EPP, vLLM and PowerContext. kagent is optional and
-sits beside these paths, not on them. See [`docs/architecture.md`](docs/architecture.md)
+from the gateway, the EPP, vLLM and PowerContext; the demo application gives each job's
+harness run the job's trace context, so one request is one trace. kagent is optional and
+sits beside these paths, not on them; in the `full` profile it brings Agent Substrate
+with it. See [`docs/architecture.md`](docs/architecture.md)
 for the overview and [`docs/design.md`](docs/design.md) for the concrete plan: which
 server runs what, ports and protocols, install order, and the GPU memory budget.
 
@@ -145,7 +147,7 @@ is lowered only if a replica fails to start
 | --- | --- | --- | --- |
 | `local` | Local | Mac Mini, no NVIDIA GPU | One K3s node in a VM; native small model and external image API behind Agentgateway; llm-d against simulators; no HAMi; tracing off by default |
 | `minimal` (default) | Cloud | CPU + 1 GPU | The default |
-| `full` | Cloud | CPU + 1 GPU | `minimal` plus kagent and all experiments |
+| `full` | Cloud | CPU + 1 GPU | `minimal` plus kagent, Agent Substrate (which kagent requires) and all experiments |
 | `external-api` | - | CPU only, no GPU | The stack without local inference; the model is an external API |
 
 See [`profiles/`](profiles/).
@@ -244,7 +246,7 @@ tool, have no directory yet; `apps/demo/` and `apps/camera/` are proposed
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
 | Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo, second iteration: three acts). Plans, with open decisions for the owner |
-| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (267 claims: 117 verified by source, 22 by dry-run, 47 by one-off local probes, 38 inferred, 43 unknown) |
+| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (299 claims: 119 verified by source, 24 by dry-run, 72 by one-off local probes, 38 inferred, 46 unknown) |
 | Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
 | Local option | Feasibility probed on a Mac Mini in throwaway VMs: the whole stack once under Lima with Kata, the sandbox path once under OrbStack with gVisor (now the default), and the gateway side of the three-act demo once under OrbStack (tool calls through the gateway, the rate limit, tracing). PowerContext not tried; not validated as a whole |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |

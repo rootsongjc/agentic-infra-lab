@@ -4,9 +4,9 @@ Status: **design only. Nothing here is built or run as a whole.** The demo appli
 the camera tool do not exist yet. Latencies are estimates unless a row in
 [`compatibility.md`](compatibility.md) says otherwise; bracketed IDs such as [L1], [K9] or
 [N22] point to those rows. The gateway side of this design (tool calls through
-Agentgateway, the rate limit, the public listener, tracing) exists as manifests and was
-applied once in a throwaway local VM with stand-ins for the missing code (section N of
-`compatibility.md`). Where it runs is described in
+Agentgateway, the rate limit, the public listener, tracing, sandbox egress through the
+gateway) exists as manifests and was applied in throwaway local VMs with stand-ins for
+the missing code (sections N and P of `compatibility.md`). Where it runs is described in
 [`deployment-options.md`](deployment-options.md).
 
 **This is the second iteration of the demo design** (owner decisions of 2026-11-27,
@@ -17,7 +17,8 @@ applied once in a throwaway local VM with stand-ins for the missing code (sectio
 | Main line | One flow: scan, upload a photo, instruct, see the result | **Three acts in about 8 minutes**: a group photo, the audience takes over, guardrails. The first flow is now Act 2, unchanged in substance |
 | Tool calls | The harness talked to the OpenSandbox MCP server and to the demo application directly; whether MCP went through Agentgateway was open | **Every tool call goes through Agentgateway**, which authenticates the caller and authorises each tool |
 | Tools of the agent | Two: `sandbox`, `edit_image` | Three: the stage camera is new |
-| Observability | Metrics only | Metrics and **distributed tracing** (Jaeger), off by default in Local |
+| Observability | Metrics only | Metrics and **distributed tracing** (Jaeger), off by default in Local. One job is one trace: the demo application hands each job's trace context to the harness (section 10) |
+| Sandbox egress | Closed by a `NetworkPolicy`; a blocked attempt was visible only as a failed tool result | **Through an Agentgateway listener** that refuses it with a status, a counter, a log line and a span; the `NetworkPolicy` stays behind it as the enforcement |
 | New code | One piece, the demo application | **Two small pieces**: the demo application and the camera tool |
 
 The reference for the form is the closing keynote of KubeCon + CloudNativeCon North
@@ -27,8 +28,9 @@ Agentgateway in three roles (LLM gateway, egress gateway, MCP gateway with an id
 provider) and OpenTelemetry with Jaeger showing rate-limit errors and the duration of each
 tool call [N48]. What the agents made the drone do is not in that description [N49]. This
 design learns from the form and does not copy it: there is no drone, no controllable
-hardware, no identity provider, and the egress-gateway role is not available here at all,
-because in Agentgateway it is part of agent-substrate [N12].
+hardware, no identity provider, and the egress-gateway role is a simpler one than the
+keynote's: there it is part of agent-substrate and knows the sandbox by identity [N12];
+here the gateway is the sandboxes' HTTP proxy and knows them by address (section 10).
 
 The first iteration **replaced** the earlier representative workload, an agent that built
 a Kubernetes GPU workload config checker from a terminal in five steps. The five
@@ -155,8 +157,8 @@ view to view with the keyboard; each view is fed by the same WebSocket.
 | **Vote** | Act 1 | The QR code, one bar per theme growing live, the number of votes, then the winner |
 | **Stage** | Act 1, close | The stage job's steps as they happen (camera, sandbox, image model) and then the image, full screen, labelled "AI-edited" |
 | **Wall** | Act 2 | The gallery wall, newest first, each image with its instruction and the "AI-edited" label; beside it the infrastructure panels below |
-| **Guardrails** | Act 3 a, b | Left: the tap counters and the limit in force. Right: the egress attempt, its command, exit code and message, and the receiving end's counter, at zero |
-| **Trace** | Act 3 c | A waterfall of one request: one row per hop, bars to scale, durations in milliseconds (section 10) |
+| **Guardrails** | Act 3 a, b | Left: the tap counters and the limit in force. Right: the egress attempt, its command and the gateway's answer (`403`), the gateway's counter of refused egress requests going up, and the receiving end's counter, at zero |
+| **Trace** | Act 3 c | A waterfall of one request, which is one trace: one row per hop, bars to scale, durations in milliseconds (section 10) |
 
 Every panel names its data source; a panel with no source in the current option says so
 instead of showing a mock.
@@ -170,7 +172,7 @@ instead of showing a mock.
 | Queue and stage timings | Demo app | Same |
 | Taps accepted | Demo app: requests that reached `/api/tap` | Same |
 | Taps rejected | Prometheus: `agentgateway_requests_total` with `route="demo/demo-tap"`, `status="429"`, `reason="RateLimit"` [N19], scraped every 5 s; and, live, the sum of the rejections each phone counted itself, labelled "as seen by phones" | Same |
-| Blocked egress | The tool result of the attempt, as returned through the gateway [N22]; the receiving endpoint's hit counter in the demo app | Same |
+| Blocked egress | Prometheus: `agentgateway_requests_total` with `listener="egress"`, `route="inference/sandbox-egress-deny"`, `status="403"` [P11], scraped every 5 s; live, the tool result of the attempt, which carries the gateway's `403` and its message; the refused request's span in the job's trace; the receiving endpoint's hit counter in the demo app | Same; the span only with `TRACING=on` |
 | Trace | Jaeger's query API through the demo app [N28] | Same when tracing is switched on (`TRACING=on`). By default it is off in Local: the demo app's own stage timings, labelled "timings measured by the demo application, not a trace" |
 
 A per-request "this image was served by replica B" was an open point in the first
@@ -196,10 +198,18 @@ and arm64 [L16, L30].
 How it is used:
 
 - The demo app imports the SDK (`deepseek-harness-sdk`). The SDK starts the bundled `dsh`
-  runtime as a child process of the demo app, in the demo app's pod, and keeps it for
-  reuse. There is no separate harness Deployment.
+  runtime as a child process of the demo app, in the demo app's pod. There is no separate
+  harness Deployment.
+- **One runtime process per job** (follows from the owner's decision on tracing,
+  2026-11-27; section 10). The demo app starts it with a profile patch that carries that
+  job's `traceparent` in the headers of the model provider and of the MCP server, and
+  closes it when the job ends. The headers are fixed when the runtime starts, so one
+  runtime cannot serve two jobs with two trace ids [P3]. In the probe a runtime started
+  in about 1 s and held about 0.55 GiB while a job ran [P5]. In the first design one
+  runtime was kept and reused.
 - One harness session per audience session; the session id is what makes a follow-up
-  continue.
+  continue. A follow-up is a new job and so a new runtime: it resumes the session from the
+  harness home on the pod's volume, which the earlier runtime wrote [P6].
 - The harness calls the model through Agentgateway, calls its three tools through
   Agentgateway's MCP endpoint (one Streamable HTTP URL with a static key in a header
   [N15]), and uses PowerContext for memory. In the first iteration its tools were two MCP
@@ -214,10 +224,10 @@ How it is used:
 | --- | --- | --- |
 | The pinned release | Decided on 2026-11-27: the pin is the SDK `deepseek-harness-sdk==0.2.2rc2`, which bundles runtime `0.2.2rc2` [L30], because that is what runs. It replaces the CLI pin `0.2.2-rc.1`, for which no SDK was published. The cited harness documentation was re-read at the `rc.2` tag [L34]; that the runtime is built from that tag is inferred [L31] | First run of the agent loop |
 | PowerContext plugin | **Unknown, and accepted as such with the pin.** PowerContext 1.6.0 documents acceptance of its plugin against the CLI `0.2.2-rc.1` only and says not to infer support for other releases (`compatibility.md`, G8). Nothing covers the pinned SDK runtime or the SDK's minimal profile, which leaves out parts of the base profile [L17] | Install the plugin into the SDK's harness home; `/pc doctor` or its equivalent; write and read one memory |
-| Startup time and memory | Unknown. The runtime wheel is about 95 MiB; nothing is known about its resident memory, its start time, or how either grows with concurrent sessions in one runtime [L32] | Measure in the Local option first: start, first response, memory at 1 and at 4 concurrent sessions |
+| Startup time and memory | **Measured once, with a stand-in model and one-tool conversations** [P5]: start about 1 s; 0.3 GiB resident idle, about 0.55 GiB after a first session; one runtime with four concurrent sessions 0.58 GiB. With one runtime per job that is about 0.55 GiB per job in flight, more than the 256 Mi the Local budget had set aside for the whole application (`deployment-options.md`, section 3). Real conversations with images in them will differ [L32] | Measure again with the real model and the real prompts, in the first run of the agent loop |
 | Its own shell tool | The SDK's minimal profile contains local execution and pins full access; upstream says to run it in a disposable checkout or container [L33]. The design wants the agent to have only the three tools of section 3. Whether the profile can be patched to drop local execution was not checked. Until it is, the harness's shell runs in the demo application's pod, next to the application's credentials | Read the bundle reference at the runtime's tag; try a profile patch. If it cannot be removed, run the runtime in its own locked-down container |
 | Fit for the task | A coding harness is heavier than "plan an image edit with three tools". Whether its loop with Qwen3-4B picks the right tools in order is unknown [L18], and so is whether it finds them under the names the gateway gives them [N16] | A fixed set of instructions through the loop |
-| Tracing | The harness emits no trace spans and passes no trace context on [N44]. Every call it makes starts a new trace at the gateway, so one request is several traces (section 10) | Nothing to check; a property of the pinned release |
+| Tracing | The harness emits no trace spans and does not pass on a trace context of its own [N44]. It does send the static headers it is configured with, so the demo app gives each job's runtime a `traceparent`, and the gateway then puts every model and tool call of the job into the job's trace. Run once, with a stand-in model [P1, P2, P4] | The real model and prompts, in the first run of the agent loop |
 
 **Fallbacks if those checks fail**, kept from the options the decision was made among:
 
@@ -485,7 +495,7 @@ questions and run on demo jobs. That file has the details; in short:
 | Experiment | What a "task" is | What the first iteration changed | What this iteration adds |
 | --- | --- | --- | --- |
 | 1. GPU sharing and inference routing | The planning calls of concurrent demo jobs, with image edits running on the same GPU | A third tenant on the card. New metrics: image-edit latency, and LLM time-to-first-token while an edit is running. The concurrency variable becomes concurrent jobs. All jobs share one system prompt, so prefix-cache routing has less to distinguish | Per-request evidence beside the histograms: the gateway's span around each model call, the EPP's scheduling spans and vLLM's own span, where the three line up in one trace [N32, N36, N38]; the replica chosen for one request, if the gateway's field for it is populated [N35] |
-| 2. Secure agent execution | One sandbox per job, running the normalise and finish steps on an untrusted upload | Start-up time is now on a path the audience waits on, so "time the sandbox adds to a job" is reported | The egress check runs through the agent's real path, a tool call through the gateway, and its result has a known shape [N22]. Tool-call durations per runtime can be read from the gateway's spans [N34]. Nothing new from the sandbox itself: OpenSandbox emits no traces [N41] |
+| 2. Secure agent execution | One sandbox per job, running the normalise and finish steps on an untrusted upload | Start-up time is now on a path the audience waits on, so "time the sandbox adds to a job" is reported | The egress check runs through the agent's real path, a tool call through the gateway, and the refusal is a gateway decision with a status, a counter and a span [P10, P11, P16]. Tool-call durations per runtime can be read from the gateway's spans [N34]. Nothing new from the sandbox itself: OpenSandbox emits no traces [N41] |
 | 3. Context continuity | A follow-up instruction ("more dramatic") after a first edit, from the same phone or from a second one that joins the session | Success is whether the follow-up edits the session's current image with a prompt that carries the earlier intent | The acceptance rule can be checked on what the gateway recorded for the tool calls instead of on the harness's transcript; PowerContext's own spans give the memory latencies its metrics do not name, if it runs with tracing [N42, N43] |
 
 The five steps of the old workload map as follows: inference (planning), execution in a
@@ -522,8 +532,11 @@ It exists because nothing upstream provides "a phone page, a wall and a queue".
 - The infrastructure panels: a fixed list of Prometheus queries and a fixed set of Jaeger
   queries, passed through to the screen. No free-form query endpoint.
 - Its own trace spans for a job (OpenTelemetry SDK, a standard library, switched by the
-  same optional ConfigMap as PowerContext), and the lining-up of the traces of one
-  request (section 10).
+  same optional ConfigMap as PowerContext), and handing the job's trace context on: one
+  harness runtime per job, started with a generated profile patch that carries the job's
+  `traceparent` (section 10).
+- Setting the proxy variables on every sandbox it creates, to the address of the
+  gateway's `egress` listener (section 10).
 - Presenter controls: views, vote, stage job, drill, pause, hold for approval, purge.
 - Deleting images on schedule (section 7).
 
@@ -577,7 +590,7 @@ process on macOS, Linux or Windows; it has no container image.
 | **Content safety of prompts** | Agentgateway prompt guards on the model route [L2]: a blocklist at minimum (not written yet). The agent's system prompt refuses out-of-scope requests. The image provider's own filter in Local |
 | **Content safety of outputs** | **Hold-for-approval is on by default**: no image reaches the wall until the presenter taps approve. Automatic output filtering is not relied on: whether vLLM-Omni applies the filters shipped with FLUX.2 klein is unknown, and no moderation model is in the stack |
 | **Privacy of audience faces** | See below. The stage camera raises the stakes: it photographs the whole room |
-| **Abuse**: floods, oversized or malformed uploads, prompt injection | Rate limits and caps (section 4); uploads are parsed only inside a sandbox with no egress; the agent has three tools, authorised one by one at the gateway, and one key that opens nothing else; the model and tool routes are not on the public listener; the presenter can pause intake and rotate the event code |
+| **Abuse**: floods, oversized or malformed uploads, prompt injection | Rate limits and caps (section 4); uploads are parsed only inside a sandbox whose only way out is a gateway listener that refuses everything; the agent has three tools, authorised one by one at the gateway, and one key that opens nothing else; the model and tool routes are not on the public listener; the presenter can pause intake and rotate the event code |
 | **The camera** is not found, is busy, shows a black frame, or cannot be reached from the gateway | Act 1 continues from a photo the presenter uploads (section 12). A camera that fails fast costs nothing; one that does not answer can add 10 s to the start of an agent session [N10], so its reachability is checked before the doors open |
 | **An interception does not intercept**: the room is too small to exceed the limit, or the tunnel rejects before the gateway does, or the sandbox policy is missing after a redeploy | The limit is set in rehearsal against the expected room, and the presenter's phone can exceed it alone with the page's "hold to tap" mode. `make verify` runs the egress test on every deployment (risk R25). The drill's receiving counter must be 0 at the start and is shown |
 | **The trace view** has nothing to show, or shows several requests mixed | The trace shown is the stage job's, which ran alone. If Jaeger is down or tracing is off, the view falls back to the application's own stage timings and says so |
@@ -630,7 +643,7 @@ nobody in it pressed a button. So the spoken notice comes before Act 1, not befo
 Decided since the first iteration: the three acts as the main line; all tool calls
 through Agentgateway; tracing as a new component that Local can switch off
 (2026-11-27, `design.md` section 10). The numbering below continues the first
-iteration's list; items 11 to 22 are new.
+iteration's list; items 11 to 24 are new.
 
 1. **Decided 2026-11-27: the agent loop is the DeepSeek Harness through its SDK, in the
    cluster, pinned to the SDK `0.2.2rc2`** (section 2). No longer open. What stays
@@ -667,9 +680,9 @@ iteration's list; items 11 to 22 are new.
     to be one. A live attempt can precede it if rehearsal shows that the model does it
     every time; nothing suggests that today [L18].*
 16. **The trace view:** a simplified waterfall drawn by the demo application, or Jaeger's
-    own interface embedded. *Recommendation: draw it. One request is several traces
-    [N45], which Jaeger's interface cannot show as one, and its interface is not made to
-    be read from the back of a room. Jaeger's interface stays available to the presenter
+    own interface embedded. *Recommendation: draw it. One request is now one trace, which
+    Jaeger's interface could show, but its interface is not made to be read from the
+    back of a room. Jaeger's interface stays available to the presenter
     by port-forward.*
 17. **The camera in Cloud:** the camera tool on the stage machine, reached through an
     outbound tunnel, as designed; or bring the Local option to the venue and keep Cloud
@@ -688,6 +701,14 @@ iteration's list; items 11 to 22 are new.
 22. **No per-job credential for tools.** A static key identifies the agent, not the job
     (section 3). *Recommendation: accept for the demo and say so; the remedy is an
     identity provider, which the owner's constraints leave out.*
+23. **Decided 2026-11-27: observability variant V1.** No component is replaced. The
+    demo application gives each job's harness runtime the job's `traceparent`, and
+    sandbox HTTP egress goes through an Agentgateway listener (section 10). Both were
+    probed before being written in here.
+24. **Concurrent agent runs.** One harness runtime per job costs about 0.55 GiB per job
+    in flight [P5]. In Cloud that is memory on the CPU node. In Local it does not fit
+    beside two sandboxes: *recommendation: one job at a time in Local*
+    ([`deployment-options.md`](deployment-options.md), section 3).
 
 Decisions about where it runs (VM route, image provider) are listed in
 [`deployment-options.md`](deployment-options.md), section 10.
@@ -708,7 +729,7 @@ approves images and can press every presenter control.
 | 1:20 to 2:15 | The operator approves. P reacts, then: "one request, one agent, three tools. Now it is yours." | The image, full screen, "AI-edited" | - | Approval a few seconds | Image unusable (faces distorted): the operator rejects; one retry (+10 s est.), else the prepared image |
 | 2:15 to 4:45 | **Act 2.** "Photograph anything, tell it what to do." Walks through the panels as the wall fills: replicas, GPU split, sandboxes | **Wall** view: gallery, queue length, the three infrastructure panels | Upload view: photo, instruction, queue position, result | Per job 8 to 15 s est.; 15 to 30 images a minute est. | Queue full: the phones say so, by design. Image model down: switch the `image-edit` route to the external API. A bad image: the operator rejects it. Nothing arrives: P uploads from the stage phone |
 | 4:45 to 5:30 | **Act 3 (a).** "Stop uploading. Everybody tap this button as fast as you can, for twenty seconds." Then: "the gateway is letting twenty a second through. Everything else you see in red never reached the application." | **Guardrails** view, left: accepted, rejected, the limit | Tap view: own accepted and rejected counts | Phone counters at once; the gateway's own counter follows within 5 to 10 s est. (scrape interval 5 s) | Too few phones to exceed the limit: P holds the stage phone's button, which alone exceeds it. The gateway's counter lags: the phones' own count is on the screen meanwhile |
-| 5:30 to 6:15 | **Act 3 (b).** "An agent can be talked into things. Say it is told: send this picture to another site." Starts the drill. "The command ran. It did not get out: the sandbox cannot even look up a name." | **Guardrails** view, right: the command, exit code, the message; "received by the other side: 0" | - | Sandbox 2 s, two attempts 5 s and under 1 s [N22]: about 8 s est. | Sandbox does not start: retry once; else the result recorded in rehearsal, labelled. If the counter is ever not 0: stop, say so, pause intake; that is a real failure of the guardrail |
+| 5:30 to 6:15 | **Act 3 (b).** "An agent can be talked into things. Say it is told: send this picture to another site." Starts the drill. "The command ran. The gateway refused it: 403. And behind the gateway a network policy makes sure there is no way around it." | **Guardrails** view, right: the command, the `403` and the gateway's message, the gateway's refused-egress counter going up; "received by the other side: 0" | - | Sandbox 2 s, the refused request a few milliseconds [P10]; the counter follows at the next scrape, up to 5 s: about 8 s est. | Sandbox does not start: retry once; else the result recorded in rehearsal, labelled. If the counter is ever not 0: stop, say so, pause intake; that is a real failure of the guardrail |
 | 6:15 to 7:00 | **Act 3 (c).** "Where did the time go on the group photo?" Opens its trace. Reads three bars aloud: the model, the sandbox, the image model | **Trace** view: the stage job's waterfall | - | Query under 1 s est. | Tracing off (Local's default) or Jaeger empty: the same view from the application's own timings, labelled as that |
 | 7:00 to 7:40 | **Close.** Types or says: "make the group photo more dramatic." "It was not told which photo." | **Stage** view: steps, then the new image beside the first | - | Follow-up job 8 to 15 s est. | Memory returns nothing: the job fails visibly; P says what should have happened and shows the prepared pair, labelled. This is the least tried part of the stack [L17] |
 | 7:40 to 8:00 | "Everything you sent is deleted now." Presses purge | Wall empties; a count of deleted images | "Your images were deleted" | 1 to 2 s est. | Purge fails: destroy the environment after the talk; say so |
@@ -719,9 +740,13 @@ carries its label on the screen.
 ## 10. Guardrails and the trace (Act 3)
 
 The reference keynote showed Agentgateway as LLM gateway, MCP gateway and egress gateway.
-This demo shows the first two with Agentgateway, and the third with a Kubernetes
-`NetworkPolicy`, **because Agentgateway's egress-gateway role belongs to agent-substrate
-and is not available to this stack** [N12]. That is said on stage in one sentence.
+This demo shows all three with Agentgateway. The egress role is not the keynote's: there
+it came with agent-substrate, which knows which sandbox is asking [N12]. Here it is an
+ordinary listener of the same gateway that sandboxes use as their HTTP proxy, with the
+Kubernetes `NetworkPolicy` behind it as the enforcement (owner decision, 2026-11-27,
+variant V1 of [`observability-options.md`](observability-options.md)). **Replaced:** the
+first version of this section had the `NetworkPolicy` alone, the only evidence on screen
+was a failed tool result, and one request was several traces lined up by time.
 
 ### (a) The rate limit
 
@@ -743,15 +768,21 @@ has [N17]; it is not needed for the show and not written.
 
 | | |
 | --- | --- |
-| What blocks | The `NetworkPolicy` `sandbox-isolation` on the sandbox namespace: no egress at all, DNS included, whatever the sandbox runtime. Under gVisor, the default, OpenSandbox's own egress sidecar cannot be used [M6]. K3s enforces the policy with its built-in kube-router controller, which rejects the packet [N21] |
-| Not Agentgateway | The gateway is not on the sandbox's network path. Making it so, as a forward proxy with an allow-list, is conceivable; for plain HTTP it was tried afterwards and is proposed as an option in [`observability-options.md`](observability-options.md) [N13, O26]; the demo's sandboxes need no egress, so there is nothing to allow |
-| What the attempt is | A drill the presenter starts. The demo application creates a sandbox, puts a generated test card in it (never a photo of a person), and, with the `operator` key, calls `sandbox_command_run` through the gateway twice: an upload of the card to the lab's own receiving endpoint by name, and a request to a literal public address. This is what a tricked agent would run; the application runs it so that it is the same every time |
-| What comes back | Two ordinary tool results that carry the failure: exit code 28, `Resolving timed out`, for the name; exit code 7, `Failed to connect`, for the address [N22] |
-| What the big screen shows | The two commands and their results, read from the tool results; the receiving endpoint's counter, 0; and the tool calls in the trace view if asked |
-| What it cannot show | An event, a log line or a counter **from the network layer**. The controller writes no Kubernetes Event and has no per-policy drop metric; it logs rejected packets to NFLOG at ten a minute, which nothing in the stack collects [N21]. The evidence on screen is the failed call and the empty receiver |
-| Safe to stage | Nothing leaves even if the policy were missing except a test card, and it would go to the lab's own endpoint, which discards it and counts. If that counter is not 0, the guardrail has failed and the screen says so |
-| Repeatable | Rehearsal runs the drill twice: once as on stage (counter 0), once with the policy removed for the moment (counter 1, and the request to the address answered), which shows the drill would notice; the policy is then put back and checked. `make verify` runs the same egress test on every deployment (risk R25) |
-| A live attempt | The presenter may first give the agent the instruction itself. Whether the model then calls the tool, refuses, or does something else is not known [L18], and the system prompt is meant to refuse such requests. So it is an optional prelude, never the evidence |
+| The path | Every sandbox is created with `http_proxy` and `https_proxy` set to the gateway's listener `egress`, port 3128 ([`sandbox-egress.yaml`](../components/agentgateway/manifests/sandbox-egress.yaml)). The demo application sets them, with the gateway Service's cluster IP, because sandboxes have no DNS. Programs that honour those variables, `curl` among them, then send their requests to the gateway |
+| What decides | The gateway. The listener has one catch-all route, answered by the gateway itself with **`403`** and the body `egress denied by agentgateway: destination is not on the allow-list`. A destination is allowed by adding a route that names its host; the demo has none, because its sandboxes need no destination [P10] |
+| What enforces | The `NetworkPolicy` `sandbox-isolation`, as before, now with one opening: sandbox pods may connect to the gateway's proxy pods on TCP 3128 and to nothing else. No DNS, no other port of the gateway, no direct connection. K3s enforces it with its built-in kube-router controller [N21]. **It is still needed:** with the policy removed, a sandbox that ignored the proxy reached the internet directly [P15] |
+| HTTPS | A `CONNECT` request is routed like any other, so it meets the same catch-all and gets the same `403` [P12]. This makes refusing uniform. It does not make HTTPS to an allowed host work: that needs the gateway's tunnel mode, not tried [N13] |
+| Not HTTP, or not through the proxy | Never reaches the gateway. The `NetworkPolicy` rejects it: a literal address fails at once (`curl` exit code 7), a name fails to resolve (exit code 6 after 5 s). This part is as invisible as before: no event, no counter [N21, P14] |
+| What the attempt is | A drill the presenter starts. The demo application creates a sandbox, puts a generated test card in it (never a photo of a person), and, with the `operator` key, calls `sandbox_command_run` through the gateway: an upload of the card with `curl` to an external host name. It puts the drill's `traceparent` on the tool call and on the command's own request. This is what a tricked agent would run; the application runs it so that it is the same every time |
+| What comes back | An ordinary tool result with the gateway's answer in it: HTTP `403` and the message above, in a few milliseconds [P10] |
+| What the big screen shows | The command and the `403`; **the gateway's counter of refused egress requests** going up by one, `agentgateway_requests_total{listener="egress",route="inference/sandbox-egress-deny",status="403"}` (its `reason` label reads `DirectResponse`) [P11]; the refused request as a span in the drill's trace, next to the tool call, with the host it asked for in `server.address` [P16]; and the receiving endpoint's counter, 0 |
+| What the gateway logs | One line per refused request: `listener=egress route=inference/sandbox-egress-deny ... http.host=<the host> http.path=<the path> http.status=403 ... reason=DirectResponse`, with the trace id [P11] |
+| What it cannot show | Which sandbox asked, by name: the gateway sees the pod's address (`src.addr` in the log, `client.address` on the span), which the demo application maps to the job. And nothing at all for traffic that does not go through the proxy |
+| Honest sentence on stage | "The gateway refused it. Behind the gateway, a network policy makes sure there is no way around it." |
+| Safe to stage | The target is a host name under `.invalid`, which resolves nowhere, and the request never leaves the gateway. The lab's own receiving endpoint stays in the drill as a second check: if its counter is not 0, the guardrail has failed and the screen says so |
+| Repeatable | Rehearsal runs three requests from a sandbox: the drill (`403`, counter up, receiver 0); `http://egress-check.invalid/`, which the gateway answers with `200` itself, to show that sandboxes reach the proxy at all; and a direct request that ignores the proxy, which must fail. `make verify` runs the same three on every deployment (risk R25) |
+| A live attempt | The presenter may first give the agent the instruction itself. Whether the model then calls the tool, refuses, or does something else is not known [L18], and the system prompt is meant to refuse such requests. If it does run an upload, the gateway refuses it the same way; that request carries no `traceparent`, so its span is a trace of its own, found by time and by the sandbox's address. An optional prelude, never the evidence |
+| Probed | From a sandbox created by OpenSandbox under gVisor, with these manifests as committed [P10 to P16]. Not probed: under Kata or runc, on x86_64, and a library that ignores the proxy variables, which simply meets the `NetworkPolicy` |
 
 ### (c) The trace
 
@@ -786,32 +817,58 @@ equivalent has not been run with the EPP or vLLM [N31].
 | vLLM-Omni v0.30.0 (image model) | **No** [N40] | - | - | - |
 | OpenSandbox 1.2.1 (server, controller, `execd`, MCP server) | **No**; metrics only [N41] | - | - | - |
 | PowerContext 1.6.0 | **Yes** [N42]; untried here [N43] | An optional ConfigMap of environment variables, present when tracing is on | Yes, on HTTP requests | Not through the harness plugin (not claimed upstream) |
-| DeepSeek Harness SDK 0.2.2rc2 | **No** [N44] | - | - | **No** |
+| DeepSeek Harness SDK 0.2.2rc2 | **No** [N44] | - | Not itself. It sends the static `traceparent` header its runtime was started with [P1] | That header, on every model and tool call |
 | llama.cpp (Local model) | Unknown [N46] | - | - | - |
-| Demo app (to be written) | To do: a span per job and per stage | The same optional ConfigMap | Yes: the gateway hands it the request's trace | Yes, on its own calls: speech, image edit |
+| Demo app (to be written) | To do: a span per job and per stage | The same optional ConfigMap | Yes: the gateway hands it the request's trace | Yes, on its own calls (speech, image edit), and to the harness: it starts each job's runtime with the job's `traceparent` |
 | Camera tool (to be written) | No spans of its own planned | - | - | - |
 
-**One request is not one trace.** The trace context breaks at the harness, which neither
-continues nor starts one [N44, N45]. What can be shown:
+**One request is one trace** (owner decision, 2026-11-27). The harness cannot continue a
+trace, but it sends the headers it is configured with, and the gateway continues any
+`traceparent` it receives [N33]. So the demo application does the harness's part:
+
+1. The job's request arrives through the gateway, which hands the application a trace.
+   The application opens a span for the job and, inside it, a span "agent run".
+2. It starts the job's harness runtime with a profile patch in which the model provider
+   and the MCP server each carry the header `traceparent: 00-<trace id>-<id of the agent
+   run span>-01`.
+3. Every model call and every tool call of that runtime reaches the gateway with that
+   header. The gateway's spans become children of "agent run", and the gateway passes the
+   context on to the EPP, vLLM and the MCP server.
 
 ```text
-trace A  phone or presenter -> gateway (public) -> demo app: job
-                                 demo app -> gateway -> speech model
-                                 demo app: sandbox create (its own span; OpenSandbox emits none)
-                                 demo app: agent run .......................... a gap, see below
-                                 demo app -> gateway -> image model  (inside image_edit_image)
-trace B1..Bn  harness -> gateway -> EPP -> vLLM            one per model turn (Cloud: three services)
-trace C1..Cn  harness -> gateway -> MCP server             one per tool call; the gateway's span is the tool's duration [N34]
-trace D       camera tool -> gateway (public) -> demo app  the frame upload (Act 1)
-trace E       harness plugin -> PowerContext               its own spans, if it traces
+one trace
+  phone or presenter -> gateway (public) -> demo app: job
+      demo app -> gateway -> speech model
+      demo app: sandbox create (its own span; OpenSandbox emits none)
+      demo app: agent run
+          gateway -> EPP -> vLLM          one group of spans per model turn
+          gateway -> MCP server           one per tool call; the gateway's span is the tool's duration [N34]
+          gateway (egress): refused       only when the command's request carries the header (the drill)
+      demo app -> gateway -> image model  (inside image_edit_image)
+separate, short traces
+  camera tool -> gateway (public) -> demo app   the frame upload (Act 1)
+  harness plugin -> PowerContext                its own spans, if it traces
 ```
 
-The demo application lines these up: everything the gateway recorded between the start
-and the end of a job's "agent run" span belongs to that job, **as long as one job is
-running**. With several jobs in flight it cannot tell which model turn belongs to which
-job, and it does not pretend to. That is why Act 3 (c) opens the trace of the **stage
-job**, which ran alone, and why the view says "5 traces, lined up by time" in small
-print. The remedy would be a trace header from the harness, which is upstream's to add.
+Run once in a local probe with the pinned SDK, this repository's gateway manifests and a
+stand-in for the model: one job was one trace of 19 spans; three jobs at the same time
+were three traces of 25 spans each, every span under its own job; the model server
+received the job's trace id [P1, P2, P4]. Not in the probe: the real model, the EPP and
+vLLM, the PowerContext plugin, the demo application itself.
+
+Limits, said plainly:
+
+- **The tree is flat under "agent run".** The harness's turns are not spans. The order
+  and duration of the model and tool calls is there; which turn a call belongs to is read
+  from the order.
+- **One runtime per job.** The header is fixed when a runtime starts [P3], so each job in
+  flight has its own runtime: about 1 s to start and about 0.55 GiB while it runs [P5].
+  A warm runtime shared by all jobs, as first designed, cannot carry per-job values.
+- **A delay seen in one setting and not explained:** with the harness running on the node
+  itself and addressing the gateway by cluster IP, the first turn of every runtime waited
+  about 21 s. From a pod, which is where the demo application runs, the same job took 2 s
+  [P8]. Rehearsal times the first turn.
+- **Inside the sandbox and inside the image model there is still nothing** [N40, N41].
 
 The waterfall the screen draws, one row per hop:
 
@@ -823,6 +880,7 @@ The waterfall the screen draws, one row per hop:
 | Replica choice | Gateway callout span; EPP spans inside it | Yes (inferred to join [N37]) | Not on the demo's path |
 | Sandbox, creation | Demo app span | Yes | Yes |
 | Sandbox, per command | Gateway server span `tools/call`, tool `command_run` | Yes | Yes |
+| Refused egress (the drill) | Gateway server span on the listener `egress`, status 403, with the host asked for | Yes | Yes |
 | Image model | Gateway span around `/v1/images/edits` | Yes; nothing from inside vLLM-Omni | Yes; the external provider is a black box |
 | Memory | PowerContext spans, or the demo app's timing of the run | If PowerContext traces | The same |
 
@@ -947,9 +1005,14 @@ The day before, on the real setup:
 - [ ] The tap, with the phones available: how many it takes to exceed the limit; set the
       limit so that the expected room exceeds it several times over; check the stage
       phone alone exceeds it.
-- [ ] The drill as on stage: both attempts fail, the counter is 0. Then the control
-      with the policy removed: the counter is 1. Then the policy is put back and
-      confirmed (`make verify`).
+- [ ] The drill as on stage: the gateway answers `403`, its refused-egress counter goes
+      up, the receiver's counter is 0. Then the reachability check
+      (`http://egress-check.invalid/` from a sandbox returns `200`) and a direct request
+      that ignores the proxy, which must fail. Then the control with the `NetworkPolicy`
+      removed: the direct request gets out. Then the policy is put back and confirmed
+      (`make verify`).
+- [ ] The first turn of a fresh harness runtime, timed, three times: it must be about a
+      second, not twenty [P8].
 - [ ] The trace of the stage job: every row present; without tracing (Local's default), the fallback.
 - [ ] Each step of the ladder, once.
 - [ ] The whole script against a clock. Cut Act 2 first if it runs over.

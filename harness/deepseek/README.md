@@ -23,6 +23,16 @@ tools; no shell or file tools; session-log upload off), the PowerContext plugin 
 and the agent's system prompt. Until the three-act design the harness had two MCP
 servers configured and reached them directly.
 
+**One runtime per job, with the job's trace context** (owner decision for observability
+variant V1, 2026-11-27). The patch is generated per job: the model provider and the MCP
+server each get a `traceparent` header, which the runtime sends unchanged and the gateway
+continues. Header values are fixed when a runtime starts, so each job has its own
+(`docs/compatibility.md`, P1 to P6). What the probe of this had to use, and what it
+means for the patch: the profile `sdk`, because the provider that accepts a base URL and
+headers (`llm-pi-ai`) is not in `sdk-minimal`; `sdk` offers the model 34 tools, the
+harness's own shell among them, so removing those is part of the patch still to be
+written (P7).
+
 Caveats recorded with the decision, to be checked on real hardware
 ([`../../docs/demo.md`](../../docs/demo.md), section 2;
 [`../../docs/design.md`](../../docs/design.md), risks R18 to R21):
