@@ -15,6 +15,7 @@ for that component and nothing else, using official charts and integrations.
 | [vllm-omni/](vllm-omni/) | Inference Engine (image output) | vLLM-Omni |
 | [hami/](hami/) | GPU Management | HAMi |
 | [kagent/](kagent/) | Agent Control Plane (optional) | kagent |
+| [agent-substrate/](agent-substrate/) | None of the demo path: kagent's dependency (`full` only) | Agent Substrate (kagent's fork) |
 | [monitoring/](monitoring/) | Metrics | Prometheus, Grafana |
 | [jaeger/](jaeger/) | Tracing | Jaeger |
 | [demo/](demo/) | - | Not a component: the Gateway routes, rate limits and NetworkPolicy of the demo application, which is not written yet |

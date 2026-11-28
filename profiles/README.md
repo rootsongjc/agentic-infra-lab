@@ -7,7 +7,7 @@ A profile selects which components are deployed. Choose one with
 | --- | --- | --- | --- |
 | [local/](local/) | **Local** | The owner's Mac Mini, no NVIDIA GPU | One K3s node in an OrbStack machine (a Lima VM for the Kata opt-in); the small model runs natively on macOS, image editing is an external API, llm-d routes to simulators; no HAMi |
 | [minimal/](minimal/) | **Cloud** | Vultr, CPU + 1 GPU | The default |
-| [full/](full/) | Cloud | Vultr, CPU + 1 GPU | `minimal` plus kagent and all experiments |
+| [full/](full/) | Cloud | Vultr, CPU + 1 GPU | `minimal` plus kagent, Agent Substrate (kagent's dependency) and all experiments |
 | [external-api/](external-api/) | - | Vultr, CPU only | No local inference; the model is an external API |
 
 Every profile offers three sandbox runtimes (`sandbox_runtimes` in its `profile.yaml`:
