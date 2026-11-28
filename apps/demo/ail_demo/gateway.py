@@ -47,3 +47,26 @@ async def call_tool(gateway_url: str, key: str, tool: str, arguments: dict, *, t
         if "error" in answer:
             raise RuntimeError(f"tool {tool}: {answer['error'].get('message', answer['error'])}")
         return answer["result"]
+
+
+def tool_text(result: dict) -> str:
+    """The text a command printed, out of an MCP tool result, whatever shape the server gave it."""
+    found: list[str] = []
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("text"), str):
+                text = node["text"]
+                try:
+                    walk(json.loads(text))      # a JSON document carried as text
+                except ValueError:
+                    found.append(text)
+            for key, value in node.items():
+                if key != "text":
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(result.get("structuredContent") or result.get("content") or result)
+    return "\n".join(dict.fromkeys(found))

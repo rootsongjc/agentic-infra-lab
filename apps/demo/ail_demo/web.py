@@ -33,7 +33,9 @@ def error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
 
-def build(settings: Settings, state: State) -> Starlette:
+def build(settings: Settings, state: State, worker=None, telemetry=None) -> Starlette:
+    tasks: set[asyncio.Task] = set()   # keeps background work referenced until it ends
+
     def session_of(request: Request) -> tuple[str, bool]:
         existing = request.cookies.get("ail_session")
         return (existing, False) if existing else (secrets.token_urlsafe(16), True)
@@ -92,8 +94,103 @@ def build(settings: Settings, state: State) -> Starlette:
         return with_cookies(request, Response(status_code=204))
 
     async def tap(_: Request) -> Response:
+        """Act 3 (a): counts and does nothing else. The gateway limits this route."""
         state.taps += 1
         return Response(status_code=204)
+
+    async def tap_report(request: Request) -> Response:
+        """A phone reports how many of its taps the gateway answered with 429."""
+        session, _ = session_of(request)
+        try:
+            rejected = int((await request.json()).get("rejected", 0))
+        except (ValueError, TypeError):
+            return error(400, "rejected must be a number")
+        state.phone_rejected[session] = max(0, min(rejected, 100_000))
+        state.publish()
+        return with_cookies(request, Response(status_code=204))
+
+    async def drop(_: Request) -> Response:
+        """The drill's receiving end. Nothing should ever arrive: if this counts, the guardrail failed."""
+        state.drop_hits += 1
+        state.publish()
+        return Response(status_code=204)
+
+    async def guardrails(request: Request) -> Response:
+        if not is_presenter(request):
+            return error(403, "presenter only")
+        counters = await telemetry.counters() if telemetry else {}
+        return JSONResponse({"source": "Prometheus, scraped from the gateway every 5 s", **counters})
+
+    async def trace(request: Request) -> Response:
+        """One trace as rows for the waterfall; without Jaeger, the job's own stage timings, labelled."""
+        if not is_presenter(request):
+            return error(403, "presenter only")
+        trace_id = request.path_params["trace"]
+        rows = await telemetry.trace(trace_id) if telemetry else None
+        if rows:
+            from .telemetry import simplify
+            return JSONResponse({"source": "trace", "rows": simplify(rows), "spans": len(rows)})
+        job = next((j for j in state.jobs.values() if j.trace_id == trace_id), None)
+        if job is None:
+            return error(404, "no such trace")
+        offset, fallback = 0, []
+        for stage in ("sandbox", "agent", "collect"):
+            if stage in job.timings:
+                fallback.append({"service": "demo-app", "name": stage, "start": offset, "ms": job.timings[stage],
+                                 "status": "", "id": stage, "parent": None})
+                offset += job.timings[stage]
+        why = "tracing is off" if not (telemetry and settings.jaeger_url) else "the trace is not in Jaeger (yet)"
+        return JSONResponse({"source": f"timings measured by the demo application, not a trace ({why})", "rows": fallback})
+
+    async def preflight(request: Request) -> Response:
+        """The pre-show check: what the presenter needs to know from far away, in one answer."""
+        if not is_presenter(request):
+            return error(403, "presenter only")
+        import httpx
+        checks: dict[str, dict] = {}
+
+        async def probe(name: str, call) -> None:
+            started = asyncio.get_running_loop().time()
+            try:
+                detail = await asyncio.wait_for(call(), timeout=60)
+                checks[name] = {"ok": True, "detail": detail}
+            except Exception as exc:
+                checks[name] = {"ok": False, "detail": f"{type(exc).__name__}: {str(exc)[:160]}"}
+            checks[name]["ms"] = int((asyncio.get_running_loop().time() - started) * 1000)
+
+        async with httpx.AsyncClient(timeout=50, trust_env=False) as client:
+            async def model() -> str:
+                reply = await client.post(f"{settings.gateway_url}/v1/chat/completions", json={
+                    "model": settings.model, "max_tokens": 8,
+                    "messages": [{"role": "user", "content": "Reply with the single word: ready /no_think"}]})
+                reply.raise_for_status()
+                return "the small model answered through the gateway"
+
+            async def sandboxes() -> str:
+                reply = await client.get(f"http://{settings.sandbox_domain}/health")
+                reply.raise_for_status()
+                return "OpenSandbox server healthy"
+
+            async def tools() -> str:
+                reply = await client.post(f"{settings.gateway_url}/mcp", json={})
+                if reply.status_code != 401:
+                    raise RuntimeError(f"/mcp without a key answered {reply.status_code}, expected 401")
+                return "the gateway's tool endpoint is up and asks for a key"
+
+            async def metrics() -> str:
+                values = await telemetry.counters()
+                if any(v is None for v in values.values()):
+                    raise RuntimeError("Prometheus did not answer")
+                return "Prometheus answers the gateway counters"
+
+            await asyncio.gather(probe("model", model), probe("sandbox", sandboxes), probe("tools", tools),
+                                 probe("metrics", metrics))
+        last = max(state.jobs.values(), key=lambda j: j.created, default=None)
+        return JSONResponse({
+            "ok": all(c["ok"] for c in checks.values()), "checks": checks,
+            "image_backend": state.backend_name, "image_backend_real": state.backend_real,
+            "tracing": bool(settings.jaeger_url), "busy": bool(state.running()),
+            "last_job": {"status": last.status, "error": last.error, "timings": last.timings} if last else None})
 
     async def create_job(request: Request) -> Response:
         presenter = is_presenter(request)
@@ -152,6 +249,17 @@ def build(settings: Settings, state: State) -> Starlette:
             except QueueFull as exc:
                 return error(429, str(exc))
             state.view = "stage"
+        elif action == "drill":
+            if worker is None:
+                return error(503, "no worker")
+            if state.drill and state.drill["status"] == "running":
+                return error(409, "a drill is running")
+            task = asyncio.create_task(worker.drill())
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+            state.view = "guardrails"
+        elif action == "taps-reset":
+            state.taps, state.phone_rejected = 0, {}
         elif action == "view":
             view = (await request.json()).get("view")
             if view not in VIEWS:
@@ -185,6 +293,8 @@ def build(settings: Settings, state: State) -> Starlette:
         Route("/", phone), Route("/screen", screen), Route("/healthz", healthz),
         Route("/api/state", get_state), Route("/api/vote", vote, methods=["POST"]),
         Route("/api/tap", tap, methods=["POST"]), Route("/api/jobs", create_job, methods=["POST"]),
+        Route("/api/tap-report", tap_report, methods=["POST"]), Route("/api/drop", drop, methods=["POST", "PUT"]),
+        Route("/api/guardrails", guardrails), Route("/api/trace/{trace}", trace), Route("/api/preflight", preflight),
         Route("/api/jobs/{job}", get_job), Route("/api/images/{name}", image),
         Route("/api/control/{action}", control, methods=["POST"]),
         WebSocketRoute("/ws", socket), Mount("/static", StaticFiles(directory=STATIC)),

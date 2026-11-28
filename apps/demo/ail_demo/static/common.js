@@ -1,11 +1,16 @@
 // Shared by the phone page and the big screen: one WebSocket, the latest state, reconnects.
 export function connect(onState) {
-  let delay = 500;
+  let delay = 500, live = false;
+  // The state also comes over plain HTTP: once at load, and every 2 s while the socket is
+  // down, so a network that drops or blocks WebSockets still shows a current screen.
+  const poll = async () => { try { const r = await fetch("/api/state"); if (r.ok) onState(await r.json()); } catch { /* next round */ } };
+  poll();
+  setInterval(() => { if (!live) poll(); }, 2000);
   const open = () => {
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-    ws.onopen = () => { delay = 500; };
+    ws.onopen = () => { delay = 500; live = true; };
     ws.onmessage = (event) => onState(JSON.parse(event.data));
-    ws.onclose = () => { setTimeout(open, delay); delay = Math.min(delay * 2, 5000); };
+    ws.onclose = () => { live = false; setTimeout(open, delay); delay = Math.min(delay * 2, 5000); };
   };
   open();
 }

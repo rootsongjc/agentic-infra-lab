@@ -9,6 +9,7 @@
 #   1. Agentgateway: a frontend tracing policy on the Gateway. The proxy then emits one
 #      server span per request and one child span per outbound call (model, EPP callout,
 #      MCP tool call, plain HTTP backend), and sends W3C `traceparent` on to the backend.
+#   3. The demo application: the same kind of optional ConfigMap, in its namespace.
 #   2. PowerContext: a ConfigMap of environment variables. Its StatefulSet reads the
 #      ConfigMap with `optional: true`, so when tracing is off the ConfigMap is absent and
 #      the server starts with tracing disabled, which is its default.
@@ -52,3 +53,17 @@ data:
   # PowerContext exports OTLP over HTTP; the SDK appends /v1/traces.
   OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger.tracing.svc.cluster.local:4318
   OTEL_SERVICE_NAME: powercontext
+---
+# The demo application reads this ConfigMap with `optional: true`, like PowerContext: when
+# tracing is off it is absent, the application sends no spans, and its trace view shows
+# its own stage timings, labelled as such.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tracing-env
+  namespace: demo
+data:
+  # Where the application reads a trace for the big screen's waterfall (fixed queries only).
+  AIL_JAEGER_URL: http://jaeger.tracing.svc.cluster.local:16686
+  # Where it sends its own spans of a job: OTLP over HTTP; /v1/traces is appended.
+  AIL_OTLP_URL: http://jaeger.tracing.svc.cluster.local:4318

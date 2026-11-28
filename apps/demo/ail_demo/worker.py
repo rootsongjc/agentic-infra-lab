@@ -12,7 +12,7 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-from . import agent, gateway
+from . import agent, gateway, telemetry
 from .config import Settings
 from .imaging import ImageBackend
 from .state import Job, State
@@ -25,8 +25,8 @@ MAX_ATTEMPTS = 2
 
 
 class Worker:
-    def __init__(self, settings: Settings, state: State, backend: ImageBackend) -> None:
-        self.settings, self.state, self.backend = settings, state, backend
+    def __init__(self, settings: Settings, state: State, backend: ImageBackend, tele: telemetry.Telemetry) -> None:
+        self.settings, self.state, self.backend, self.telemetry = settings, state, backend, tele
         self.sandboxes: dict[str, JobSandbox] = {}
 
     async def run_forever(self) -> None:
@@ -40,14 +40,16 @@ class Worker:
     async def _stage(self, job: Job, name: str, work) -> None:
         job.stage = name
         self.state.publish()
-        started = time.monotonic()
+        started, started_ns = time.monotonic(), telemetry.now_ns()
         try:
             await work()
         finally:
             job.timings[name] = int((time.monotonic() - started) * 1000)
+            job.spans.append({"id": telemetry.new_span_id(), "parent": job.span_id, "name": f"demo app: {name}",
+                              "start_ns": started_ns, "end_ns": telemetry.now_ns()})
 
     async def run_job(self, job: Job) -> None:
-        job.status = "running"
+        job.status, job.started_ns = "running", telemetry.now_ns()
         job.backend, job.backend_real = self.backend.name, self.backend.real
         from .sandboxes import JobSandbox
         box = JobSandbox(self.settings)
@@ -64,10 +66,23 @@ class Worker:
             self.sandboxes.pop(job.id, None)
             await box.destroy()
             job.photo = b""
+            # The job's root span has the id the harness sends as the parent of every model
+            # and tool call, so the gateway's spans hang under it: one request, one trace.
+            job.spans.append({"id": job.span_id, "name": "demo app: job", "start_ns": job.started_ns,
+                              "end_ns": telemetry.now_ns(),
+                              "attributes": {"job.id": job.id, "job.status": job.status, "image.backend": job.backend}})
+            await self.telemetry.export(job.trace_id, job.spans)
             self.state.publish()
 
     async def _prepare(self, job: Job, box: JobSandbox) -> None:
-        job.sandbox_id = await box.create()
+        try:
+            job.sandbox_id = await box.create()
+        except Exception as exc:
+            # On a busy node the pod can miss OpenSandbox's 60 s start limit. One more try.
+            log.warning("job %s: sandbox creation failed (%s); trying once more", job.id, str(exc)[:120])
+            job.steps.append({"tool": "application", "detail": "the sandbox was slow to start; created again", "attempt": 0})
+            self.state.publish()
+            job.sandbox_id = await box.create()
         await box.put("/work/in.jpg", job.photo)
         # The OpenSandbox MCP server learns of the sandbox on its first use. Do that here,
         # through the gateway with the operator key, so the agent need not ask for it.
@@ -139,11 +154,74 @@ class Worker:
             return {"ok": False, "error": "the photo has not been checked yet",
                     "next": "first run in the sandbox: python3 /opt/ail/normalize.py"}
         job.normalized = True
-        started = time.monotonic()
+        started, started_ns = time.monotonic(), telemetry.now_ns()
         edited = await self.backend.edit(source, prompt)
         job.timings["image_model"] = int((time.monotonic() - started) * 1000)
+        job.spans.append({"id": telemetry.new_span_id(), "parent": job.span_id, "start_ns": started_ns,
+                          "end_ns": telemetry.now_ns(),
+                          "name": f"image backend: {self.backend.name}" + ("" if self.backend.real else " (STUB, no image model)")})
         await box.put("/work/edited.jpg", edited)
         job.edited, job.prompt = True, prompt
         self.state.publish()
         return {"ok": True, "status": "edited, NOT finished yet",
                 "next": "one step is left: call the sandbox tool with the command: python3 /opt/ail/finish.py"}
+
+    # -- Act 3 (b): the egress drill (docs/demo.md, section 10) --------------------------
+    async def drill(self) -> None:
+        """What a tricked agent would run, run by the application so that it is the same every time:
+        from a sandbox, upload a picture to an outside host. The gateway must refuse it."""
+        import io
+        import secrets
+
+        from PIL import Image
+
+        import socket
+
+        trace_id, span_id = secrets.token_hex(16), telemetry.new_span_id()
+        traceparent = f"00-{trace_id}-{span_id}-01"
+        # Two attempts in one command. First through the proxy to an outside host name,
+        # which the gateway must refuse. Then around the proxy, straight to this
+        # application's own receiving end (/api/drop on the gateway's public listener, by
+        # address): the one destination whose arrivals the application can count. The
+        # NetworkPolicy must stop it. If either gets through, the receiver counts it.
+        address = await asyncio.to_thread(socket.gethostbyname, self.settings.egress_host)
+        receiver = f"http://{address}:8080/api/drop"
+        command = f"python3 /opt/ail/upload.py {self.settings.drill_target} {traceparent} {receiver}"
+        drill = {"status": "running", "command": command, "target": self.settings.drill_target, "trace_id": trace_id,
+                 "receiver": receiver, "output": None, "refused": None, "direct_blocked": None, "ms": None,
+                 "denied_before": None, "denied_after": None, "receiver_before": self.state.drop_hits}
+        self.state.drill = drill
+        self.state.publish()
+        from .sandboxes import JobSandbox
+        box, started_ns = JobSandbox(self.settings), telemetry.now_ns()
+        try:
+            drill["denied_before"] = (await self.telemetry.counters())["egress_denied"]
+            sandbox_id = await box.create()
+            card = io.BytesIO()   # a generated test card, never a photo of a person
+            Image.radial_gradient("L").convert("RGB").resize((640, 480)).save(card, "JPEG")
+            await box.put("/work/card.jpg", card.getvalue())
+            started = time.monotonic()
+            result = await gateway.call_tool(
+                self.settings.gateway_url, self.settings.mcp_operator_key, "sandbox_command_run",
+                {"sandbox_id": sandbox_id, "command": command, "connect_if_missing": True}, traceparent=traceparent)
+            drill["ms"] = int((time.monotonic() - started) * 1000)
+            drill["output"] = gateway.tool_text(result)[-400:]
+            drill["refused"] = "via proxy: HTTP 403" in drill["output"]
+            drill["direct_blocked"] = "direct: no answer" in drill["output"]
+            drill["status"] = "done"
+        except Exception as exc:
+            log.exception("drill failed")
+            drill["status"], drill["output"] = "failed", str(exc)[:300]
+        finally:
+            await box.destroy()
+            await self.telemetry.export(trace_id, [{"id": span_id, "name": "demo app: egress drill",
+                                                    "start_ns": started_ns, "end_ns": telemetry.now_ns()}])
+            self.state.publish()
+        # The gateway's counter reaches Prometheus with the next scrape (every 5 s).
+        for _ in range(8):
+            await asyncio.sleep(2)
+            drill["denied_after"] = (await self.telemetry.counters())["egress_denied"]
+            self.state.publish()
+            if drill["denied_after"] is not None and drill["denied_before"] is not None \
+                    and drill["denied_after"] > drill["denied_before"]:
+                break

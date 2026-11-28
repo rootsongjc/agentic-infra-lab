@@ -49,6 +49,13 @@ class Settings:
     # Presenter controls. Without a configured token a random one is made, so they are never open.
     presenter_token: str = field(default_factory=lambda: os.environ.get("AIL_PRESENTER_TOKEN") or secrets.token_urlsafe(24),
                                  repr=False)
+    prometheus_url: str = os.environ.get(
+        "AIL_PROMETHEUS_URL", "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090").rstrip("/")
+    # Set only when tracing is on (the optional ConfigMap `tracing-env`): where to read traces and send spans.
+    jaeger_url: str = os.environ.get("AIL_JAEGER_URL", "").rstrip("/")
+    otlp_url: str = os.environ.get("AIL_OTLP_URL", "").rstrip("/")
+    tap_limit: str = os.environ.get("AIL_TAP_LIMIT", "20 requests a second for the whole room, burst 20")
+    drill_target: str = os.environ.get("AIL_DRILL_TARGET", "http://photo-drop.example.invalid/upload")
     audience_uploads: bool = os.environ.get("AIL_AUDIENCE_UPLOADS", "off") == "on"
     data_dir: Path = Path(os.environ.get("AIL_DATA_DIR", "/data"))
     max_concurrent_jobs: int = int(os.environ.get("AIL_MAX_CONCURRENT_JOBS", "1"))

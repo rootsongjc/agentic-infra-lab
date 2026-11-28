@@ -3,8 +3,8 @@
 The demo application: the phone page, the big-screen page, a job queue and the agent
 loop. One of the two pieces of first-party code the design allows
 ([`../../docs/demo.md`](../../docs/demo.md), section 6). This is the reduced demo for
-the Local option: Act 1 (the group photo) works end to end; the guardrail and trace
-views of Act 3 are placeholders.
+the Local option: Act 1 (the group photo) and Act 3 (the rate limit, the blocked egress,
+the trace of one request). How to run it as a show: [`../../docs/runbook.md`](../../docs/runbook.md).
 
 ## What a job does
 
@@ -27,6 +27,28 @@ The application does not trust the agent's own account. A job is done only if
 `edit_image` really produced a picture; otherwise the agent gets one more attempt, and
 then the job fails. If the agent skips the last step, the application runs it and the
 screen says so.
+
+## Act 3
+
+- **Rate limit.** `/api/tap` counts and does nothing else; the gateway limits the route.
+  The screen shows the gateway's own counters, read through Prometheus (passed, and
+  rejected with 429), beside what reached the application and what the phones counted.
+- **Blocked egress.** A drill the presenter starts: the application creates a sandbox,
+  puts a generated test card in it and, with the `operator` key, runs two upload
+  attempts through the gateway's tool endpoint, as a tricked agent would: through the
+  proxy to an outside host name, which the gateway must refuse, and around the proxy
+  straight to the application's own receiving end (`/api/drop`), which the
+  `NetworkPolicy` must stop. The screen shows the command, the answers as the tool
+  result carries them, the gateway's counter of refused egress requests before and
+  after, and how many requests arrived at that receiving end, which must be none.
+- **Trace.** The application sends its own spans of a job (the job, its stages, the image
+  backend) to Jaeger under the job's trace id, which is also the parent the harness
+  sends with every model and tool call. The screen draws the hops that matter out of the
+  trace: 13 rows of 41 spans in a run. With tracing off it shows the application's stage
+  timings and says that they are not a trace.
+
+Prometheus and Jaeger are read with a fixed list of queries
+([`ail_demo/telemetry.py`](ail_demo/telemetry.py)); there is no free-form query endpoint.
 
 ## The image-editing backend
 
@@ -70,10 +92,11 @@ ail_demo/agent.py       the harness: profile patch, system prompt, one runtime p
 ail_demo/sandboxes.py   one sandbox per job (OpenSandbox SDK)
 ail_demo/gateway.py     the application's own MCP call through the gateway (operator key)
 ail_demo/imaging/       the backend interface, the stub, the adapters
+ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application's own spans
 ail_demo/web.py         pages and API on 8080
 ail_demo/main.py        entry point; the MCP tool on 8081
 ail_demo/static/        phone.html, screen.html
-sandbox/                normalize.py and finish.py, which run inside the sandbox
+sandbox/                normalize.py, finish.py and upload.py (the drill), which run inside the sandbox
 tests/                  no cluster, no model, no network
 ```
 

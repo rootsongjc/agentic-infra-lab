@@ -10,10 +10,21 @@
     <div id="stub" class="banner" hidden>STUB image backend: no image model was called. The picture is a local placeholder transformation.</div>
     <div class="grid"><div><img id="result" class="result" hidden alt="AI-edited result"><p class="note" id="waiting">The result appears here.</p></div>
       <div><ol class="steps" id="steps"></ol><p class="note" id="prompt"></p><p class="note" id="source"></p></div></div></section>
-  <section id="guardrails" hidden><h1>Guardrails</h1><p class="note">Not wired in this build.</p></section>
-  <section id="trace" hidden><h1>Trace</h1><p class="note">Not wired in this build.</p></section>
+  <section id="guardrails" hidden><h1>Guardrails at the gateway</h1><div class="grid" style="grid-template-columns:1fr 1fr">
+    <div class="panel"><h2>Rate limit on the tap route</h2><p class="note" id="limit"></p>
+      <div class="big"><span class="ok" id="g-passed">-</span> passed</div><div class="big"><span class="bad" id="g-limited">-</span> rejected with 429</div>
+      <p class="note" id="g-source"></p>
+      <p class="note">Reached the application: <b id="a-taps">0</b>. Rejections counted by the phones themselves: <b id="p-rejected">0</b>.</p></div>
+    <div class="panel"><h2>Egress from a sandbox</h2><p class="note" id="d-idle">The drill has not run.</p>
+      <div id="d-body" hidden><p class="note">A sandbox tries to upload a test card (never a photo of a person): through the proxy to an outside host, then around the proxy.</p><pre id="d-command"></pre>
+        <p class="note">Answer, as the tool result carries it:</p><pre id="d-output"></pre><div class="big" id="d-verdict"></div>
+        <p class="note">Gateway's counter of refused egress requests: <b id="d-before">-</b> &rarr; <b id="d-after">-</b> <span id="d-lag"></span></p>
+        <p class="note">Arrived at the receiving end the second attempt aimed at, around the proxy: <b id="d-received">0</b> (counted by the demo application)</p>
+        <p class="note">The gateway refused it. Behind the gateway, a network policy makes sure there is no way around it.</p></div></div>
+  </div></section>
+  <section id="trace" hidden><h1>One request, one trace</h1><p class="note" id="t-source"></p><div id="waterfall"></div></section>
 </main>
-<div class="keys">1 vote · 2 stage · 3 guardrails · 4 trace</div>
+<div class="keys">1 vote · 2 stage · 3 guardrails · 4 trace (d drill, j job)</div>
 <script type="module">
 import { connect, post, STAGES, TOOLS, el } from "/static/common.js";
 const $ = (id) => document.getElementById(id);
@@ -48,7 +59,56 @@ function paint(state) {
   $("result").hidden = !job.image; $("waiting").hidden = !!job.image;
   if (job.image && !$("result").src.endsWith(job.image)) $("result").src = job.image;
 }
-connect(paint);
+const number = (value) => value == null ? "no data" : Math.round(value);
+let state = null, tracePainted = null, traceSettled = 0;
+async function pollGuardrails() {
+  if (state?.view !== "guardrails") return;
+  const response = await fetch("/api/guardrails"); if (!response.ok) return;
+  const counters = await response.json();
+  $("g-passed").textContent = number(counters.tap_passed); $("g-limited").textContent = number(counters.tap_limited);
+  $("g-source").textContent = `Source: ${counters.source}.`;
+}
+setInterval(pollGuardrails, 2000);
+function paintGuardrails(next) {
+  $("limit").textContent = `Limit in force: ${next.tap_limit}.`;
+  $("a-taps").textContent = next.taps; $("p-rejected").textContent = next.phone_rejected;
+  const drill = next.drill; $("d-idle").hidden = !!drill; $("d-body").hidden = !drill; if (!drill) return;
+  $("d-command").textContent = drill.command; $("d-output").textContent = drill.output ?? "running...";
+  const received = next.drop_hits - drill.receiver_before;
+  const held = drill.refused && drill.direct_blocked && received === 0;
+  $("d-verdict").textContent = drill.status === "running" ? "" : drill.status === "failed" ? "The drill itself failed." : held ? "Refused by the gateway (403); no way around it" : "SOMETHING GOT OUT: the guardrail failed";
+  $("d-verdict").className = "big " + (held ? "ok" : "bad");
+  $("d-before").textContent = number(drill.denied_before); $("d-after").textContent = number(drill.denied_after);
+  $("d-lag").textContent = drill.denied_after == null ? "(waiting for the next scrape)" : "(Prometheus)";
+  $("d-received").textContent = received;
+}
+async function paintTrace(next) {
+  const subject = next.drill && next.drill.status !== "running" && tracePick === "drill" ? next.drill : next.job;
+  if (!subject || next.view !== "trace") return;
+  const key = subject.trace_id + subject.status;
+  if (tracePainted?.key === key && traceSettled >= 2) return;
+  const response = await fetch(`/api/trace/${subject.trace_id}`); if (!response.ok) return;
+  const { source, rows, spans } = await response.json();
+  // Spans reach Jaeger a little after the job ends. Settled: the same real trace twice in a
+  // row. A timing fallback or a growing trace is asked for again by the timer below.
+  const same = tracePainted?.key === key && tracePainted.spans === spans && source === "trace";
+  traceSettled = same ? traceSettled + 1 : 0;
+  tracePainted = { key, spans };
+  if (same) return;
+  const total = Math.max(1, ...rows.map((row) => row.start + row.ms));
+  $("t-source").textContent = `${tracePick === "drill" && subject === next.drill ? "The egress drill" : "The last job"}: ${Math.round(total)} ms. Source: ${source === "trace" ? `Jaeger, through the demo application; ${rows.length} of the trace's ${spans} spans shown, the tool session's housekeeping is hidden` : source}. Press d for the drill, j for the job.`;
+  $("waterfall").replaceChildren(...rows.map((row) => {
+    const line = el("div", null, "span"); const bar = el("div", null, "bar");
+    bar.style.marginLeft = `${100 * row.start / total}%`; bar.style.width = `${Math.max(0.3, 100 * row.ms / total)}%`;
+    if (row.status.startsWith("4") || row.status.startsWith("5")) bar.style.background = "var(--bad)";
+    else if (row.service === "demo-app") bar.style.background = "var(--ok)";
+    const track = el("div"); track.append(bar);
+    line.append(el("div", `${row.service === "demo-app" ? "" : "gateway: "}${row.name}${row.status ? " [" + row.status + "]" : ""}`, "name"), track, el("div", `${Math.round(row.ms)} ms`, "ms")); return line; }));
+}
+setInterval(() => { if (state?.view === "trace") paintTrace(state); }, 3000);
+let tracePick = "job";
+document.addEventListener("keydown", (event) => { if (event.key === "d") tracePick = "drill"; if (event.key === "j") tracePick = "job"; tracePainted = null; if (state) paintTrace(state); });
+connect((next) => { state = next; paint(next); paintGuardrails(next); paintTrace(next); pollGuardrails(); });
 </script>
 </body>
 </html>

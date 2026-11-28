@@ -42,7 +42,7 @@ help:
 	@echo "               CHANGES THE CLUSTER. Run once in a local probe; unvalidated on the"
 	@echo "               cloud target. See hack/deploy-kagent.sh."
 	@echo "  verify       Check that every layer is healthy            [local only]"
-	@echo "  demo         Run the live photo-editing demo              [not implemented]"
+	@echo "  demo         Check the stack and open the demo's entry on this machine [local only]"
 	@echo "  benchmark    Run the experiments and collect metrics      [not implemented]"
 	@echo "  destroy      Tear everything down                         [local only]"
 	@echo ""
