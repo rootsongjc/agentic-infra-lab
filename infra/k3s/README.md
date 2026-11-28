@@ -17,3 +17,8 @@ profiles do not need them.
 
 Status: planned. There are no install scripts or configuration yet. The intended K3s
 flags and node labels are described in [`../../docs/design.md`](../../docs/design.md).
+
+**In the `full` profile the GPU node is tainted** at bootstrap,
+`kubectl taint node gpu-0 nvidia.com/gpu=present:NoSchedule`, so that Agent Substrate's
+node agent, whose chart has no node selector, never runs there (owner decision,
+2026-11-28). The GPU workloads tolerate the taint.

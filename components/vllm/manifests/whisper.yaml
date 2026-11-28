@@ -33,6 +33,13 @@ spec:
       runtimeClassName: nvidia
       nodeSelector:
         gpu: "on"
+      # gpu-0 is tainted in the `full` profile so that pods which do not ask for it stay
+      # off the GPU node, first of all Agent Substrate's node agent (docs/design.md 3.10a).
+      # Harmless where the node has no taint.
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
       terminationGracePeriodSeconds: 60
       containers:
         - name: modelserver
