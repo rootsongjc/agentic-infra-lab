@@ -9,6 +9,8 @@ Design documentation.
 - [deployment-options.md](deployment-options.md): the two options, Local (Mac Mini) and
   Cloud (Vultr): per layer what is real, simulated, substituted or absent; the Local
   memory budget; the Cloud GPU budget with the image model; the local feasibility probe.
+- [local.md](local.md): running the Local option: the `make` targets, optional settings,
+  what `make verify` checks, what is missing, and what was observed.
 - [sandbox-options.md](sandbox-options.md): the runtime under the sandbox (Kata, gVisor,
   runc) and the sandbox manager (OpenSandbox, agent-sandbox) compared, with a
   recommendation and the open decisions.
@@ -27,5 +29,6 @@ Design documentation.
 - [roadmap.md](roadmap.md): the P0/P1/P2 phases.
 
 Status: describes the planned design, checked on paper and by an offline render
-(`make virtual-test`). Nothing here has been deployed. The only executed checks are the
-one-off local feasibility probes recorded in `deployment-options.md`, section 9.
+(`make virtual-test`). Nothing has been deployed on the cloud target. The Local option
+can be brought up (`local.md`); the other executed checks are the one-off local
+feasibility probes recorded in `deployment-options.md`, section 9.

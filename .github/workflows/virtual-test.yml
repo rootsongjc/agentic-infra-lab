@@ -30,6 +30,11 @@ jobs:
       - name: Install PyYAML
         run: python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --user pyyaml
 
+      # The Local option's scripts need a Mac with OrbStack and cannot run here; this
+      # catches syntax errors and a pin that the scripts read but versions.yaml lacks.
+      - name: Check the Local option's scripts
+        run: ./hack/local/selfcheck.sh
+
       - name: Run virtual test
         run: make virtual-test VIRTUAL_TEST_ARGS="--report virtual-test-report.txt"
 
