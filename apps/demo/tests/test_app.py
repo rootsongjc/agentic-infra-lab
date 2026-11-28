@@ -143,3 +143,25 @@ def test_tool_step_reads_harness_events():
                                            "arguments": json.dumps({"sandbox_id": "s", "command": "python3 /opt/ail/normalize.py"})}}
     assert agent.tool_step(event) == {"tool": "sandbox_command_run", "detail": "python3 /opt/ail/normalize.py"}
     assert agent.tool_step({"type": "assistant/message", "data": {}}) is None
+
+
+def test_image_tool_finds_the_job_it_is_called_for(tmp_path):
+    """With several jobs running the tool needs the job id; with one, as in Local, it does not."""
+    from ail_demo.worker import Worker
+
+    class Box:
+        async def get(self, path):
+            return None   # not normalised yet: the tool answers before touching any backend
+
+    conf = settings(tmp_path)
+    state = State(conf)
+    worker = Worker.__new__(Worker)
+    worker.settings, worker.state, worker.sandboxes = conf, state, {}
+    first = state.submit("a", "x", None, b"p", presenter=True)
+    second = state.submit("b", "x", None, b"p", presenter=True)
+    first.status = "running"
+    worker.sandboxes = {first.id: Box(), second.id: Box()}
+    assert "not been checked" in asyncio.run(worker.edit_image("p"))["error"]          # one job: found without an id
+    second.status = "running"
+    assert "job_id" in asyncio.run(worker.edit_image("p"))["error"]                     # two jobs: an id is needed
+    assert "not been checked" in asyncio.run(worker.edit_image("p", second.id))["error"]

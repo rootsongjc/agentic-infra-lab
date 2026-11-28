@@ -10,12 +10,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from typing import TYPE_CHECKING
 
 from . import agent, gateway
 from .config import Settings
 from .imaging import ImageBackend
-from .sandboxes import JobSandbox
 from .state import Job, State
+
+if TYPE_CHECKING:   # imported where it is used, so this module loads without the OpenSandbox SDK
+    from .sandboxes import JobSandbox
 
 log = logging.getLogger("ail.worker")
 MAX_ATTEMPTS = 2
@@ -46,6 +49,7 @@ class Worker:
     async def run_job(self, job: Job) -> None:
         job.status = "running"
         job.backend, job.backend_real = self.backend.name, self.backend.real
+        from .sandboxes import JobSandbox
         box = JobSandbox(self.settings)
         self.sandboxes[job.id] = box
         try:
@@ -79,10 +83,23 @@ class Worker:
 
         while job.attempts < MAX_ATTEMPTS and not job.edited:
             job.attempts += 1
-            await asyncio.wait_for(
-                asyncio.to_thread(agent.run, self.settings, job.id, job.traceparent, job.instruction,
-                                  job.sandbox_id, on_step),
-                timeout=self.settings.agent_timeout_seconds)
+            handle: dict = {}
+            running = asyncio.create_task(asyncio.to_thread(
+                agent.run, self.settings, job.id, job.traceparent, job.instruction, job.sandbox_id, on_step, handle))
+            done, _ = await asyncio.wait({running}, timeout=self.settings.agent_timeout_seconds)
+            if not done:
+                # Cancelling the task would leave the thread and the runtime alive, still
+                # calling tools while the next job runs. Close the runtime, which ends its
+                # process, and wait for the thread to come back before the job lets go.
+                if "harness" in handle:
+                    await asyncio.to_thread(handle["harness"].close)
+                await asyncio.wait({running}, timeout=30)
+                if not running.done():
+                    log.error("job %s: the harness thread did not end after its runtime was closed", job.id)
+                else:
+                    running.exception()   # retrieved, so it is not reported as never read
+                raise TimeoutError(f"the agent did not finish in {self.settings.agent_timeout_seconds:.0f} s")
+            running.result()
         if not job.edited:
             raise RuntimeError("the agent finished without calling the image tool")
 
@@ -108,10 +125,14 @@ class Worker:
 
     # -- the image tool, called by the agent through the gateway -------------------------
     async def edit_image(self, prompt: str, job_id: str | None = None) -> dict:
+        # The gateway's key identifies the agent, not the job (docs/demo.md, section 3), so
+        # the job comes with the call. With one job running, as in the Local option, a
+        # missing or mistyped id still finds it; with several, it has to be right.
         running = self.state.running()
         job = next((j for j in running if j.id == job_id), None) or (running[0] if len(running) == 1 else None)
         if job is None:
-            return {"ok": False, "error": "no job is running" if not running else "several jobs are running: pass job_id"}
+            return {"ok": False, "error": "no job is running" if not running
+                    else "several jobs are running: call again with the job_id from your instructions"}
         box = self.sandboxes.get(job.id)
         source = await box.get("/work/normalized.jpg") if box else None
         if source is None:

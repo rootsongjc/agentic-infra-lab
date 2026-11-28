@@ -18,13 +18,14 @@ def tool_app(worker: Worker):
     server = MCPServer("image", instructions="Edits the current job's photo with the image model.")
 
     @server.tool()
-    async def edit_image(prompt: str) -> dict:
-        """Edit the photo of the current job with the image model.
+    async def edit_image(prompt: str, job_id: str = "") -> dict:
+        """Edit the photo of a job with the image model.
 
         prompt: one precise English sentence describing the edited picture.
+        job_id: the job_id from your instructions.
         The photo must have been checked in the sandbox first.
         """
-        return await worker.edit_image(prompt)
+        return await worker.edit_image(prompt, job_id or None)
 
     return server.streamable_http_app(stateless_http=True, json_response=True, host="0.0.0.0")
 

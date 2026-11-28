@@ -31,7 +31,8 @@ let mine = null, presenter = false;
 const info = await (await fetch("/api/state" + location.search)).json();
 presenter = info.presenter;
 $("presenter").hidden = !presenter;
-const say = async (response) => { if (!response.ok) alert((await response.json().catch(() => ({}))).error || response.status); return response; };
+// Takes the pending request: reports a refusal to the presenter and hands the response on.
+const say = async (pending) => { const response = await pending; if (!response.ok) alert((await response.json().catch(() => ({}))).error || response.status); return response; };
 for (const theme of info.themes) {
   const button = el("button", theme.label); button.dataset.theme = theme.id;
   button.onclick = async () => { mine = theme.id; await post("/api/vote", { theme: theme.id }); paint(); };
