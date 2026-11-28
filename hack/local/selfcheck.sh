@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 for f in *.sh; do bash -n "$f"; done
-python3 -m py_compile deploy.py verify.py
+python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' deploy.py verify.py
 python3 - <<'PY'
 import re, sys, pathlib, yaml
 versions = yaml.safe_load(pathlib.Path("../../versions.yaml").read_text())
