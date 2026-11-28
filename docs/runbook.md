@@ -15,7 +15,7 @@ the owner has to do".
 | | What the room sees | What the presenter does | Observed on the Mac Mini |
 | --- | --- | --- | --- |
 | Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook, over Tailscale | Check: about 3 s; with `--job`, 25 s (on the Mac itself) |
-| Act 1 | The job's steps, then the room photo beside the edited one | His phone: take the room photo, then "Start:" with the theme he chooses | Upload to result: 14 to 29 s with the stub. With the real provider: unknown until a key exists; the provider's page gives no figure |
+| Act 1 | The job's steps, then the room photo beside the edited one | His phone: take the room photo, then "Start:" with the theme he chooses | Upload to result: 14 to 29 s with the stub. With Alibaba Model Studio (2026-11-29, pictures without people): 24 to 39 s, of which the image model 4 to 5 s |
 | Act 3 a | Passed and rejected counters | Screen key `3`; his phone: "Send 200 taps at once" | 200 requests at once: 40 passed, 160 answered 429 |
 | Act 3 b | The command, the gateway's `403`, its counter going up, a second attempt around the proxy that gets no connection, the receiver at 0 | Phone: "Start the egress drill" | Refused at once; the attempt around the proxy gives up after 4 s; counter on screen after the next scrape, at most about 5 s |
 | Act 3 c | A waterfall of the last job | Screen key `4` (`d` shows the drill's trace, `j` the job's) | 13 rows out of the trace's 41 spans |
@@ -28,8 +28,11 @@ comes from the presenter's phone, which is the camera fallback the design alread
 **What the picture is.** The owner chose Alibaba Model Studio (Bailian) for the image
 step (2026-11-29): it edits the room photo itself, so the room sees itself, changed as
 the theme asks. The screen shows the photo beside the result and labels the result
-"AI-edited". Not real yet: **without a key the image step is a stub**, and the screen
-and the picture both say that. Nothing was ever run against the provider
+"AI-edited". **Without a key the image step is a stub**, and the screen and the picture
+both say that. The provider was run on 2026-11-29 with pictures without people: it
+answers in 4 to 5 s, and a style theme keeps the picture while the "everyone" themes
+invented people where there were none; with a real group photo it has not been tried,
+and that rehearsal is the owner's
 ([`../apps/demo/README.md`](../apps/demo/README.md), "The image step"). Zhipu was chosen
 for a few hours before that and set aside, because its image API takes no input image
 and so cannot edit a photo; its backend stays in the code as an option that is not used.
@@ -225,5 +228,18 @@ showed the photo beside the result, labelled "AI-edited", without the re-imagini
 banner. The 4 s of "image model" in those jobs is the stand-in's own delay and says
 nothing about the provider.
 
-Not run: Alibaba Model Studio or any other image provider; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
+On 2026-11-29 with **the real provider** (Alibaba Model Studio, the owner's key, 13
+billed pictures, none with people), Local option, tracing on, 127.0.0.1 only: two calls
+outside the cluster (3.9 and 3.7 s); ten stage jobs across the three themes and four
+pictures, nine done at the first attempt in 24 to 39 s, among them the following; `make verify` failed once on
+its stage job (the result's host name did not resolve in the cluster, twice, after the
+provider had answered) and passed, 12 of 12 with 2 skipped, after the download was made
+to retry; `hack/preshow.sh --job`: `GO`, job done in 37 s; 200 taps at once: 53 passed,
+147 answered 429, the gateway's counters the same; the egress drill: refused by the
+gateway with 403, the direct attempt blocked, the counter up by one; the job's trace: 43
+spans, with the image call as the application's own span. The key was passed by
+environment to `make deploy` and lived only in the cluster Secret, which went with the
+machine.
+
+Not run: a photo of people; any image provider other than Alibaba Model Studio; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
 provider; a photo of people; a full show from start to end in one go; the recorded run.

@@ -102,8 +102,9 @@ went, including whether the image backend was the stub.
 
 - **The image step is the stub** until a key is in `.env.local`. The owner chose Alibaba
   Model Studio (Bailian), which edits the photo itself; with a key it is what runs
-  ([`apps/demo/README.md`](../apps/demo/README.md), "The image step"). Nothing has been
-  run against it or any other provider. With a provider the
+  ([`apps/demo/README.md`](../apps/demo/README.md), "The image step"). It was
+  run against the provider on 2026-11-29 with pictures without people; a photo of
+  people has not been tried. With a provider the
   key sits in the application, a deliberate and temporary deviation from the design
   ([`design.md`](design.md), section 10).
 - **PowerContext is skipped.** It has no published image, and building it on arm64 has

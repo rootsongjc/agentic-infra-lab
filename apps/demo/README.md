@@ -56,16 +56,16 @@ Prometheus and Jaeger are read with a fixed list of queries
 
 One interface, `edit(image, prompt) -> image` ([`ail_demo/imaging/`](ail_demo/imaging/)),
 selected by `AIL_IMAGE_BACKEND`. **The owner chose Alibaba Model Studio (Bailian), the
-`dashscope` backend, on 2026-11-29: it edits the photo itself. No key has been given for
-it yet, no paid call was made, and no backend has ever been run against its provider.**
-With a key and nothing else configured, `dashscope` runs; without a key, the stub.
+`dashscope` backend, on 2026-11-29: it edits the photo itself. It has been run against
+the provider with pictures without people (below); a photo of people has not been
+tried.** No other backend has ever been run against its provider. With a key and nothing else configured, `dashscope` runs; without a key, the stub.
 Whatever runs, the big screen shows the photo and the result side by side and says what
 the result is.
 
 | Backend | What the result is | What it is | Evidence |
 | --- | --- | --- | --- |
 | `stub` (no key) | **Not an image model** | A local recolouring with the banner "STUB: no image model was called". No network, no key | Runs |
-| `dashscope` (with a key) | **An edit of the photo** | Alibaba Model Studio, Qwen-Image-Edit. Default model `qwen-image-2.0` | Read twice against the [official API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api), held by a unit test; run in the cluster against a stand-in server only. Never called |
+| `dashscope` (with a key) | **An edit of the photo** | Alibaba Model Studio, Qwen-Image-Edit. Default model `qwen-image-2.0` | Read twice against the [official API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api), held by unit tests; **run against the provider on 2026-11-29** (13 pictures, none with people) |
 | `ark` | An edit of the photo | Volcengine Ark, Doubao Seedream 4.0. Default model `doubao-seedream-4-0-250828` | Read against the [official API reference](https://www.volcengine.com/docs/82379/1541523), held by a unit test. The model id comes from third-party copies of that page. Never called |
 | `zhipu` | **A re-imagining, not an edit** | Zhipu's vision model describes the photo; `glm-image` draws a new picture from the description | Request shapes read against the official documentation on 2026-11-29 and held by unit tests; run in the cluster against a stand-in server only. Never called |
 | `gateway` | An edit of the photo | OpenAI-shaped `/v1/images/edits` through Agentgateway (the `image-edit` route), which holds the key | Written from the API shape; not re-checked; never called |
@@ -79,8 +79,10 @@ same people, changed as the theme asks. On screen its result is labelled "AI-edi
 
 What the [official API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api)
 says, read on 2026-11-29 (twice; the second time fact by fact from the page itself), and
-what the adapter does with it. **Evidence status of every row: verified by reading the
-official page; not verified by a call.**
+what the adapter does with it. **Evidence status: every row verified by reading the
+official page; the rows on endpoint, key, sync, request, how the photo is passed, output
+and what comes back also confirmed by real calls on 2026-11-29 (below). Watermark and
+prompt rewriting were only ever sent as off; the limits and the price were not tested.**
 
 | | The reference says | The adapter |
 | --- | --- | --- |
@@ -97,14 +99,37 @@ official page; not verified by a call.**
 | Prompt rewriting | `prompt_extend`, **on** by default | Sent as off, so that the prompt is the one the agent wrote. Worth trying both once a key exists |
 | Price | "Billed per picture produced"; failed calls are not billed | One picture a job |
 
-Not known without a call: whether the existing address accepts a new account's key or the
-per-workspace one is required; latency; how well it keeps people recognisable in a room
-photo; what it does with a prompt or a photo it objects to; the price.
+**What the calls showed** (2026-11-29, 13 billed pictures, test pictures without
+people; the owner's key, used with his permission):
 
-The pipeline ran in the cluster against **a stand-in server in the provider's place**
-(a small server on the Mac that takes the documented request and returns the same
-picture, solarised and stamped "STAND-IN"; it is not in the repository). That shows the
-wiring and the screen. It shows nothing about the provider. Details in "Observed".
+- **The existing address accepts the key**, and the request and the answer are as read:
+  HTTP 200, `output.choices[0].message.content[0].image`, a signed URL of a PNG on
+  `dashscope-0484.oss-accelerate.aliyuncs.com`, `usage` with `image_count: 1` and the
+  output's width and height. No workspace address was needed.
+- **Latency:** the provider answered in 3.6 to 4.8 s in all 13 calls; the download took
+  0.1 to 0.2 s (a PNG of 1.3 to 1.4 MB).
+- **Output size:** 1248x832 for a 3:2 photo, 1184x896 for 4:3, 1024x1024 for a square.
+- **Faithfulness depends on the prompt.** A style prompt (ink-wash) keeps the picture:
+  the layout, every object's place and colour, and the text on the screen in the drawn
+  room, letter for letter; the road photo stayed the same road. A prompt about
+  "everyone" on a picture with no people makes the model **invent people**: on the
+  drawn room it added a dozen figures and kept the room ("fly"), or kept the wall and
+  replaced the floor and chairs with the moon ("astronauts on the moon"); on the road
+  and the abstract picture it replaced the whole scene. What it does with real people
+  in a real room is still not known: these pictures had none, on purpose.
+- **Refusals, content policy:** none seen in 13 calls with harmless pictures and
+  prompts. Nothing was done to provoke one.
+- **Price:** not shown in the answer, and the console was not looked at. The page says
+  "billed per picture produced".
+- **One failure, not the provider's:** in one job the name of the result's host did not
+  resolve in the cluster, twice within 20 s, after the provider had answered both
+  times, so two paid pictures were lost and the job failed. The name resolved from the
+  same pod minutes later and the cause was not established. The download is now tried
+  four times over 7 s before a paid picture is given up, and the error names the host.
+- **Signed URLs** of results were being written to the application's log by the HTTP
+  library; that is off now.
+- Not tried: `prompt_extend` on, `qwen-image-2.0-pro`, the per-workspace address, a
+  larger `size`.
 
 ### Zhipu: looked at, built, and set aside
 
@@ -312,5 +337,10 @@ the agent. One job is one trace in Jaeger (36 spans). The application's pod
 used about 480 Mi. With a stand-in in
 Alibaba Model Studio's place (2026-11-29): the default selection, the documented
 request, the PNG through the last step and the edit view on the screen, in two jobs
-([`../../docs/runbook.md`](../../docs/runbook.md), "What was run"). Not observed: a real image provider, a photo of people, real phones
+([`../../docs/runbook.md`](../../docs/runbook.md), "What was run"). With the real provider
+(2026-11-29, tracing on, pictures without people): ten stage jobs, nine done at the
+first attempt in 24 to 39 s (sandbox 5 to 14 s, agent 17 to 24 s, of which the image
+model 3.8 to 4.8 s), one failed on the download described under "What the calls
+showed", before the fix; at least one needed the reminder; one job is one
+trace (43 spans) with the application's "image backend: dashscope" span in it. Not observed: a photo of people, real phones
 on a network, more than one job waiting, anything over a longer time.
