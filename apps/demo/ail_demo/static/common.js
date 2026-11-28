@@ -1,0 +1,25 @@
+// Shared by the phone page and the big screen: one WebSocket, the latest state, reconnects.
+export function connect(onState) {
+  let delay = 500;
+  const open = () => {
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    ws.onopen = () => { delay = 500; };
+    ws.onmessage = (event) => onState(JSON.parse(event.data));
+    ws.onclose = () => { setTimeout(open, delay); delay = Math.min(delay * 2, 5000); };
+  };
+  open();
+}
+export const post = (path, body) => fetch(path, body instanceof FormData ? { method: "POST", body }
+  : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+export const STAGES = { sandbox: "Sandbox (gVisor) created, photo placed in it", agent: "Agent at work", collect: "Result collected, sandbox deleted" };
+export const TOOLS = { sandbox_command_run: "sandbox", image_edit_image: "image model" };
+export const el = (tag, text, cls) => { const node = document.createElement(tag); if (text != null) node.textContent = text; if (cls) node.className = cls; return node; };
+// Scale a photo to at most 1536 px and re-encode it: a smaller upload, and no EXIF (no GPS position).
+export async function shrink(file, max = 1536) {
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+}

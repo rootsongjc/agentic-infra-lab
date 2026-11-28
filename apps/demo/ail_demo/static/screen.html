@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>Agentic Infra Lab: big screen</title><link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="screen">
+<main>
+  <section id="vote"><h1>Vote for a theme</h1><div id="bars"></div><p class="note" id="vote-note"></p></section>
+  <section id="stage" hidden><h1 id="stage-title">Stage job</h1>
+    <div id="stub" class="banner" hidden>STUB image backend: no image model was called. The picture is a local placeholder transformation.</div>
+    <div class="grid"><div><img id="result" class="result" hidden alt="AI-edited result"><p class="note" id="waiting">The result appears here.</p></div>
+      <div><ol class="steps" id="steps"></ol><p class="note" id="prompt"></p><p class="note" id="source"></p></div></div></section>
+  <section id="guardrails" hidden><h1>Guardrails</h1><p class="note">Not wired in this build.</p></section>
+  <section id="trace" hidden><h1>Trace</h1><p class="note">Not wired in this build.</p></section>
+</main>
+<div class="keys">1 vote · 2 stage · 3 guardrails · 4 trace</div>
+<script type="module">
+import { connect, post, STAGES, TOOLS, el } from "/static/common.js";
+const $ = (id) => document.getElementById(id);
+const VIEWS = ["vote", "stage", "guardrails", "trace"];
+document.addEventListener("keydown", (event) => { const view = VIEWS[Number(event.key) - 1]; if (view) post("/api/control/view", { view }); });
+function paint(state) {
+  for (const view of VIEWS) $(view).hidden = state.view !== view;
+  const most = Math.max(1, ...Object.values(state.tally));
+  $("bars").replaceChildren(...state.themes.map((theme) => {
+    const row = el("div", null, "row"); const bar = el("div", null, "bar"); bar.style.width = `${100 * state.tally[theme.id] / most}%`;
+    if (state.winner === theme.id) bar.style.background = "var(--ok)";
+    const track = el("div"); track.append(bar); row.append(el("div", theme.label), track, el("div", String(state.tally[theme.id]))); return row; }));
+  const winner = state.themes.find((t) => t.id === state.winner);
+  $("vote-note").textContent = state.vote_open ? `${state.votes} votes. Source: the demo application, in memory.` : winner ? `Winner: ${winner.label} (${state.votes} votes).` : "The vote is not open yet.";
+  const job = state.job; if (!job) return;
+  $("stage-title").textContent = `Stage job: ${job.instruction}`;
+  $("stub").hidden = job.backend_real;
+  $("steps").replaceChildren();
+  for (const [stage, label] of Object.entries(STAGES)) {
+    if (!(stage in job.timings) && job.stage !== stage) continue;
+    const item = el("li", label); item.append(el("span", stage in job.timings ? `${job.timings[stage]} ms` : "...", "ms")); $("steps").append(item);
+    if (stage === "agent") {
+      for (const step of job.steps) $("steps").append(el("li", `${TOOLS[step.tool] ?? step.tool}: ${step.detail}`, "sub"));
+      if ("image_model" in job.timings) { const sub = el("li", `of which image ${job.backend_real ? "model" : "STUB"}`, "sub"); sub.append(el("span", `${job.timings.image_model} ms`, "ms")); $("steps").append(sub); }
+    }
+  }
+  if (job.status === "failed") $("steps").append(el("li", `Failed at ${job.error}`, "bad"));
+  if (job.attempts > 1) $("steps").append(el("li", `The agent needed ${job.attempts} attempts.`, "warn"));
+  if (job.finished_by === "application") $("steps").append(el("li", "The agent skipped the last step; the application labelled the picture.", "warn"));
+  $("prompt").textContent = job.prompt ? `Prompt the agent wrote: "${job.prompt}"` : "";
+  $("source").textContent = `Timings measured by the demo application, not a trace. Jobs at once: ${state.max_concurrent_jobs}. Waiting: ${state.queued}.`;
+  $("result").hidden = !job.image; $("waiting").hidden = !!job.image;
+  if (job.image && !$("result").src.endsWith(job.image)) $("result").src = job.image;
+}
+connect(paint);
+</script>
+</body>
+</html>

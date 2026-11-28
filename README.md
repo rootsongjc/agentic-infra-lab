@@ -10,7 +10,8 @@ in the spirit of "Kubernetes The Hard Way", but for agentic infra.
 > schema-checks them without a cluster. None of it has run on a GPU or on the cloud target.
 > The only executed checks are one-off feasibility probes on a Mac Mini, in throwaway VMs
 > ([`docs/deployment-options.md`](docs/deployment-options.md), section 9). There is no
-> Terraform code, no demo application and no camera tool. Install automation exists for
+> Terraform code and no camera tool. A first demo application exists ([`apps/demo`](apps/demo/)): Act 1 of the demo
+> runs end to end in the Local option, with a stub in place of the image model. Install automation exists for
 > the Local option only: `make provision`, `bootstrap`, `deploy`, `verify` and `destroy`
 > with `PROFILE=local` bring the stack up in an OrbStack machine on a Mac, without
 > PowerContext ([`docs/local.md`](docs/local.md)); and one step for Cloud,
@@ -246,9 +247,8 @@ docs/             Architecture, design, deployment options, sandbox options, dem
                   matrix, roadmap
 ```
 
-The two pieces of first-party code the demo needs, the demo application and the camera
-tool, have no directory yet; `apps/demo/` and `apps/camera/` are proposed
-([`docs/demo.md`](docs/demo.md), section 6).
+The demo application is in [`apps/demo/`](apps/demo/). The camera tool is not written;
+`apps/camera/` is proposed ([`docs/demo.md`](docs/demo.md), section 6).
 
 ## Status
 
@@ -258,10 +258,11 @@ tool, have no directory yet; `apps/demo/` and `apps/camera/` are proposed
 | Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo, second iteration: three acts). Plans, with open decisions for the owner |
 | Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (310 claims: 121 verified by source, 27 by dry-run, 77 by one-off local probes, 38 inferred, 47 unknown) |
 | Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
-| Local option | Feasibility probed on a Mac Mini in throwaway VMs: the whole stack once under Lima with Kata, the sandbox path once under OrbStack with gVisor (now the default), and the gateway side of the three-act demo once under OrbStack (tool calls through the gateway, the rate limit, tracing). Since 2026-11-28 `make provision` to `make verify` bring it up in one OrbStack machine with gVisor ([`docs/local.md`](docs/local.md)); PowerContext is skipped (not built), and the demo application does not exist |
+| Local option | Feasibility probed on a Mac Mini in throwaway VMs: the whole stack once under Lima with Kata, the sandbox path once under OrbStack with gVisor (now the default), and the gateway side of the three-act demo once under OrbStack (tool calls through the gateway, the rate limit, tracing). Since 2026-11-28 `make provision` to `make verify` bring it up in one OrbStack machine with gVisor ([`docs/local.md`](docs/local.md)); PowerContext is skipped (not built). Act 1 of the demo runs there end to end with a stub image backend |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |
 | Infrastructure automation (`provision` to `destroy`), harness configuration | Local: implemented, without PowerContext. Cloud and the harness configuration: planned |
-| Demo application, camera tool, experiments, dashboards | Planned |
+| Demo application | A first version: Act 1 runs end to end in the Local option, with a stub image backend ([`apps/demo`](apps/demo/)). Act 3 views, memory and a real image provider are missing |
+| Camera tool, experiments, dashboards | Planned |
 
 The phases are described in [`docs/roadmap.md`](docs/roadmap.md).
 

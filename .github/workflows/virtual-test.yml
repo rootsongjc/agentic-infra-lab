@@ -35,6 +35,12 @@ jobs:
       - name: Check the Local option's scripts
         run: ./hack/local/selfcheck.sh
 
+      - name: Test the demo application
+        run: |
+          python3 -m venv /tmp/demo-venv
+          /tmp/demo-venv/bin/pip install --quiet -r apps/demo/requirements-test.txt
+          cd apps/demo && /tmp/demo-venv/bin/python -m pytest -q tests
+
       - name: Run virtual test
         run: make virtual-test VIRTUAL_TEST_ARGS="--report virtual-test-report.txt"
 

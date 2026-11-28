@@ -1,0 +1,13 @@
+# The harness and OpenSandbox packages are at the versions versions.yaml pins; the rest are
+# the versions the image was built and run with on 2026-11-28.
+deepseek-harness-sdk==0.2.2rc2
+opensandbox==1.2.1
+opensandbox-mcp==1.2.1
+mcp==2.3.0
+starlette==1.10.0
+uvicorn==0.55.0
+httpx==0.29.0
+python-multipart==0.0.34
+websockets==17.4
+pillow==13.0.0
+pyyaml==6.0.4
