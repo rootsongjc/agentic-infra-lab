@@ -16,11 +16,21 @@ providers:
     provider: OpenAI
     # Served by the in-cluster vLLM replicas behind Agentgateway, not by OpenAI.
     model: "Qwen/Qwen3-4B"
-    # vLLM does not check the key; the Secret holds a placeholder, created at deploy time.
+    # vLLM does not check the key. `kagent install` passes the placeholder it reads from
+    # OPENAI_API_KEY as `providers.openAI.apiKey`, and the chart creates this Secret from it.
     apiKeySecretRef: kagent-openai
     apiKeySecretKey: OPENAI_API_KEY
     config:
       baseUrl: "http://inference-gateway.inference.svc.cluster.local/v1"
+      # `kagent install` sets `responses` here for its default OpenAI model. vLLM behind
+      # the gateway is addressed on the chat completions API, as the rest of the lab does.
+      apiFormat: chatCompletions
+  # Set by `kagent install` whatever the default provider; unused here. Kept so that this
+  # file is exactly what the CLI's dry-run exports (virtual test, `kagent-install`).
+  azureOpenAI:
+    model: gpt-5-mini
+    config:
+      apiVersion: "2024-10-21"
 
 config:
   server:

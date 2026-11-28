@@ -37,6 +37,19 @@ and once per profile variant, over everything it rendered:
                 port of the gateway listener `egress`; that listener has a catch-all route
                 with no backend, answered by the gateway with a 4xx direct response; and
                 every route on it that does forward names a host
+  demo-limits   the number of jobs the demo application may run at once, in the rendered
+                ConfigMap `demo-limits`, is the number the profile declares
+                (`demo_concurrency`; 1 in the local profile)
+  gpu-node      for a profile that declares a tainted GPU node (`gpu_node`; the full
+                profile): every workload that selects the node tolerates the taint, and the
+                workloads that must not run there (Agent Substrate's node agent) neither
+                tolerate it nor select the node
+  kagent-install  for a profile installed in part by the kagent CLI (`kagent_install`; the
+                full profile): the CLI's configuration names the pinned charts and the
+                values files the profile's steps render with; and, with the CLI's own
+                `kagent install --dry-run`, the releases, charts, versions, namespaces and
+                order it would apply are the profile's steps and its merged values are
+                the rendered ones
   tracing       with tracing on, every OTLP endpoint a manifest names is a Service and port
                 the tracing step renders; with tracing off, nothing is rendered into the
                 tracing namespace and no manifest names an endpoint in it
@@ -911,6 +924,199 @@ def check_sandbox_egress(docs: list[dict], results: Results, profile: str) -> No
                     f"{len(forwarding)} forwarding; everything else is refused with {catch_all[0]}", profile)
 
 
+def pod_spec(doc: dict) -> dict | None:
+    if doc["kind"] in ("Deployment", "StatefulSet", "DaemonSet", "Job", "ReplicaSet"):
+        return ((doc.get("spec") or {}).get("template") or {}).get("spec") or {}
+    if doc["kind"] == "Pod":
+        return doc.get("spec") or {}
+    return None
+
+
+def tolerates(spec: dict, taint: dict) -> bool:
+    """Whether a pod spec tolerates a taint, by the rules of the Kubernetes scheduler."""
+    for tol in spec.get("tolerations") or []:
+        if tol.get("effect") and tol["effect"] != taint["effect"]:
+            continue
+        if tol.get("operator", "Equal") == "Exists":
+            if not tol.get("key") or tol["key"] == taint["key"]:
+                return True
+        elif tol.get("key") == taint["key"] and tol.get("value", "") == taint.get("value", ""):
+            return True
+    return False
+
+
+def check_demo_limits(definition: dict, docs: list[dict], results: Results, profile: str) -> None:
+    want = definition.get("demo_concurrency")
+    if want is None:
+        return
+    found = [d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "demo-limits"]
+    subject = "ConfigMap demo-limits"
+    if len(found) != 1:
+        results.add("demo-limits", subject, FAIL, f"expected one ConfigMap demo-limits, found {len(found)}", profile)
+        return
+    got = (found[0].get("data") or {}).get("max_concurrent_jobs")
+    if got != str(want):
+        results.add("demo-limits", subject, FAIL,
+                    f"max_concurrent_jobs is {got!r}, the profile declares demo_concurrency {want}", profile)
+    else:
+        results.add("demo-limits", subject, PASS, f"max_concurrent_jobs = {want}, as the profile declares", profile)
+
+
+def check_gpu_node(definition: dict, docs: list[dict], results: Results, profile: str) -> None:
+    """A taint keeps workloads off the GPU node that a chart gives no node selector for."""
+    node = definition.get("gpu_node")
+    if not node:
+        return
+    selector, taint = node["selector"], node["taint"]
+    problems, on_node, everywhere = [], [], []
+    index = {}
+    for doc in docs:
+        spec = pod_spec(doc)
+        if spec is None:
+            continue
+        name = f"{doc['kind']}/{doc['metadata'].get('namespace')}/{doc['metadata']['name']}"
+        index[name] = spec
+        selects = all((spec.get("nodeSelector") or {}).get(k) == v for k, v in selector.items())
+        if selects:
+            on_node.append(name)
+            if not tolerates(spec, taint):
+                problems.append(f"{name} selects the GPU node but does not tolerate its taint")
+        elif doc["kind"] == "DaemonSet" and tolerates(spec, taint):
+            everywhere.append(doc["metadata"]["name"])
+    for name in node.get("must_not_run", []):
+        spec = index.get(name)
+        if spec is None:
+            problems.append(f"{name} is not rendered")
+        elif tolerates(spec, taint):
+            problems.append(f"{name} tolerates the GPU node's taint")
+        elif all((spec.get("nodeSelector") or {}).get(k) == v for k, v in selector.items()):
+            problems.append(f"{name} selects the GPU node")
+    subject = f"taint {taint['key']}={taint.get('value', '')}:{taint['effect']} on the GPU node"
+    if problems:
+        results.add("gpu-node", subject, FAIL, "; ".join(problems)[:300], profile)
+    else:
+        results.add("gpu-node", subject, PASS,
+                    f"{len(on_node)} workload(s) select the node and tolerate it; kept off: "
+                    f"{', '.join(n.split('/')[-1] for n in node.get('must_not_run', []))}; "
+                    f"other DaemonSets that tolerate it and may run there: {', '.join(sorted(everywhere)) or 'none'}", profile)
+
+
+def deep_merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for key, value in over.items():
+        out[key] = deep_merge(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+    return out
+
+
+def deep_diff(a, b, path: str = "") -> list[str]:
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = []
+        for key in sorted(set(a) | set(b)):
+            if key not in a:
+                out.append(f"{path}{key} only in the CLI's values")
+            elif key not in b:
+                out.append(f"{path}{key} only in the repository's values")
+            else:
+                out += deep_diff(a[key], b[key], f"{path}{key}.")
+        return out
+    return [] if a == b else [f"{path.rstrip('.')} differs"]
+
+
+HELM_COMMAND = re.compile(r"^helm upgrade --install (\S+) (\S+) --version (\S+) --namespace (\S+) ")
+
+
+def check_kagent_install(definition: dict, steps: list[dict], versions: dict, tools: dict, out_dir: Path,
+                         results: Results, profile: str) -> None:
+    """What `kagent install` would apply is what the profile's chart steps render."""
+    spec = definition.get("kagent_install")
+    if not spec:
+        return
+    config_path = ROOT / spec["config"]
+    install = (yaml.safe_load(config_path.read_text()) or {}).get("install") or {}
+    by_id = {s["id"]: s for s in steps}
+    problems = []
+
+    def chart_spec(step: dict) -> dict:
+        comp = versions["components"][step["component"]]
+        return comp["extra_charts"][step["chart"]] if step.get("chart") else comp["chart"]
+
+    def files(section: str) -> list[str]:
+        return [os.path.relpath((config_path.parent / f).resolve(), ROOT)
+                for f in (install.get(section) or {}).get("valuesFiles", [])]
+
+    # The CLI gives each CRD chart the values files of its main chart, and the node agent's
+    # chart the substrate values files, then its own.
+    given = {"kagent": files("kagent"), "substrate": files("substrate"),
+             "kagent-crds": files("kagent"), "substrate-crds": files("substrate"),
+             "substrate-podcert": files("podCertificate"),
+             "substrate-atelet": files("substrate") + files("atelet")}
+    for release in spec["releases"]:
+        if release not in by_id:
+            problems.append(f"no profile step '{release}'")
+        elif release in given and given[release] != by_id[release].get("values", []):
+            problems.append(f"{release}: the CLI is given {given[release]}, the step renders {by_id[release].get('values', [])}")
+    for section, release in (("kagent", "kagent"), ("substrate", "substrate")):
+        want = chart_spec(by_id[release]) if release in by_id else {}
+        got = install.get(section) or {}
+        if want and (got.get("repository", "").rstrip("/") + "/" + release != want["oci"] or str(got.get("version")) != want["version"]):
+            problems.append(f"{section}: the configuration names {got.get('repository')} {got.get('version')}, pinned {want['oci']} {want['version']}")
+    subject = f"{spec['config']} against the profile's steps"
+    if problems:
+        results.add("kagent-install", subject, FAIL, "; ".join(problems)[:300], profile)
+    else:
+        results.add("kagent-install", subject, PASS,
+                    f"{len(spec['releases'])} releases; values files and chart pins agree", profile)
+
+    subject = "kagent install --dry-run against the rendered steps"
+    cli = tools.get("kagent")
+    if not cli:
+        results.add("kagent-install", subject, SKIP, "kagent CLI not available (hack/fetch-kagent.sh failed)", profile)
+        return
+    export = out_dir / "kagent-install" / profile
+    shutil.rmtree(export, ignore_errors=True)
+    export.parent.mkdir(parents=True, exist_ok=True)
+    proc = None
+    for attempt in range(3):
+        shutil.rmtree(export, ignore_errors=True)
+        try:
+            proc = run([cli, "install", "--dry-run", "--output-dir", str(export), "--config", str(config_path)],
+                       env={**os.environ, "OPENAI_API_KEY": "placeholder"}, timeout=300)
+        except subprocess.TimeoutExpired:
+            proc = None
+            continue
+        if proc.returncode == 0:
+            break
+        time.sleep(3 * (attempt + 1))
+    if proc is None or proc.returncode != 0:
+        detail = (proc.stderr.strip().splitlines() or ["failed"])[-1] if proc else "timed out"
+        results.add("kagent-install", subject, FAIL, detail[:240], profile)
+        return
+    commands = [m.groups() for m in map(HELM_COMMAND.match, (export / "install.sh").read_text().splitlines()) if m]
+    if [c[0] for c in commands] != spec["releases"]:
+        problems.append(f"the CLI installs {[c[0] for c in commands]}, the profile lists {spec['releases']}")
+    for release, chart, version, namespace in commands:
+        step = by_id.get(release)
+        if not step:
+            continue
+        want = chart_spec(step)
+        if (chart, version, namespace) != (want["oci"], want["version"], step["namespace"]):
+            problems.append(f"{release}: the CLI applies {chart} {version} in {namespace}, the step "
+                            f"{want['oci']} {want['version']} in {step['namespace']}")
+        merged: dict = {}
+        for values in step.get("values", []):
+            merged = deep_merge(merged, yaml.safe_load((ROOT / values).read_text()) or {})
+        theirs = yaml.safe_load((export / "values" / f"{release}.yaml").read_text()) or {}
+        diff = [d for d in deep_diff(merged, theirs) if d != "providers.openAI.apiKey only in the CLI's values"]
+        if diff:
+            problems.append(f"{release} values: " + ", ".join(diff[:4]))
+    if problems:
+        results.add("kagent-install", subject, FAIL, "; ".join(problems)[:300], profile)
+    else:
+        results.add("kagent-install", subject, PASS,
+                    f"the CLI would apply the same {len(commands)} charts, versions and namespaces in the same order, "
+                    "with the values the steps render (the API key placeholder aside)", profile)
+
+
 def process_profile(profile: str, runtime: str | None, tracing: str, label: str, versions: dict, fetcher: Fetcher,
                     out_dir: Path, tools: dict, results: Results, images: dict[str, set[str]]) -> None:
     """Walk one profile for one sandbox runtime and tracing setting. `label` is what the table shows."""
@@ -1038,6 +1244,9 @@ def process_profile(profile: str, runtime: str | None, tracing: str, label: str,
     check_gateway_refs(all_docs, unbuilt, results, profile)
     check_tracing(tracing, all_docs, results, profile)
     check_sandbox_egress(all_docs, results, profile)
+    check_demo_limits(definition, all_docs, results, profile)
+    check_gpu_node(definition, all_docs, results, profile)
+    check_kagent_install(definition, steps_for(definition, runtime, tracing), versions, tools, out_dir, results, profile)
 
 
 def check_namespaces(step: dict, docs: list[dict], known: dict[str, str], results: Results,
@@ -1175,6 +1384,7 @@ def main() -> int:
     parser.add_argument("--profile", choices=PROFILES + ["all"], default="all")
     parser.add_argument("--out", default=str(ROOT / ".out" / "virtual-test"))
     parser.add_argument("--kubeconform", default=shutil.which("kubeconform") or "kubeconform")
+    parser.add_argument("--kagent", default="", help="path of the kagent CLI (hack/fetch-kagent.sh)")
     parser.add_argument("--skip-images", action="store_true", help="do not query container registries")
     parser.add_argument("--report", help="also write the result table to this file")
     args = parser.parse_args()
@@ -1198,7 +1408,7 @@ def main() -> int:
     results.labels = [label for _, label, _, _ in variants]
     for profile, label, runtime, tracing in variants:
         process_profile(profile, runtime, tracing, label, versions, fetcher, out_dir,
-                        {"kubeconform": args.kubeconform}, results, images)
+                        {"kubeconform": args.kubeconform, "kagent": args.kagent}, results, images)
     check_runtime_variants(results)
     check_declared_ranges(versions, results)
     check_sources(versions, results)

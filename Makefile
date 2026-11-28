@@ -1,6 +1,7 @@
 # Agentic Infra Lab - command interface (early scaffold).
 # `help` and `virtual-test` work. Every other target is a stub: it reports that it
-# is not implemented and exits non-zero. Nothing here deploys anything yet.
+# is not implemented and exits non-zero. Nothing here deploys anything yet, except
+# `deploy-kagent`, the last step of `deploy` for the full profile.
 
 PROFILE ?= minimal
 PROFILES := external-api minimal full local
@@ -17,10 +18,10 @@ TRACING_MODES := on off
 STUB_TARGETS := provision bootstrap deploy verify demo benchmark destroy
 
 .DEFAULT_GOAL := help
-.PHONY: help virtual-test $(STUB_TARGETS)
+.PHONY: help virtual-test deploy-kagent $(STUB_TARGETS)
 
 help:
-	@echo "Agentic Infra Lab (early scaffold: only virtual-test is implemented)"
+	@echo "Agentic Infra Lab (early scaffold: virtual-test, and one deploy step, are implemented)"
 	@echo ""
 	@echo "Usage: make <target> [PROFILE=<profile>] [SANDBOX_RUNTIME=<runtime>] [TRACING=on|off]"
 	@echo ""
@@ -33,6 +34,10 @@ help:
 	@echo "  provision    Create the Vultr servers (local: the VM)      [not implemented]"
 	@echo "  bootstrap    Install Kubernetes, the sandbox runtime and HAMi [not implemented]"
 	@echo "  deploy       Deploy the components of the profile         [not implemented]"
+	@echo "  deploy-kagent  The last step of deploy for PROFILE=full: install Agent Substrate and"
+	@echo "               kagent with the kagent CLI, against the current kubeconfig context."
+	@echo "               CHANGES THE CLUSTER. Run once in a local probe; unvalidated on the"
+	@echo "               cloud target. See hack/deploy-kagent.sh."
 	@echo "  verify       Check that every layer is healthy            [not implemented]"
 	@echo "  demo         Run the live photo-editing demo              [not implemented]"
 	@echo "  benchmark    Run the experiments and collect metrics      [not implemented]"
@@ -48,6 +53,13 @@ help:
 # are not used.
 virtual-test:
 	@./hack/virtual-test.sh $(VIRTUAL_TEST_ARGS)
+
+# The only implemented part of `deploy`: its last step for the full profile. It installs
+# into whatever cluster the current kubeconfig context points at.
+deploy-kagent:
+	@if [ "$(PROFILE)" != "full" ]; then \
+	  echo "error: deploy-kagent belongs to PROFILE=full (kagent and Agent Substrate are in no other profile)" >&2; exit 2; fi
+	@./hack/deploy-kagent.sh
 
 $(STUB_TARGETS):
 	@case " $(PROFILES) " in \

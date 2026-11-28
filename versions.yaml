@@ -206,6 +206,17 @@ components:
       crds:
         oci: oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds
         version: "1.0.1"
+    # The released CLI. `kagent install` is how the full profile installs Agent Substrate
+    # and kagent (hack/deploy-kagent.sh); the virtual test runs its --dry-run. Fetched into
+    # .out/bin by hack/fetch-kagent.sh and checked against these SHA-256 sums, read from the
+    # release's .sha256 files on 2026-11-28.
+    cli:
+      version: "1.0.1"
+      sha256:
+        linux-amd64: f188182aaf445e5707ab8d3458f394fa30f875cc1786ec4f12a30b9fa0a8d77f
+        linux-arm64: a6ec9809094cdab0f3de6f662309f6accfa645cb8d5eec1551469689c73589e5
+        darwin-amd64: f0c4650d4b0fb485ef9146bde94027b0170084da848277651f3f956787622c95
+        darwin-arm64: 3df94240b78feac0af6ae1b8fe5c452a68daa72ed41ef0c500015ed03ca9e375
   agent-substrate:
     layer: Agent runtime for kagent (full profile only; not a layer of the demo path, where OpenSandbox is the sandbox manager)
     repo: https://github.com/kagent-dev/substrate
@@ -218,7 +229,7 @@ components:
       kagent's fork of agent-substrate/substrate; upstream publishes no chart. The pin follows
       what kagent installs (owner decision 2026-11-27: Substrate is in the full profile only
       because kagent requires it). Whether kagent 1.0.1 runs on upstream v1.0.1 is unknown
-      (compatibility.md, section P). The owner has not yet confirmed the fork over upstream.
+      (compatibility.md, section P). Decided by the owner on 2026-11-28: the fork.
     requires:
       kubernetes_feature_gates: [ClusterTrustBundle, ClusterTrustBundleProjection, PodCertificateRequest]
       kubernetes_runtime_config: ["certificates.k8s.io/v1beta1=true"]

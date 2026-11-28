@@ -1,0 +1,22 @@
+# UNVALIDATED ON REAL HARDWARE. Configuration of the kagent CLI 1.0.1 for
+# `kagent install --config`, which is how the `full` profile installs Agent Substrate and
+# kagent (hack/deploy-kagent.sh; docs/design.md section 3.10a). The virtual test checks,
+# with the CLI's own `--dry-run`, that the charts, versions, order and merged values it
+# would apply are exactly the ones the profile's steps render (check `kagent-install`).
+#
+# Paths are relative to this file. The CLI gives each CRD chart the values files of its
+# main chart, and the node agent's chart the files listed under `substrate`, then its own.
+install:
+  defaultModelProvider: OpenAI
+  kagent:
+    repository: oci://ghcr.io/kagent-dev/kagent/helm/
+    version: 1.0.1
+    valuesFiles: [values.yaml]
+  substrate:
+    repository: oci://ghcr.io/kagent-dev/substrate/helm/
+    version: 1.0.0
+    valuesFiles: [../agent-substrate/values.yaml]
+  podCertificate:
+    valuesFiles: [../agent-substrate/podcert-values.yaml]
+  atelet:
+    valuesFiles: [../agent-substrate/atelet-values.yaml]
