@@ -132,6 +132,28 @@ If it fails with errors that point at the Kubernetes API, the options are, in or
 - lower Kubernetes to 1.34, which leaves llm-d's documented range (1.35 to 1.37) and
   therefore needs a new owner decision.
 
+**Early check: the `full` profile's cluster-wide settings, before anything depends on
+them (risks R33, R35, R36).** Agent Substrate, which kagent requires, needs three
+Kubernetes feature gates at K3s start and brings a second sandbox system; both were seen
+working in local probes only, without HAMi, vLLM, llm-d or Kata and on one arm64 node
+(`compatibility.md`, P20, P26, P30). Run this right after the base checks above, on the
+real two nodes:
+
+1. Start K3s with the feature gates (`infra/k3s/README.md`) and taint `gpu-0`
+   (`nvidia.com/gpu=present:NoSchedule`). Repeat the base checks on that cluster: HAMi's
+   device plugin registers the GPU, a test pod gets its quota, a gVisor pod and (with
+   the opt-in) a Kata pod start. If one fails only with the gates on, `full` loses
+   kagent, which is optional; `minimal` is not affected.
+2. Once the inference path is up: one vLLM replica and the llm-d EPP on the same cluster,
+   with the toleration in their manifests.
+3. `make deploy-kagent PROFILE=full`. Confirm that no `atelet` pod is on `gpu-0` and that
+   the GPU is still advertised.
+4. With an OpenSandbox sandbox running, start one kagent agent (a Substrate actor), and
+   the other way round: the two sandbox systems side by side on `cp-0`, on x86_64.
+
+Until this has run, the gates with HAMi, vLLM, llm-d and Kata, and the two sandbox
+systems beyond one idle worker, stay Unknown (P30, Q11).
+
 ## P0: Inference path
 
 HAMi + vLLM + llm-d + Agentgateway: two vLLM replicas on one split GPU, routed by the
@@ -202,12 +224,12 @@ kagent 1.0.1 requires Agent Substrate. By owner decision of 2026-11-27 the `full
 profile installs it, only as kagent's dependency ([`design.md`](design.md), section
 3.10a). What this phase has to do on the Cloud target:
 
-- Start K3s with the three feature gates Substrate needs (`design.md`, section 2), and
-  repeat the `minimal` health checks on that cluster: nothing but a local probe says the
-  gates leave HAMi, vLLM and llm-d alone (`compatibility.md`, P30).
-- Install Substrate and kagent the way `kagent install` does, with this repository's
-  values; decide where Substrate's node agent may run (not on `gpu-0` unless shown
-  harmless).
+- The early check in "P0: Infrastructure compatibility" comes first: the feature gates
+  and the taint on the real nodes, and the two sandbox systems side by side.
+- `make deploy-kagent PROFILE=full`: Substrate (kagent's fork, v1.0.0) and kagent with
+  `kagent install` and this repository's values. Written and run once locally
+  (`compatibility.md`, Q5); not on the cloud target.
 - Run one kagent agent on Qwen3-4B through the gateway (P29, H4).
 
-Installed once locally with kagent's defaults, no agent run (`compatibility.md`, P23).
+Installed locally twice, once with kagent's defaults and once with this repository's
+values; no agent was run (`compatibility.md`, P23, Q5).

@@ -426,12 +426,12 @@ section 2.
 
 | | |
 | --- | --- |
-| Which Substrate | **`kagent-dev/substrate` v1.0.0**, kagent's fork of `agent-substrate/substrate`. This is what kagent 1.0.1 installs: it states "Kagent requires Substrate v1.0.0" and its installer pulls four charts at `1.0.0` from the fork [O12, P21]. Upstream is at v1.0.1 and publishes no chart [O7]. **This differs from what the decision assumed** (upstream, a Go-built installer): with the fork there are charts and no Go toolchain is needed. Whether kagent 1.0.1 works on upstream v1.0.1 is unknown [P31]. To be confirmed by the owner (section 9) |
+| Which Substrate | **`kagent-dev/substrate` v1.0.0**, kagent's fork of `agent-substrate/substrate` (**decided by the owner on 2026-11-28**). This is what kagent 1.0.1 installs: it states "Kagent requires Substrate v1.0.0" and its installer pulls four charts at `1.0.0` from the fork [O12, P21]. How it differs from upstream, as far as was looked: upstream is at v1.0.1, publishes no Helm chart and is installed by `ate-setup`, a tool built with Go from a checkout [O7]; the fork publishes charts and images under `ghcr.io/kagent-dev/substrate`. The source of the two was not compared. Whether kagent 1.0.1 works on upstream v1.0.1 is unknown [P31] |
 | Install | Four Helm charts from `oci://ghcr.io/kagent-dev/substrate/helm/`, in the order `kagent install` uses: `substrate-crds`, `substrate-podcert` (namespace `podcertificate-controller-system`), `substrate-atelet` (the node agent, a DaemonSet), `substrate`; all `1.0.0`; namespace `ate-system` [P21]. Profile steps of the same names |
-| What no chart does | Create the certificate authorities, the PostgreSQL instance with its logins and schemas, and the Secrets (connection strings, object-store credentials). **`kagent install` does them**, with the released `kagent` CLI; `kagent install --dry-run` exports the Helm commands and says that the prerequisites are then the operator's [P21]. So `make deploy` for `full` either runs `kagent install` with this repository's values files, or repeats those steps; which, is not written yet |
-| Values | [`components/agent-substrate/`](../components/agent-substrate/): what `kagent install --dry-run` writes for the three releases that take values, plus traces to the lab's Jaeger and Substrate's own metrics and logs export switched off [P21]. The Jaeger part was not applied in the probe [P29] |
+| What no chart does, and who does it | Create the certificate authorities, the PostgreSQL instance with its logins and schemas, and the Secrets (connection strings, object-store credentials). **`kagent install` does them**, and then installs the six Helm releases. The `full` profile therefore installs Substrate and kagent with the released `kagent` CLI: [`hack/deploy-kagent.sh`](../hack/deploy-kagent.sh) (`make deploy-kagent PROFILE=full`), with the configuration [`components/kagent/install-config.yaml`](../components/kagent/install-config.yaml), which hands the CLI this repository's values files. The CLI is fetched into `.out/bin` at a pinned version and checksum; nothing is installed system-wide. The script first checks the feature gates and the GPU node's taint. Run once against a throwaway local K3s [Q5]; **never on the cloud target** |
+| Values | [`components/agent-substrate/`](../components/agent-substrate/): what `kagent install --dry-run` writes for its releases, plus traces to the lab's Jaeger and Substrate's own metrics and logs export switched off. The virtual test holds them equal to what the CLI would apply [Q8]; applied once in a probe, where the traces arrived [Q5, Q7] |
 | Kubernetes prerequisites | Feature gates `ClusterTrustBundle`, `ClusterTrustBundleProjection`, `PodCertificateRequest` and the API `certificates.k8s.io/v1beta1`, on the API server, controller manager and kubelet (section 2) [O5, P20] |
-| PostgreSQL | **One instance for both**, in namespace `kagent`: the development database `kagent install` deploys (`postgres:18-alpine`, 256 Mi requested, a 500 Mi volume). kagent and Substrate use separate logins, roles and schemas (`kagent`, `substrate`) in it and authenticate with pod certificates. Upstream says it "is not intended for production" [P24]. This answers open decision 9. It is the lab's only PostgreSQL; nothing else uses it |
+| PostgreSQL | **One instance for both**, in namespace `kagent`: the development database `kagent install` deploys (`postgres:18-alpine`, 256 Mi requested, a 500 Mi volume). kagent and Substrate use separate logins, roles and schemas (`kagent`, `substrate`) in it and authenticate with pod certificates. **It is kagent's development database: upstream says it "is not intended for production"** [P24], and the lab uses it as that, for an optional module. It is the lab's only PostgreSQL; nothing else uses it |
 | Object store | RustFS, bundled by the `substrate` chart (256 Mi requested, a 1 Gi volume), for actor snapshots [P21] |
 | Sandbox runtime | Substrate's worker pod runs gVisor from its own image. It does not use the node's `runsc` or the `gvisor` `RuntimeClass`, which stay OpenSandbox's [P26] |
 | Its own gateways | Two more Agentgateway v1.7.0 proxies (router and egress), run standalone from a config file inside `ate-system`, not by this lab's controller and not on the demo's path [O11, P23] |
@@ -446,10 +446,11 @@ reported, not worked around):
 | --- | --- | --- |
 | Feature gates | Cluster-wide, set at K3s start, three gates and a beta API that are off by default. No conflict seen with the gateway, Jaeger, gVisor and OpenSandbox. Not run with HAMi, vLLM, llm-d or Kata | Verified by local probe for the first four [P20]; Unknown for the rest [P30] |
 | Two sandbox systems on one node | No collision seen: different namespaces, different CRD groups for what is in use, and Substrate does not use the `gvisor` `RuntimeClass`. Both ran gVisor workloads at once | Verified by local probe, one sandbox and one idle worker [P26] |
-| The node agent on the GPU node | `atelet` is a DaemonSet with no node selector in the values used, so it also lands on `gpu-0`. It mounts `/dev` and the kubelet's device-plugin directory from the host. How that sits next to HAMi's device plugin is not known. Restricting it to `cp-0` is the cautious choice; the chart value for it was not looked up | Unknown [P30] |
+| The node agent on the GPU node | **Decided by the owner on 2026-11-28: control node only, never on the GPU node.** The chart `substrate-atelet` 1.0.0 offers no control for it: its DaemonSet has no `nodeSelector` or `affinity` and no value for either, and its tolerations are fixed in the template [Q1]. So the control is on the node: in `full`, `gpu-0` carries the taint `nvidia.com/gpu=present:NoSchedule`, set at bootstrap; the node agent does not tolerate it and is not scheduled there; the workloads that belong on `gpu-0` (the two LLM replicas, the image model, speech, HAMi's device plugin) tolerate it [Q2 to Q4]. The virtual test checks both halves from the rendered manifests, and the deploy script refuses to install if a GPU node lacks the taint. What neither can check is that the taint is on the real node | Verified by local probe on one node [Q3]; Verified by dry-run [Q4]; on the two-node cloud cluster, with HAMi, Unknown [Q11] |
 | A CRD group in common | OpenSandbox's chart installs `sandbox.fast.io` CRDs it does not use (3.8). Substrate's CRDs are in `ate.dev`. No overlap was found in the rendered charts | Verified by dry-run [P28] |
 | A second tracing and metrics stack | Avoided: the values send traces to the lab's Jaeger and switch the other signals off. Upstream's own installer in its local mode installs a Collector, Jaeger and Prometheus of its own; the fork's charts do not | Verified by dry-run for the values [P28]; an upstream install sent traces to the lab's Jaeger in the probe [P27] |
 | "One layer, one project" | Not broken for the demo path. But the `full` profile now holds two projects that manage sandboxes, one of them only because kagent brings it. The README says so | - |
+| What the taint also does | In `full`, every pod without the toleration stays off `gpu-0`: Agentgateway, the EPP, monitoring (except its node exporter, which tolerates everything), kagent, Substrate. In `minimal` they may land on either node (section 1). `cp-0` has the room; the EPP being a network hop away from the replicas is the same as when the scheduler happens to place it there | - |
 | Leftovers between installs | In the probe a first, upstream install left a cluster-scoped `ValidatingAdmissionPolicy` behind after its own delete command, and the fork's chart then refused to install until it was removed. Only an issue when switching between the two | Verified by local probe [P27] |
 
 ### 3.11 DeepSeek Harness (in the cluster, through its SDK)
@@ -581,7 +582,7 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | 1 | Terraform: VPC, firewall group, `cp-0` | `provision` | yes | yes | yes |
 | 2 | Terraform: `gpu-0` | `provision` | no | yes | yes |
 | 3 | Node prep on `cp-0` (gVisor binaries and containerd drop-in; KVM check only for the `kata` opt-in) | `bootstrap` | yes | yes | yes |
-| 4 | Node prep on `gpu-0` (driver, toolkit) | `bootstrap` | no | yes | yes |
+| 4 | Node prep on `gpu-0` (driver, toolkit) | `bootstrap` | no | yes | yes, and the taint `nvidia.com/gpu=present:NoSchedule` on `gpu-0` (3.10a) |
 | 5 | K3s server, agent, node labels, kubeconfig to the MacBook | `bootstrap` | server only | yes | yes, with the three feature gates of section 2 |
 | 6 | `namespaces`: every namespace the profile uses (`full` adds `kagent`, `ate-system` and `podcertificate-controller-system`) | `bootstrap` | yes | yes | yes |
 | 7 | `gateway-api-crds` | `bootstrap` | yes | yes | yes |
@@ -593,7 +594,7 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | 13 | `agentgateway-crds`, `agentgateway` | `deploy` | yes, Inference Extension support off | yes | yes |
 | 14 | `gateway` | `deploy` | Gateway plus an `AgentgatewayModel` for the external provider | yes | yes |
 | 14a | `tracing` (Jaeger), `tracing-wiring` | `deploy` | yes | yes | yes |
-| 14b | `mcp` (the Gateway's MCP endpoint), `sandbox-egress` (the routes of the egress listener), `demo-entry` (public routes, rate limits) | `deploy` | yes | yes | yes |
+| 14b | `mcp` (the Gateway's MCP endpoint), `sandbox-egress` (the routes of the egress listener), `demo-entry` (public routes, rate limits), `demo-limits` (the demo application's queue limits) | `deploy` | yes | yes | yes |
 | 15 | `vllm` | `deploy` | no | yes | yes |
 | 16 | `image-model` (FLUX.2 [klein] 4B on vLLM-Omni) | `deploy` | no | yes | yes |
 | 17 | `speech` (Whisper on vLLM) | `deploy` | no | yes | yes |
@@ -601,7 +602,7 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 | 19 | `sandbox-network-policy` | `deploy` | yes | yes | yes |
 | 20 | `opensandbox` | `deploy` | yes | yes | yes |
 | 21 | `powercontext` (image build and import, then the manifest) | `deploy` | yes | yes | yes |
-| 22 | `kagent-crds`; `substrate-crds`, `substrate-podcert`, `substrate-atelet`, `substrate` (3.10a); `kagent`. With what no chart does: certificate authorities, the shared PostgreSQL, Secrets | `deploy` | no | no | yes |
+| 22 | `kagent-crds`, `substrate-crds`, `substrate-podcert`, `substrate-atelet`, `substrate`, `kagent` (3.10a): one run of `kagent install`, which also creates the certificate authorities, the shared PostgreSQL and the Secrets | `deploy` (`deploy-kagent`) | no | no | yes |
 | 23 | Per-layer health checks ("verified after install" in section 3) | `verify` | yes | yes | yes |
 | 24 | The demo. Was: the five-step coding-agent task, replaced by the live photo-editing demo ([`demo.md`](demo.md)) | `demo` | yes | yes | yes |
 | 25 | Experiments | `benchmark` | 2 and 3 only (no GPU) | all three, at the profile's scope | all three |
@@ -610,6 +611,11 @@ The step IDs are the ones in `profiles/<profile>/profile.yaml`.
 `make virtual-test` is separate from this chain: it needs no servers and checks the
 steps from `namespaces` to `kagent` on paper for these three profiles, and the corresponding steps of the `local`
 profile ([`deployment-options.md`](deployment-options.md), section 8).
+
+Step 22 is the one step of `deploy` that is written: `make deploy-kagent PROFILE=full`
+runs [`hack/deploy-kagent.sh`](../hack/deploy-kagent.sh), which installs those six
+releases with `kagent install`. The virtual test renders the same six charts with the
+same values and compares them with the CLI's own dry-run (section 7, item 13).
 
 Not yet in any profile: the two pieces of first-party code, the demo application (which
 also provides the image the OpenSandbox MCP server runs from) and the camera tool, which
@@ -888,12 +894,19 @@ it:
 11. checks that sandbox egress is closed except through the gateway: the sandbox
     `NetworkPolicy` opens exactly the port of the Gateway listener `egress` to exactly
     that Gateway's pods, the listener has one catch-all route refused with a 4xx, and
-    any route on it that forwards names a host [P18].
+    any route on it that forwards names a host [P18];
+12. checks that the number of jobs the demo application runs at once, in the rendered
+    ConfigMap `demo-limits`, is what the profile declares: 1 in `local` [Q9];
+13. for `full`: checks that every workload that selects the GPU node tolerates its taint
+    and that Agent Substrate's node agent neither tolerates it nor selects the node
+    [Q4]; and runs the kagent CLI's `install --dry-run` with the repository's
+    configuration, to check that the releases, charts, versions, namespaces, order and
+    merged values it would apply are the ones the profile's steps render [Q8].
 
 It **cannot** prove: that the GPU is detected, that the driver and toolkit work with
 HAMi, that `runsc` is installed and gVisor pods start, that KVM is available, that a Kata guest boots, that HAMi schedules or limits
 anything, that any controller behaves correctly at runtime, that requests flow, that a
-policy is enforced, that a span is emitted or joins a trace, or any
+policy is enforced, that a node carries a taint, that `kagent install` succeeds, that a span is emitted or joins a trace, or any
 performance figure. A local kind or k3d cluster was not used for a server-side dry-run:
 Docker was not running on the machine where this was prepared, and such a cluster would
 not have added evidence about GPU, Kata or KVM anyway.
@@ -929,8 +942,11 @@ not have added evidence about GPU, Kata or KVM anyway.
 | R25 | Sandbox egress rests on one `NetworkPolicy`, which now has one opening, to the gateway's egress listener [M7, P14, P15] | A sandbox reaches an address outside the cluster, or a gateway port other than 3128; the policy is missing after a redeploy; or someone adds a forwarding route without a host name | `make verify` runs three requests from inside a sandbox on every deployment (through the proxy to the check host, to another host, and past the proxy); the virtual test checks the policy against the listener [P18] |
 | R26 | **One trace per request costs one harness runtime per job** [P3, P5]: about 1 s of start-up and 0.55 GiB each, measured once with a stand-in model. And the mechanism rests on a pre-release harness sending static headers unchanged | Jobs start slowly or the demo application's pod runs out of memory under concurrency; or a harness release stops sending the header | Limit concurrent jobs (Local: one); if the header stops working, fall back to traces lined up by time, as first designed |
 | R32 | The first turn of a harness runtime waited about 21 s when the harness ran on the node and addressed the gateway by cluster IP; not from a pod. Not explained [P8] | The first model call of a job comes 20 s after the job starts | Run the harness in a pod, as designed; time it in rehearsal; if it appears, look at the MCP client's stream to the gateway first |
-| R33 | (`full` only) Agent Substrate's feature gates or its node agent disturb another component: HAMi's device plugin on `gpu-0`, vLLM, Kata [P30] | Pods that worked in `minimal` fail in `full`; the GPU is no longer advertised | Keep the node agent off `gpu-0`; if a gate is the cause, leave kagent out of `full` (it is optional) |
-| R34 | (`full` only) The pin is kagent's fork of Agent Substrate at v1.0.0, not upstream v1.0.1 [P21, P31] | The fork and upstream diverge, or the owner wants upstream | Upstream needs its Go-built installer and has no chart; whether kagent 1.0.1 runs on it is unknown |
+| R33 | (`full` only) **The cluster-wide feature gates are untested with HAMi, vLLM, llm-d and Kata** [P30]. They ran with the gateway, Jaeger, gVisor, OpenSandbox, Substrate and kagent in local probes only | Pods that worked in `minimal` fail on a cluster started with the gates; the GPU is no longer advertised | An early real check in the roadmap's P0 infrastructure phase, before anything depends on `full`. If a gate is the cause, leave kagent out of `full` (it is optional) |
+| R34 | (`full` only) The pin is kagent's fork of Agent Substrate at v1.0.0, by owner decision, not upstream v1.0.1 [P21, P31] | The fork and upstream diverge | Follow kagent's releases: the pin moves when kagent's requirement does |
+| R35 | (`full` only) **Two sandbox systems on one cluster**: OpenSandbox for the demo, Agent Substrate for kagent. No collision was seen with one sandbox and one idle worker on one arm64 node [P26]; nothing is known under load, on x86_64, or with a kagent agent running | Sandbox pods of one system fail or slow down when the other is active; gVisor resources on `cp-0` run short | The same early real check as R33; if they do not coexist, kagent leaves `full` |
+| R36 | (`full` only) Keeping the node agent off `gpu-0` rests on a taint set at bootstrap, because its chart has no node selector [Q1, Q11] | An `atelet` pod on `gpu-0`; or a GPU workload `Pending` because it lacks the toleration | `hack/deploy-kagent.sh` checks the taint before and the pods after; the virtual test checks the tolerations |
+| R37 | (`full` only) `kagent install` waits five minutes per Helm release, and the first run in the probe failed on a slow image pull; the second run succeeded [Q5] | The install stops with a Helm error while images are still arriving | Run it again: it is idempotent. Pre-pull the images during `bootstrap` |
 | R27 | The stage camera cannot be reached from the Cloud cluster, or its tunnel does not carry MCP [N11] | `capture_frame` fails or the tool is missing from the list | The first act continues from a photo the presenter uploads (`demo.md`, section 12). If the tunnel cannot be made to work at all: the Local option at the venue |
 | R28 | A tool server that does not answer slows every agent session: 10 s on each `initialize` and `tools/list` in the probe, despite `FailOpen` [N10] | Agent runs start slowly when the camera machine is off or the tunnel is down | A connect timeout on the target (set, untested); check before the show and remove the target if it cannot be fixed |
 | R29 | The public entry, not the gateway, rejects the room's taps in the third act: a Quick Tunnel is capped at 200 requests in flight [L22] | Rejections that the gateway's counter does not show | A named tunnel or a public listener for the show; the per-phone tap rate is capped in the page |
@@ -958,21 +974,19 @@ not have added evidence about GPU, Kata or KVM anyway.
    gateway?) and which embedding model. The stack has no embedding model; without one
    there is no vector search.
 8. **`external-api`**: which provider and model, and whether it is one server or two.
-9. **Answered by the design, to be confirmed: kagent's PostgreSQL** for the `full`
+9. **Decided 2026-11-28, with the Substrate decision: kagent's PostgreSQL** for the `full`
    profile is the development database `kagent install` deploys in namespace `kagent`,
-   shared with Agent Substrate (3.10a).
+   shared with Agent Substrate and not for production (3.10a). No longer open.
 10. **Qwen3 thinking mode**: keep `--reasoning-parser=qwen3` with thinking on, or disable
     thinking for the demo.
 11. **GPU compute sharing**: no `gpucores` limit is planned, now with four pods on the card, one of them a diffusion model (risk R16). Acceptable for experiment 1?
 12. **kubeadm fallback pin**: keep v1.37.3 (latest patch) or align with K3s's v1.37.2.
-13. **Which Agent Substrate in `full`**: kagent's fork at v1.0.0 with its charts, as
-    pinned, or upstream v1.0.1 with its Go-built installer (3.10a). *Recommendation: the
-    fork, because it is what kagent 1.0.1 installs and tests against, and it has charts.*
-14. **How `full` installs kagent and Substrate**: by running `kagent install` with this
-    repository's values, or by repeating its steps with Helm and scripts. *Recommendation:
-    `kagent install`; it is the upstream path and the one that ran.*
-15. **The Substrate node agent on `gpu-0`**: allow it, or keep it on `cp-0` (3.10a,
-    risk R33). *Recommendation: keep it on `cp-0`.*
+13. **Decided 2026-11-28: `full` installs kagent's fork of Agent Substrate at v1.0.0**
+    (section 10, 3.10a). No longer open.
+14. **Decided with it: `full` installs both with `kagent install`**
+    (`hack/deploy-kagent.sh`, 3.10a). No longer open.
+15. **Decided 2026-11-28: the Substrate node agent runs on the control node only**
+    (3.10a). No longer open.
 16. **vLLM-Omni v0.34.0 for its tracer** (variant V3): not decided.
     [`observability-options.md`](observability-options.md), section 10. *Recommendation: no, not for tracing alone.*
 
@@ -1010,3 +1024,6 @@ MacBook) now concerns the operator only. Decisions 7 and 10 also affect the demo
 | 2026-11-27 | Owner | **Observability variant V1: components are not replaced; the tracing gaps are fixed in place.** The demo application creates a trace context per job and passes it on through the harness's static headers, so one request is one trace; sandbox HTTP egress goes through an Agentgateway listener, so a blocked egress is a gateway decision visible in metrics, not only a failed tool result. V2a (Agent Substrate for sandboxes and egress, harness kept) stays documented as the runner-up, V2b and V3 as evaluated options ([`observability-options.md`](observability-options.md)). Both mechanisms were probed locally before being written into the plan (`compatibility.md`, section P). What follows from it and was not part of the decision: one harness runtime per job, at about 0.55 GiB each (3.11, risk R26). Sections 3.5b, 3.11 and 5; [`demo.md`](demo.md), section 10. |
 | 2026-11-27 | Owner | **Agent Substrate is installed in the `full` profile, because kagent 1.0.1 requires it.** It is there only as kagent's dependency; OpenSandbox remains the sandbox manager on the demo path in every profile. Local is not affected. The design pins what kagent itself installs, its fork `kagent-dev/substrate` at v1.0.0 with four charts, not upstream v1.0.1 with a Go-built installer as the decision assumed; that difference is put back to the owner (section 9, item 13). Section 3.10a. |
 | 2026-11-27 | Owner | **Not decided: moving vLLM-Omni to v0.34.0 for its tracer** (variant V3). Left open with a recommendation (section 9, item 16). |
+| 2026-11-28 | Owner | **The Local option runs one job at a time.** Concurrency is demonstrated in the Cloud option. Enforced by the local profile's `demo-limits` ConfigMap, which the demo application's queue reads, and held to 1 by the virtual test. What the Local option therefore cannot show in Act 2 and Act 3: [`demo.md`](demo.md), section 4. [`deployment-options.md`](deployment-options.md), section 3. |
+| 2026-11-28 | Owner | **Agent Substrate in the `full` profile is kagent's fork, `kagent-dev/substrate` v1.0.0**, which is what kagent 1.0.1 installs, not upstream `agent-substrate/substrate` v1.0.1. Kept with it: the fork has Helm charts where upstream has a Go-built installer, and the PostgreSQL it shares with kagent is kagent's development database, not for production. Installed with `kagent install` (`hack/deploy-kagent.sh`). Section 3.10a. |
+| 2026-11-28 | Owner | **Agent Substrate's node agent runs on the control node only, never on the GPU node.** Its chart offers no node selector, so in `full` the GPU node is tainted (`nvidia.com/gpu=present:NoSchedule`) and the GPU workloads tolerate the taint. Section 3.10a; risk R36. |

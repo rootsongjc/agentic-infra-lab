@@ -283,8 +283,8 @@ up by time.
 | # | Decision | Recommendation | What each choice changes |
 | --- | --- | --- | --- |
 | 1 | **Move vLLM-Omni to v0.34.0 for its tracer (V3)?** | **No, not for tracing alone.** Take it only if the pin moves for another reason | Yes: possible `omni.pipeline` and `omni.stage` spans inside the image edit [O29]. To re-check first: whether the image-edit endpoint hands the incoming `traceparent` to the tracer at all [O31]; `/v1/images/edits` with FLUX.2 [klein] under the 18 GiB HAMi quota, unknown at either version [L9]; that it still fits the llm-d v1.0.0 guide's serving recipe, which ships v0.30.0 [C2]; the image tag and its CUDA base against the pinned driver [C9, C10]; the manifest's flags, including which flag or variable switches its tracing on, to be read at the tag and not guessed |
-| 2 | Concurrency in Local with one runtime per job | One job at a time | `deployment-options.md`, section 10, item 11 |
-| 3 | Which Agent Substrate `full` installs for kagent: kagent's fork at v1.0.0 (pinned) or upstream v1.0.1 | The fork | `design.md`, section 9, items 13 to 15 |
+| 2 | Concurrency in Local with one runtime per job | **Decided 2026-11-28: one job at a time**; concurrency is shown in Cloud | `deployment-options.md`, section 10, item 11 |
+| 3 | Which Agent Substrate `full` installs for kagent | **Decided 2026-11-28: kagent's fork at v1.0.0**, node agent on the control node only | `design.md`, section 3.10a |
 
 ## 11. Every Unknown in this document
 

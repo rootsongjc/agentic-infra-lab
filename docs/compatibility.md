@@ -12,7 +12,9 @@ interceptions, tracing and the stage camera. Section O, also of that day, covers
 [`observability-options.md`](observability-options.md): agent-substrate and the ways to
 get one trace per request. Section P, of 2026-11-28, covers the owner's decisions on
 that document: variant V1 probed, and Agent Substrate in the `full` profile. Some K, M, N,
-O and P rows were executed once on the owner's Mac Mini, on arm64.
+O, P and Q rows were executed once on the owner's Mac Mini, on arm64. Section Q, of the
+same day as P, covers three further decisions: one job at a time in Local, where Agent
+Substrate's node agent runs, and how `full` installs it.
 
 ## How to read it
 
@@ -23,7 +25,7 @@ one of five statuses:
 | --- | --- |
 | **Verified by source** | An upstream document, chart metadata, release note or source file at the pinned tag states it. Linked. |
 | **Verified by dry-run** | A check in `make virtual-test` executed and passed. The check name is given. This is rendering and schema validation, not a running system. |
-| **Verified by local probe** | A check was executed once on the owner's Mac Mini on 2026-11-27 or 2026-11-28 (a throwaway Lima VM or OrbStack machine, or a native process), and the observed output is given. Sections K to P only. One run on one arm64 machine: not validation of the Vultr target, and no figure in such a row is a benchmark. |
+| **Verified by local probe** | A check was executed once on the owner's Mac Mini on 2026-11-27 or 2026-11-28 (a throwaway Lima VM or OrbStack machine, or a native process), and the observed output is given. Sections K to Q only. One run on one arm64 machine: not validation of the Vultr target, and no figure in such a row is a benchmark. |
 | **Inferred** | No source states it directly; it follows from sourced facts by reasoning. The reasoning is given. It may be wrong. |
 | **Unknown** | No evidence was found either way. Listed again under [Unknowns](#unknowns). |
 
@@ -552,7 +554,7 @@ Added on 2026-11-28 for the owner's decisions of 2026-11-27: observability varia
 | P26 | The two sandbox systems did not collide on one node: with kagent's Substrate worker pod running (image `ateworker-gvisor`, no `runtimeClassName`), an OpenSandbox sandbox under the `gvisor` `RuntimeClass` kept answering commands and its egress still went through the lab's gateway | Probe: one sandbox, one idle worker; no actor was started | Verified by local probe |
 | P27 | Upstream Substrate v1.0.1, installed by its Go-built `ate-setup`, also runs next to this lab's gateway install, and with `otlpEndpoint` set its traces arrive in the lab's Jaeger (services `ateapi`, `objectstore-plugin-control`). Its local mode still installed its own Collector, Jaeger and Prometheus. After `ate-setup delete`, a cluster-scoped `ValidatingAdmissionPolicy` `sandboxconfig-assets` remained, and the fork's chart refused to install until it was deleted | Probe: exit 0 on the second run, with the rollout timeout raised from 1 to 8 minutes for image pulls. Closes O22 | Verified by local probe |
 | P28 | The `full` profile renders with the four Substrate charts and kagent's Substrate settings: charts fetched at the pins, manifests valid against Kubernetes v1.37.2 and the CRDs of earlier steps, namespaces created before use, every image tag found | virtual test, `full` and its two runtime variants: `fetch`, `render`, `schema`, `namespace`, `crd-versions`, `image` | Verified by dry-run |
-| P29 | kagent works in this lab's `full` profile: with this repository's values (provider pointed at the gateway, traces to the lab's Jaeger), an agent runs on Qwen3-4B | The probe used kagent's defaults and started no agent. Adds to H4 | Unknown |
+| P29 | kagent works in this lab's `full` profile: with this repository's values (provider pointed at the gateway, traces to the lab's Jaeger), an agent runs on Qwen3-4B | A later probe installed it with these values and the `ModelConfig` was accepted [Q5, Q7]; no agent was started and no model was behind it. Adds to H4 | Unknown |
 | P30 | The feature gates and Substrate's node agent leave HAMi, vLLM, llm-d and Kata undisturbed, on x86_64 and on the GPU node. The node agent mounts `/dev` and the kubelet's device-plugin directory from the host | Not run; none of those was in the probe. The mounts are from the rendered `substrate-atelet` chart | Unknown |
 | P31 | kagent 1.0.1 runs on upstream `agent-substrate/substrate` v1.0.1 instead of the fork at v1.0.0 | Not tried. kagent names v1.0.0 and the fork's charts and images | Unknown |
 
@@ -560,7 +562,25 @@ Added on 2026-11-28 for the owner's decisions of 2026-11-27: observability varia
 
 | ID | Claim | Evidence | Status |
 | --- | --- | --- | --- |
-| P32 | With one harness runtime per job, the Local option fits only one job at a time: about 0.55 GiB per runtime (P5) against the 256 Mi set aside for the whole demo application. One job at a time also needs one sandbox, not two, which frees 512 Mi and leaves the totals where they were (15.5 GiB, 15.75 with tracing). Two jobs at once would need about 1 GiB more than the Mac has | Arithmetic in `deployment-options.md` section 3, from P5 and the earlier budget; P5 is one measurement with a stand-in model | Inferred |
+| P32 | Decided by the owner on 2026-11-28 [Q9]. With one harness runtime per job, the Local option fits only one job at a time: about 0.55 GiB per runtime (P5) against the 256 Mi set aside for the whole demo application. One job at a time also needs one sandbox, not two, which frees 512 Mi and leaves the totals where they were (15.5 GiB, 15.75 with tracing). Two jobs at once would need about 1 GiB more than the Mac has | Arithmetic in `deployment-options.md` section 3, from P5 and the earlier budget; P5 is one measurement with a stand-in model | Inferred |
+
+## Q. Local concurrency, the node agent's placement and the deploy path of `full`
+
+Added on 2026-11-28 for the owner's three decisions of that day. The probe rows are from one throwaway OrbStack machine (K3s v1.37.2+k3s1 with the feature gates of P20, arm64, one node), deleted afterwards. Not in the probe: a GPU, HAMi, vLLM, the gateway, OpenSandbox, any kagent agent, x86_64.
+
+| ID | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| Q1 | The chart `substrate-atelet` 1.0.0 gives no control over where Agent Substrate's node agent runs: its DaemonSet template has no `nodeSelector` and no `affinity`, the chart has no value for either, and the tolerations are written into the template (`ate.dev/sandboxClass` and `cloud.google.com/compute-class`, both `NoSchedule`) | `templates/atelet.yaml` and `values.yaml` of the chart at 1.0.0 (`oci://ghcr.io/kagent-dev/substrate/helm/substrate-atelet`); the rendered DaemonSet | Verified by source |
+| Q2 | A DaemonSet's pods are given tolerations automatically only for the `node.kubernetes.io/*` taints (not-ready, unreachable, pressure, unschedulable, network-unavailable). Any other `NoSchedule` taint keeps a DaemonSet pod off a node unless its template tolerates it | [Kubernetes documentation, DaemonSet, "Taints and tolerations"](https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/#taints-and-tolerations) | Verified by source |
+| Q3 | With the taint `nvidia.com/gpu=present:NoSchedule` on a node, Substrate's node agent is not scheduled there, and a pod with the toleration this repository's GPU manifests carry is: after tainting the node and deleting the `atelet` pod, the DaemonSet reported 0 desired; a pod with the node selector `gpu=on` and the toleration ran, a pod without it stayed `Pending`; with the taint removed the DaemonSet went back to 1 | Probe: K3s v1.37.2+k3s1, one node, arm64, Substrate installed by `hack/deploy-kagent.sh`. One node stood in for the GPU node; it had no GPU | Verified by local probe |
+| Q4 | In the `full` profile every workload that selects the GPU node tolerates that taint (the two LLM replicas' Deployment, Whisper, the image model, HAMi's device plugin, which tolerates `nvidia.com/gpu` by chart default), and the node agent neither tolerates it nor selects the node. The monitoring stack's node exporter tolerates every taint and still runs there | virtual test `gpu-node`, `full` and its two runtime variants | Verified by dry-run |
+| Q5 | `hack/deploy-kagent.sh` installs Agent Substrate and kagent with this repository's configuration and values: `kagent install --config components/kagent/install-config.yaml` ended with the six Helm releases deployed and every pod `Running`; the `ModelConfig` carried this lab's provider (`Qwen/Qwen3-4B`, `apiFormat: chatCompletions`, the gateway's URL) with `Accepted` true; the worker pool was ready. **The first run failed**: the kagent controller's image was still being pulled when Helm's five-minute wait for that release ended. Run again once the image was there, the script finished in 1 min 27 s | Probe: the same cluster, with the namespaces of the `namespaces` step and Jaeger from this repository's values; nothing else of the stack. No gateway or model was behind the provider URL and no agent was run | Verified by local probe |
+| Q6 | `kagent install` works when the three namespaces already exist, created by this repository's `namespaces` step with the label `ate.dev/api-access=true` on `kagent` | Probe: Q5 ran that way. In the earlier probe [P23] the CLI created them | Verified by local probe |
+| Q7 | With the `otel` block of `components/agent-substrate/values.yaml`, Substrate sends traces to the lab's Jaeger and exports no metrics or logs of its own: Jaeger listed the services `atelet` and `ateworker-gvisor`; the API server's environment had `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` set to the lab's Jaeger and `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` set to `none` | Probe: Jaeger's `/api/v3/services`; the Deployment's environment. Names as the chart rendered them. Settles the part of P29 about these values | Verified by local probe |
+| Q8 | What `kagent install` would apply in the `full` profile is what the profile's steps render: the same six releases in the same order, the same charts, versions and namespaces, and merged values equal to the repository's values files (the API key placeholder aside). The CLI gives each CRD chart its main chart's values files and the node agent's chart the Substrate values files before its own | virtual test `kagent-install`: `kagent install --dry-run` of the CLI 1.0.1, fetched at the pinned checksum, run without a cluster | Verified by dry-run |
+| Q9 | The number of jobs the demo application may run at once is 1 in the `local` profile and 4 in the others, in the ConfigMap `demo-limits` the application is to read | virtual test `demo-limits`, all 13 profile variants. The application that reads it is not written | Verified by dry-run |
+| Q10 | The kagent chart creates the model API key Secret itself when both `providers.openAI.apiKey` and `apiKeySecretRef` are set, so the placeholder key the CLI passes becomes the Secret `kagent-openai` | `templates/modelconfig-secret.yaml` of the chart `kagent` 1.0.1; in the probe the Secret held the placeholder | Verified by local probe |
+| Q11 | On the real two-node cluster the taint keeps the node agent off `gpu-0` while HAMi's scheduler, its device plugin and the GPU workloads go on working with it | Not run: no GPU node and no HAMi in any probe. Q3 is one node | Unknown |
 
 ## Unknowns
 
@@ -613,18 +633,19 @@ are fallback triggers in [`design.md`](design.md).
 | O31 | Trace context on the image-edit endpoint of vLLM-Omni v0.34.0 | Only if the pin is raised |
 | P9 | The per-job trace context with the real model, the EPP and vLLM, the PowerContext plugin and the demo application | First run of the demo app's agent loop, with L17 and N16 |
 | P29 | kagent in the `full` profile with this lab's values, running an agent on Qwen3-4B | P2, on the Cloud target |
-| P30 | Agent Substrate's feature gates and node agent next to HAMi, vLLM, llm-d and Kata, on x86_64 | P2: deploy `full` and repeat the `minimal` health checks |
+| P30 | Agent Substrate's feature gates and node agent next to HAMi, vLLM, llm-d and Kata, on x86_64 | The early check for `full` in P0 infrastructure of `roadmap.md` |
 | P31 | kagent 1.0.1 on upstream Substrate v1.0.1 | Only if the owner prefers upstream to the fork |
+| Q11 | The GPU node's taint on the real two-node cluster, with HAMi | The early check for `full` in P0 infrastructure of `roadmap.md` |
 
 ## Counts by status
 
 <!-- counted by: grep -cE '\| (Verified by source|Verified by dry-run|Verified by local probe|Inferred|Unknown) \|$' -->
 
-| Status | Rows A to J | Rows K to M | Rows N | Rows O | Rows P | All |
-| --- | --- | --- | --- | --- | --- | --- |
-| Verified by source | 49 | 31 | 22 | 15 | 2 | 119 |
-| Verified by dry-run | 15 | 5 | 2 | 0 | 2 | 24 |
-| Verified by local probe | 0 | 26 | 15 | 9 | 22 | 72 |
-| Inferred | 19 | 10 | 6 | 1 | 2 | 38 |
-| Unknown | 14 | 13 | 8 | 7 | 4 | 46 |
-| **Total** | 97 | 85 | 53 | 32 | 32 | 299 |
+| Status | Rows A to J | Rows K to M | Rows N | Rows O | Rows P | Rows Q | All |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Verified by source | 49 | 31 | 22 | 15 | 2 | 2 | 121 |
+| Verified by dry-run | 15 | 5 | 2 | 0 | 2 | 3 | 27 |
+| Verified by local probe | 0 | 26 | 15 | 9 | 22 | 5 | 77 |
+| Inferred | 19 | 10 | 6 | 1 | 2 | 0 | 38 |
+| Unknown | 14 | 13 | 8 | 7 | 4 | 1 | 47 |
+| **Total** | 97 | 85 | 53 | 32 | 32 | 11 | 310 |

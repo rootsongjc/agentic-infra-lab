@@ -10,8 +10,10 @@ in the spirit of "Kubernetes The Hard Way", but for agentic infra.
 > schema-checks them without a cluster. None of it has run on a GPU or on the cloud target.
 > The only executed checks are one-off feasibility probes on a Mac Mini, in throwaway VMs
 > ([`docs/deployment-options.md`](docs/deployment-options.md), section 9). There is no
-> Terraform code, no install automation, no demo application and no camera tool; every
-> other `make` target fails with "not implemented yet".
+> Terraform code, no demo application and no camera tool, and no install automation
+> except one step: `make deploy-kagent PROFILE=full`, which installs Agent Substrate and
+> kagent and has run once against a throwaway local cluster, never on the cloud target.
+> Every other `make` target fails with "not implemented yet".
 
 ## Positioning
 
@@ -169,8 +171,11 @@ make destroy                   # tear everything down
 `PROFILE` defaults to `minimal`. `SANDBOX_RUNTIME=kata|gvisor|runc` selects the runtime
 of sandbox pods; the default is `gvisor`, and `kata` is an opt-in that needs KVM on the node.
 Tracing (Jaeger) is always installed in the Cloud profiles and off by default with
-`PROFILE=local`, where `TRACING=on` adds it. Today `make help` and `make virtual-test` work; every
-other target prints that it is not implemented yet and exits non-zero.
+`PROFILE=local`, where `TRACING=on` adds it. Today `make help` and `make virtual-test` work, and
+`make deploy-kagent PROFILE=full`, the last step of `deploy` for that profile (it changes
+the cluster the current kubeconfig context points at); every other target prints that it
+is not implemented yet and exits non-zero. The Local option runs one job at a time;
+concurrency is demonstrated in Cloud.
 
 ### The virtual test
 
@@ -222,7 +227,7 @@ Three experiments are planned (see [`experiments/`](experiments/)):
 
 ```text
 LICENSE           Apache License 2.0
-Makefile          Command interface (virtual-test works; the rest are stubs)
+Makefile          Command interface (virtual-test and deploy-kagent work; the rest are stubs)
 versions.yaml     Pinned upstream versions, chart versions and image tags
 hack/             The virtual test
 infra/            Terraform for Vultr, Kubernetes bootstrap
@@ -246,7 +251,7 @@ tool, have no directory yet; `apps/demo/` and `apps/camera/` are proposed
 | --- | --- |
 | Repository layout, docs, command interface | Scaffolded |
 | Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo, second iteration: three acts). Plans, with open decisions for the owner |
-| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (299 claims: 119 verified by source, 24 by dry-run, 72 by one-off local probes, 38 inferred, 46 unknown) |
+| Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (310 claims: 121 verified by source, 27 by dry-run, 77 by one-off local probes, 38 inferred, 47 unknown) |
 | Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
 | Local option | Feasibility probed on a Mac Mini in throwaway VMs: the whole stack once under Lima with Kata, the sandbox path once under OrbStack with gVisor (now the default), and the gateway side of the three-act demo once under OrbStack (tool calls through the gateway, the rate limit, tracing). PowerContext not tried; not validated as a whole |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |
