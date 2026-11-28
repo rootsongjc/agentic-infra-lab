@@ -93,13 +93,16 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
         made += [cluster.put_secret("inference", "stage-camera-key", {"Authorization": "Bearer " + token()})
                  and "inference/stage-camera-key"]
     if "gateway" in step_ids:
+        # The gateway's own Secret for the `image-edit` route gets the key only when the
+        # route is what is used (AIL_IMAGE_BACKEND=gateway). Otherwise a placeholder, so
+        # that the key sits in one place.
         key = os.environ.get("IMAGE_API_KEY", "")
-        if key:
+        if key and os.environ.get("AIL_IMAGE_BACKEND") == "gateway":
             cluster.put_secret("inference", "external-image-api", {"Authorization": "Bearer " + key}, replace=True)
             log("secret inference/external-image-api set from IMAGE_API_KEY")
         else:
             made += [cluster.put_secret("inference", "external-image-api", {"Authorization": "Bearer unset"})
-                     and "inference/external-image-api (placeholder: no IMAGE_API_KEY)"]
+                     and "inference/external-image-api (placeholder)"]
     if "demo-app" in step_ids:
         # What the application needs from Secrets of other namespaces, copied on every
         # deploy so that it follows them; its presenter token is kept once made.
@@ -115,11 +118,20 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
                 "mcp-operator": read("inference", "mcp-api-keys", "operator"),
                 "opensandbox-api-key": read("opensandbox-system", "opensandbox-api-key", "api-key"),
                 "presenter-token": presenter, "image-backend": backend,
-                "image-model": os.environ.get("AIL_IMAGE_MODEL", "")}
+                "image-model": os.environ.get("AIL_IMAGE_MODEL", ""),
+                "image-base-url": os.environ.get("AIL_IMAGE_BASE_URL", "")}
         if key and backend not in ("stub", "gateway"):
+            # Deliberate and temporary (owner decision, 2026-11-29): the provider's key sits
+            # in the application's Secret, not at the gateway. docs/design.md, section 10.
             data["image-api-key"] = key
         cluster.put_secret("demo", "demo-app", data, replace=True)
-        log(f"image backend of the demo application: {backend}" + ("" if backend != "stub" else " (no provider key: nothing calls a paid API)"))
+        wanted = os.environ.get("AIL_IMAGE_BACKEND", "stub")
+        if wanted not in ("stub", "gateway") and not key:
+            log(f"AIL_IMAGE_BACKEND={wanted} but no IMAGE_API_KEY: the stub runs instead")
+        elif key and wanted == "stub":
+            log("IMAGE_API_KEY is set but AIL_IMAGE_BACKEND is not: the stub runs; set it to dashscope or ark")
+        log(f"image backend of the demo application: {backend}"
+            + (" (no paid API is called)" if backend == "stub" else " (REAL provider: every job is one billed call)"))
     for name in filter(None, made):
         log(f"secret created: {name}")
 

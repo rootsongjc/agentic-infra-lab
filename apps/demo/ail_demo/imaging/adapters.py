@@ -1,19 +1,37 @@
 """Adapters for the candidate providers of docs/deployment-options.md, section 6.
 
-None of them has been run against its provider: no key exists and no paid call was made.
-Each is written from the provider's public API reference and is covered only by tests of
-the request it builds and the response it reads.
+NONE OF THEM HAS BEEN RUN AGAINST ITS PROVIDER: no key exists and no paid call was made.
+The tests cover only the request each one builds and the answer it reads.
+
+The two the owner is choosing between were checked on 2026-11-29 against the providers'
+current official API references (request and response shape, by reading, not by calling):
+
+  dashscope  Alibaba Model Studio, Qwen-Image-Edit.
+             https://help.aliyun.com/zh/model-studio/qwen-image-edit-api
+             POST {base}/services/aigc/multimodal-generation/generation, `Authorization:
+             Bearer`, one user message whose content is the image (a `data:` URL is
+             accepted) and one text; the answer carries the URL of a PNG, valid 24 h.
+             Models listed there: qwen-image-2.0 (faster) and qwen-image-2.0-pro. The
+             Beijing and Singapore regions have separate keys and addresses; the page
+             recommends a per-workspace address and says the one used here keeps working.
+  ark        Volcengine Ark, Doubao Seedream 4.0.
+             https://www.volcengine.com/docs/82379/1541523
+             POST {base}/images/generations, `Authorization: Bearer`, `image` as a
+             `data:image/<lowercase format>;base64,` string, `response_format: b64_json`.
+             `watermark` defaults to true there, so it is switched off; the default
+             output is 2048x2048, so `size` is set to the photo's own shape. The model id
+             `doubao-seedream-4-0-250828` was read on third-party copies of that page, not
+             on the page itself: confirm it in the Ark console (AIL_IMAGE_MODEL overrides).
+
+Written from the API shape only, not re-checked, kept as options:
 
   gateway    OpenAI-shaped /v1/images/edits through Agentgateway, the route the manifests
-             already have (`image-edit`); the gateway holds the key. For OpenAI GPT Image
-             and for any provider with that API shape.
-  dashscope  Alibaba Model Studio, Qwen-Image-Edit (its own JSON API).
-  ark        Volcengine Ark, Doubao Seedream (OpenAI-shaped /images/generations with an image).
+             already have (`image-edit`); the gateway holds the key.
   bfl        Black Forest Labs, FLUX.2 (asynchronous: submit, then poll).
 
-`dashscope`, `ark` and `bfl` call the provider directly with the key from the environment,
-because their APIs are not the model API the gateway route speaks. That is a deviation
-from "the gateway holds the provider's key" and is listed in docs/local.md.
+`dashscope`, `ark` and `bfl` call the provider from the application with the key from its
+environment. That is a deliberate, temporary deviation from "the gateway holds the
+provider's key" (owner decision, 2026-11-29; docs/design.md, section 10).
 """
 from __future__ import annotations
 
@@ -78,13 +96,16 @@ class DashScopeBackend(_Http):
 
     async def edit(self, image: bytes, prompt: str) -> bytes:
         base = self.settings.image_base_url or "https://dashscope.aliyuncs.com/api/v1"
-        payload = {"model": self.settings.image_model or "qwen-image-edit",
+        payload = {"model": self.settings.image_model or "qwen-image-2.0",
                    "input": {"messages": [{"role": "user", "content": [{"image": _data_url(image)}, {"text": prompt}]}]},
-                   "parameters": {"watermark": False}}
+                   # One picture, no provider watermark, and the prompt as the agent wrote it.
+                   "parameters": {"n": 1, "watermark": False, "prompt_extend": False}}
         async with self._client() as client:
             body = self._check(await client.post(
                 base.rstrip("/") + "/services/aigc/multimodal-generation/generation", json=payload,
                 headers={"Authorization": f"Bearer {self.settings.image_api_key}"}))
+            if body.get("code"):   # a failure can come with HTTP 200: {"code": ..., "message": ...}
+                raise BackendError(f"image provider refused: {body['code']}: {str(body.get('message', ''))[:160]}")
             try:
                 content = body["output"]["choices"][0]["message"]["content"]
                 item = next(c for c in content if "image" in c)
@@ -93,17 +114,34 @@ class DashScopeBackend(_Http):
             return await self._fetch(client, item)
 
 
+def ark_size(image: bytes) -> str:
+    """`size` for Seedream 4.0: the photo's own shape, scaled up if needed to the documented
+    minimum of 921,600 pixels (the maximum is 4096x4096; the aspect ratio must be within 1:16)."""
+    import io
+    import math
+
+    from PIL import Image
+
+    width, height = Image.open(io.BytesIO(image)).size
+    scale = max(1.0, math.sqrt(921_600 / (width * height)))
+    return f"{math.ceil(width * scale)}x{math.ceil(height * scale)}"
+
+
 class ArkBackend(_Http):
     name = "ark"
 
     async def edit(self, image: bytes, prompt: str) -> bytes:
         base = self.settings.image_base_url or "https://ark.cn-beijing.volces.com/api/v3"
-        payload = {"model": self.settings.image_model or "doubao-seedream-4-0", "prompt": prompt,
-                   "image": _data_url(image), "response_format": "b64_json", "watermark": False}
+        payload = {"model": self.settings.image_model or "doubao-seedream-4-0-250828", "prompt": prompt,
+                   "image": _data_url(image), "size": ark_size(image), "response_format": "b64_json",
+                   "sequential_image_generation": "disabled", "stream": False, "watermark": False}
         async with self._client() as client:
             body = self._check(await client.post(
                 base.rstrip("/") + "/images/generations", json=payload,
                 headers={"Authorization": f"Bearer {self.settings.image_api_key}"}))
+            if body.get("error") or not body.get("data"):
+                detail = (body.get("error") or {}).get("message", "no image in the answer")
+                raise BackendError(f"image provider refused: {str(detail)[:200]}")
             return await self._fetch(client, body["data"][0])
 
 

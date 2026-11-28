@@ -63,6 +63,16 @@ def task(instruction: str, sandbox_id: str, job_id: str) -> str:
             f"Instruction: {instruction} /no_think")
 
 
+REMINDER = ("You are not finished. One step is left: call the sandbox tool with sandbox_id {sandbox_id} "
+            "and the command: python3 /opt/ail/finish.py /no_think")
+
+
+def needs_reminder(seen: list[str]) -> bool:
+    """True when the agent made the edit and then stopped without running the last step."""
+    edited = any(step.startswith("image_edit_image") for step in seen)
+    return edited and not any("finish.py" in step for step in seen)
+
+
 def tool_step(event: dict) -> dict | None:
     """A harness session event as one step of the job, when it is a tool call."""
     if event.get("type") != "tool/call":
@@ -93,11 +103,15 @@ def run(settings: Settings, job_id: str, traceparent: str, instruction: str, san
     patch_file.write_text(yaml.safe_dump(build_patch(settings, traceparent)))
     patch_file.chmod(0o600)  # it holds the agent's MCP key
 
+    seen: list[str] = []   # what the agent ran, in order: commands and tool names
+
     def observe(notification) -> None:
-        if on_step and notification.method == "session.event":
+        if notification.method == "session.event":
             step = tool_step(notification.payload.get("event") or {})
             if step:
-                on_step(step)
+                seen.append(f"{step['tool']} {step['detail']}")
+                if on_step:
+                    on_step(step)
 
     try:
         harness = DeepSeekHarness(
@@ -107,6 +121,14 @@ def run(settings: Settings, job_id: str, traceparent: str, instruction: str, san
         if handle is not None:
             handle["harness"] = harness
         with harness:
-            return harness.run(task(instruction, sandbox_id, job_id), on_notification=observe).final_response
+            session = harness.start_session()
+            reply = session.run(task(instruction, sandbox_id, job_id), on_notification=observe).final_response
+            # Qwen3-4B often stops after the edit and skips the last step. It is told once,
+            # in the same session, so that the step is still the agent's own tool call.
+            if needs_reminder(seen):
+                if on_step:
+                    on_step({"tool": "reminder", "detail": "the agent stopped before the last step and was reminded"})
+                reply = session.run(REMINDER.format(sandbox_id=sandbox_id), on_notification=observe).final_response
+            return reply
     finally:
         patch_file.unlink(missing_ok=True)

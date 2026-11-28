@@ -25,7 +25,9 @@ the trace of one request). How to run it as a show: [`../../docs/runbook.md`](..
 
 The application does not trust the agent's own account. A job is done only if
 `edit_image` really produced a picture; otherwise the agent gets one more attempt, and
-then the job fails. If the agent skips the last step, the application runs it and the
+then the job fails. If the agent stops after the edit without the last step, it is
+reminded once in the same session, so that the step is still its own tool call; the
+screen shows the reminder. If it still does not, the application runs the step and the
 screen says so.
 
 ## Act 3
@@ -53,22 +55,80 @@ Prometheus and Jaeger are read with a fixed list of queries
 ## The image-editing backend
 
 One interface, `edit(image, prompt) -> image` ([`ail_demo/imaging/`](ail_demo/imaging/)),
-selected by `AIL_IMAGE_BACKEND`:
+selected by `AIL_IMAGE_BACKEND`. **No provider is chosen, no key exists, no paid call was
+made, and no adapter has ever been run against its provider.**
 
-| Backend | What it is | Status |
+| Backend | What it is | Evidence |
 | --- | --- | --- |
 | `stub` (default) | A local recolouring with the banner "STUB: no image model was called". No network, no key | Runs. **Not an image model**; every screen that shows its output says so |
-| `gateway` | OpenAI-shaped `/v1/images/edits` through Agentgateway (the `image-edit` route), which holds the key | Written from the API shape; never run against a provider |
-| `dashscope` | Alibaba Model Studio, Qwen-Image-Edit | Same |
-| `ark` | Volcengine Ark, Doubao Seedream | Same |
+| `dashscope` | Alibaba Model Studio, Qwen-Image-Edit. Default model `qwen-image-2.0` | Request and answer shape read against the [official API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api) on 2026-11-29, and held by a unit test. Never called |
+| `ark` | Volcengine Ark, Doubao Seedream 4.0. Default model `doubao-seedream-4-0-250828` | Request and answer shape read against the [official API reference](https://www.volcengine.com/docs/82379/1541523) on 2026-11-29, and held by a unit test. The model id comes from third-party copies of that page: confirm it in the Ark console. Never called |
+| `gateway` | OpenAI-shaped `/v1/images/edits` through Agentgateway (the `image-edit` route), which holds the key | Written from the API shape; not re-checked; never called |
 | `bfl` | Black Forest Labs, FLUX.2 | Same |
 
-No provider is chosen and no paid call was made. Without `IMAGE_API_KEY` the stub runs
-whatever is configured. `dashscope`, `ark` and `bfl` call the provider from the
-application with the key from its environment, because their APIs are not the model API
-the gateway route speaks: **a deviation from "the gateway holds the provider's key"**,
-to be settled when the provider is chosen. Keys come from the environment only and are
-never logged.
+The two candidates the owner is choosing between are `dashscope` and `ark`. What the
+reading settled, and what only a real call can:
+
+| | `dashscope` | `ark` |
+| --- | --- | --- |
+| Endpoint | `POST https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation` | `POST https://ark.cn-beijing.volces.com/api/v3/images/generations` |
+| Key | `Authorization: Bearer`; Beijing and Singapore keys are separate | `Authorization: Bearer` |
+| The photo | A `data:image/jpeg;base64,` string in the one user message, with one text | The same kind of string, in `image` |
+| Limits on the photo | 10 MB; 384 to 3072 px a side recommended. Ours: 1536 px at most | 30 MB. Ours fits |
+| What comes back | The URL of a PNG, valid 24 hours; the adapter downloads it | Base64 in the answer (`response_format: b64_json`) |
+| Output shape | Follows the input's aspect ratio by default | 2048x2048 by default, so the adapter sends the photo's own shape as `size`, scaled up to the documented minimum of 921,600 pixels |
+| Watermark | Off by default; sent as off | **On by default**; sent as off |
+| Prompt rewriting | On by default (`prompt_extend`); sent as off, so that the prompt is the one the agent wrote | Not sent |
+| Not known without a call | Whether the default address accepts a new account's key or the per-workspace address is required (`AIL_IMAGE_BASE_URL`); latency; what it does with a photo of people | Whether the model id is right and enabled for the account; latency; what it does with a photo of people |
+
+Zhipu was looked at and left out: its documented image API (`glm-image`,
+`/paas/v4/images/generations`) takes no input image, so it cannot edit a photo.
+
+**To switch a provider on**, two lines in `.env.local` at the repository root and one
+command; from then on every job is one billed call:
+
+```sh
+AIL_IMAGE_BACKEND=dashscope     # or: ark
+IMAGE_API_KEY=...               # never committed, never printed
+```
+
+```sh
+make deploy PROFILE=local       # puts the key into the application's Secret and restarts it
+make verify PROFILE=local       # its stage job then goes through the provider: one billed call
+```
+
+To try a key once without the cluster (one billed call; without a key it runs the stub):
+
+```sh
+AIL_IMAGE_BACKEND=dashscope IMAGE_API_KEY=... python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
+```
+
+Without `IMAGE_API_KEY` the stub runs whatever is configured, and `make deploy` says so.
+
+### The key's place
+
+**A deliberate, temporary deviation** (owner decision, 2026-11-29;
+[`../../docs/design.md`](../../docs/design.md), section 10). The design has the gateway
+hold the provider's key, so that neither the application nor the sandbox sees it and the
+image call is a gateway span. With `dashscope`, `ark` and `bfl` the key is in the
+application's Secret (`demo-app`, key `image-api-key`) and the application calls the
+provider directly. The sandbox still never sees it. What is lost meanwhile: the image
+call does not pass the gateway, so it has no gateway span (the application sends its own
+span, "image backend"), no gateway metric and no gateway policy.
+
+What moving it back would take, none of it tried:
+
+1. A route on the gateway's internal listener to the provider as an external HTTPS
+   backend, with a policy that adds the `Authorization` header from a Secret in
+   `inference`. For Ark the path is OpenAI-shaped (`/images/generations`); whether
+   Agentgateway v1.7.0 treats it as model traffic, as it does `/v1/images/edits`, or
+   needs a plain HTTP route is not known. DashScope's API is its own JSON shape and
+   needs the plain HTTP route.
+2. The adapter then calls the gateway's address instead of the provider's and sends no
+   key: `AIL_IMAGE_BASE_URL` already allows the address; dropping the header is a
+   one-line change per adapter.
+3. Remove `image-api-key` from the application's Secret, and check that the call shows
+   up as a gateway span in the job's trace.
 
 ## Who may do what
 
@@ -113,8 +173,11 @@ pip install -r requirements-test.txt && python -m pytest tests
 
 On the Mac Mini, 2026-11-28, Local option with tracing on, stub backend, a test picture
 without people: 13 jobs by hand, all done at the first attempt, 14 to 22 s each after
-the first (31 s); sandbox 3 to 5 s, agent 10 to 18 s. In the first seven the agent
-skipped the last step four times; after the tool result was made more explicit it did
-not in the next six. One job is one trace in Jaeger (36 spans). The application's pod
+the first (31 s); sandbox 3 to 5 s, agent 10 to 18 s. The agent often stops after the
+edit and skips the last step (labelling): four times in the first seven jobs, none in
+the next six after the tool result was made more explicit, then three of six again.
+Since 2026-11-29 the agent is reminded once in the same session when that happens: in
+ten jobs it was needed once, and the agent then ran the step; all ten were finished by
+the agent. One job is one trace in Jaeger (36 spans). The application's pod
 used about 480 Mi. Not observed: a real image provider, a photo of people, real phones
 on a network, more than one job waiting, anything over a longer time.

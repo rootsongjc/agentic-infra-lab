@@ -13,6 +13,7 @@
   <section id="tap" hidden>
     <h2>Tap as fast as you can</h2>
     <button id="tap-button" class="primary" style="padding:2.2rem;font-size:1.4rem">TAP</button>
+    <button id="burst" hidden>Send 200 taps at once (presenter)</button>
     <div class="panel"><div>Accepted: <b id="tap-ok" class="ok">0</b></div><div>Rejected by the gateway (429): <b id="tap-no" class="bad">0</b></div></div>
     <p class="note">Every tap is one request. The gateway lets a limited number through for the whole room.</p>
   </section>
@@ -63,6 +64,14 @@ let accepted = 0, rejected = 0, reported = 0;
 $("tap-button").onclick = async () => {
   const response = await fetch("/api/tap", { method: "POST" }).catch(() => null);
   if (response?.status === 429) rejected += 1; else if (response?.ok) accepted += 1;
+  $("tap-ok").textContent = accepted; $("tap-no").textContent = rejected;
+};
+// One person cannot tap past 20 a second by hand. When the presenter runs the show alone,
+// this sends 200 requests at once from this phone; the gateway treats them like any others.
+$("burst").hidden = !presenter;
+$("burst").onclick = async () => {
+  const answers = await Promise.all(Array.from({ length: 200 }, () => fetch("/api/tap", { method: "POST" }).catch(() => null)));
+  for (const response of answers) { if (response?.status === 429) rejected += 1; else if (response?.ok) accepted += 1; }
   $("tap-ok").textContent = accepted; $("tap-no").textContent = rejected;
 };
 setInterval(() => { if (rejected !== reported) { reported = rejected; post("/api/tap-report", { rejected }); } }, 1000);

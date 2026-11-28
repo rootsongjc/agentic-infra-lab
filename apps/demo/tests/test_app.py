@@ -188,3 +188,56 @@ def test_image_tool_finds_the_job_it_is_called_for(tmp_path):
     second.status = "running"
     assert "job_id" in asyncio.run(worker.edit_image("p"))["error"]                     # two jobs: an id is needed
     assert "not been checked" in asyncio.run(worker.edit_image("p", second.id))["error"]
+
+
+def test_candidate_adapters_send_what_the_official_references_ask_for(tmp_path):
+    """The request shapes read from the providers' API references on 2026-11-29. Not a call to either."""
+    from ail_demo.imaging.adapters import ark_size
+
+    sent = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, content=b"PNG")
+        sent[request.url.host] = (str(request.url), json.loads(request.content), request.headers["authorization"])
+        if "dashscope" in request.url.host:
+            return httpx.Response(200, json={"output": {"choices": [{"finish_reason": "stop", "message": {
+                "role": "assistant", "content": [{"image": "https://dashscope-result.invalid/x.png"}]}}]}})
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(b"PNG").decode(), "size": "1280x960"}]})
+
+    photo = jpeg((1024, 768))
+    for kind in ("dashscope", "ark"):
+        conf = settings(tmp_path, image_backend=kind, image_api_key="KEY-123")
+        assert asyncio.run(adapters.ADAPTERS[kind](conf, transport=httpx.MockTransport(handler)).edit(photo, "fly")) == b"PNG"
+
+    url, body, auth = sent["dashscope.aliyuncs.com"]
+    assert url == "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
+    assert auth == "Bearer KEY-123" and body["model"] == "qwen-image-2.0"
+    (message,) = body["input"]["messages"]                       # exactly one message, role user
+    assert message["role"] == "user" and [list(c) for c in message["content"]] == [["image"], ["text"]]
+    assert message["content"][0]["image"].startswith("data:image/jpeg;base64,")
+    assert body["parameters"] == {"n": 1, "watermark": False, "prompt_extend": False}
+
+    url, body, auth = sent["ark.cn-beijing.volces.com"]
+    assert url == "https://ark.cn-beijing.volces.com/api/v3/images/generations" and auth == "Bearer KEY-123"
+    assert body["image"].startswith("data:image/jpeg;base64,") and body["prompt"] == "fly"
+    assert body["response_format"] == "b64_json" and body["watermark"] is False   # the provider's default is true
+    assert body["size"] == "1109x832"                            # the photo's 4:3 shape, at the 921,600 pixel minimum
+    assert ark_size(jpeg((1536, 864))) == "1536x864"             # already large enough: unchanged
+
+
+def test_provider_refusals_are_reported(tmp_path):
+    conf = settings(tmp_path, image_backend="dashscope", image_api_key="KEY-123")
+    refuse = httpx.MockTransport(lambda r: httpx.Response(200, json={"code": "DataInspectionFailed", "message": "no"}))
+    with pytest.raises(Exception, match="DataInspectionFailed"):
+        asyncio.run(adapters.DashScopeBackend(conf, transport=refuse).edit(jpeg(), "x"))
+    refuse = httpx.MockTransport(lambda r: httpx.Response(200, json={"error": {"code": "x", "message": "sensitive"}}))
+    with pytest.raises(Exception, match="sensitive"):
+        asyncio.run(adapters.ArkBackend(conf, transport=refuse).edit(jpeg(), "x"))
+
+
+def test_agent_is_reminded_only_when_it_stopped_after_the_edit():
+    assert agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py", "image_edit_image fly"])
+    assert not agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py", "image_edit_image fly",
+                                     "sandbox_command_run python3 /opt/ail/finish.py"])
+    assert not agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py"])   # no edit: the retry handles it
