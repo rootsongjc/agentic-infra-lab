@@ -62,7 +62,7 @@ function paint(state) {
   $("description").textContent = job.description ? `What the vision model said about the photo${job.description_cut ? " (cut to fit the image model's 1000-character prompt limit)" : ""}: "${job.description}"` : "";
   $("source").textContent = `Timings measured by the demo application, not a trace. Jobs at once: ${state.max_concurrent_jobs}. Waiting: ${state.queued}.`;
   $("result").hidden = !job.image; $("waiting").hidden = !!job.image; $("result-caption").hidden = !job.image;
-  $("result-caption").textContent = { edit: "AI-edited", reimagine: "AI-generated from a description of the photo: not the same people", stub: "STUB: no image model was called" }[job.mode] ?? "";
+  $("result-caption").textContent = { edit: "AI-edited: an image model changed the photo itself", reimagine: "AI-generated from a description of the photo: not the same people", stub: "STUB: no image model was called" }[job.mode] ?? "";
   if (job.image && !$("result").src.endsWith(job.image)) $("result").src = job.image;
   $("photo").hidden = !job.source; $("photo-caption").hidden = !job.source;
   if (job.source && !$("photo").src.endsWith(job.source)) $("photo").src = job.source;

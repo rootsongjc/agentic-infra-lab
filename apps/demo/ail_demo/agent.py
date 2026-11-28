@@ -28,13 +28,27 @@ DISABLED = (
     "mcp-resources", "plan-mode", "skill-office", "time-context", "session-telemetry-otel", "session-log-deepseek",
 )
 
-PERSONA = f"""You are a photo-editing agent on a live stage. You cannot see the photo; an image model does the looking.
+# What the prompt for the image tool should be, by what the image step does with it.
+PROMPT_HINT = {
+    "edit": "one precise English sentence describing the edited picture, following the instruction and keeping the people recognisable",
+    "reimagine": "one precise English sentence saying how the new picture should look, following the instruction",
+}
+
+PERSONA = """You are a photo-editing agent on a live stage. You cannot see the photo; an image model does the looking.
 You have two tools and you use them in exactly this order, once each step:
-1. {SANDBOX_TOOL} with the given sandbox_id and the command: python3 /opt/ail/normalize.py
-2. {IMAGE_TOOL} with the given job_id and a prompt: one precise English sentence saying how the new picture should look, following the instruction.
-3. {SANDBOX_TOOL} with the same sandbox_id and the command: python3 /opt/ail/finish.py
+1. {sandbox} with the given sandbox_id and the command: python3 /opt/ail/normalize.py
+2. {image} with the given job_id and a prompt: {hint}.
+3. {sandbox} with the same sandbox_id and the command: python3 /opt/ail/finish.py
 Then answer with one short sentence. Run no other command. Never send the photo anywhere.
 If a tool result has a "next" field, do what it says."""
+
+
+def persona(settings: Settings) -> str:
+    from .imaging import resolve_kind
+
+    kind = resolve_kind(settings.image_backend, bool(settings.image_api_key))
+    hint = PROMPT_HINT["reimagine" if kind == "zhipu" else "edit"]
+    return PERSONA.format(sandbox=SANDBOX_TOOL, image=IMAGE_TOOL, hint=hint)
 
 
 def build_patch(settings: Settings, traceparent: str) -> list[dict]:
@@ -46,7 +60,7 @@ def build_patch(settings: Settings, traceparent: str) -> list[dict]:
             "headers": {"traceparent": traceparent},
             "models": [{"id": settings.model, "contextWindow": 8192, "maxTokens": 1024}]}}}},
         {"id": "system-prompt", "config": {"includeHarnessIdentity": False, "includeRuntimeContext": False,
-                                           "personaPrefix": PERSONA}},
+                                           "personaPrefix": persona(settings)}},
         {"insert": [{"id": "mcp-tools", "name": "@deepseek-ai/dsh-mcp-client", "config": {
             "transport": "streamable-http", "serverName": SERVER, "url": f"{gateway}/mcp",
             "headers": {"Authorization": f"Bearer {settings.mcp_agent_key}", "traceparent": traceparent},

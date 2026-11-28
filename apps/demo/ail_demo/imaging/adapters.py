@@ -1,20 +1,27 @@
-"""Adapters for providers that EDIT the photo: the alternatives to Zhipu, which the owner
-chose on 2026-11-29 and which cannot edit (imaging/zhipu.py).
+"""Adapters for providers that EDIT the photo itself. `dashscope`, Alibaba Model Studio
+(Bailian), is the provider the owner chose (2026-11-29) and the default when a key is
+present. (Zhipu, in imaging/zhipu.py, cannot edit and is an option that is not used.)
 
 NONE OF THEM HAS BEEN RUN AGAINST ITS PROVIDER: no key exists and no paid call was made.
 The tests cover only the request each one builds and the answer it reads.
 
-The two the owner weighed before choosing Zhipu were checked on 2026-11-29 against the
-providers' current official API references (request and response shape, by reading, not by calling):
+`dashscope` was read twice against the provider's current official API reference, `ark`
+once, on 2026-11-29 (request and response shape, by reading, not by calling):
 
   dashscope  Alibaba Model Studio, Qwen-Image-Edit.
              https://help.aliyun.com/zh/model-studio/qwen-image-edit-api
              POST {base}/services/aigc/multimodal-generation/generation, `Authorization:
              Bearer`, one user message whose content is the image (a `data:` URL is
              accepted) and one text; the answer carries the URL of a PNG, valid 24 h.
-             Models listed there: qwen-image-2.0 (faster) and qwen-image-2.0-pro. The
-             Beijing and Singapore regions have separate keys and addresses; the page
-             recommends a per-workspace address and says the one used here keeps working.
+             Models listed there: qwen-image-2.0 (faster; the default here) and
+             qwen-image-2.0-pro. The call is synchronous: the page lists no asynchronous
+             variant and says the SDK has none. Input: at most 10 MB, 384 to 3072 px a
+             side recommended (ours: at most 1536 px). Output: PNG, about 1024x1024 pixels
+             in total by default, in the input's aspect ratio. The watermark is off by
+             default. For a mainland-China account the region is Beijing; its key does
+             not work in Singapore. The page recommends a per-workspace address
+             (https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com) and says the address
+             used here "can still be used"; AIL_IMAGE_BASE_URL selects the other.
   ark        Volcengine Ark, Doubao Seedream 4.0.
              https://www.volcengine.com/docs/82379/1541523
              POST {base}/images/generations, `Authorization: Bearer`, `image` as a

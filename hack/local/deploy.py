@@ -117,9 +117,10 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
                      else token())
         key = os.environ.get("IMAGE_API_KEY", "")
         # Which backend runs (the same rule as the application's imaging.resolve_kind): with a
-        # key and nothing configured, Zhipu, the provider the owner chose; without a key, the stub.
+        # key and nothing configured, Alibaba Model Studio (`dashscope`), the provider the
+        # owner chose; without a key, the stub.
         wanted = os.environ.get("AIL_IMAGE_BACKEND", "")
-        backend = (wanted or "zhipu") if key or wanted == "gateway" else "stub"
+        backend = (wanted or "dashscope") if key or wanted == "gateway" else "stub"
         data = {"mcp-agent": read("inference", "mcp-api-keys", "agent"),
                 "mcp-operator": read("inference", "mcp-api-keys", "operator"),
                 "opensandbox-api-key": read("opensandbox-system", "opensandbox-api-key", "api-key"),
@@ -135,6 +136,7 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
         if wanted not in ("", "stub", "gateway") and not key:
             log(f"AIL_IMAGE_BACKEND={wanted} but no IMAGE_API_KEY: the stub runs instead")
         note = {"stub": " (no paid API is called)",
+                "dashscope": " (Alibaba Model Studio, a REAL provider: it edits the photo; every job is one billed call)",
                 "zhipu": " (REAL provider, every job is billed. A RE-IMAGINING, not an edit: a new picture drawn "
                          "from a description of the photo)"}
         log(f"image backend of the demo application: {backend}"

@@ -55,20 +55,62 @@ Prometheus and Jaeger are read with a fixed list of queries
 ## The image step
 
 One interface, `edit(image, prompt) -> image` ([`ail_demo/imaging/`](ail_demo/imaging/)),
-selected by `AIL_IMAGE_BACKEND`. **The owner chose Zhipu (2026-11-29). No key exists yet,
-no paid call was made, and no backend has ever been run against its provider.** With a
-key and nothing else configured, Zhipu runs; without a key, the stub.
+selected by `AIL_IMAGE_BACKEND`. **The owner chose Alibaba Model Studio (Bailian), the
+`dashscope` backend, on 2026-11-29: it edits the photo itself. No key has been given for
+it yet, no paid call was made, and no backend has ever been run against its provider.**
+With a key and nothing else configured, `dashscope` runs; without a key, the stub.
+Whatever runs, the big screen shows the photo and the result side by side and says what
+the result is.
 
 | Backend | What the result is | What it is | Evidence |
 | --- | --- | --- | --- |
 | `stub` (no key) | **Not an image model** | A local recolouring with the banner "STUB: no image model was called". No network, no key | Runs |
-| `zhipu` (with a key) | **A re-imagining, not an edit** | Zhipu's vision model describes the photo; `glm-image` draws a new picture from the description | Request shapes read against the official documentation on 2026-11-29 and held by unit tests; run in the cluster against a stand-in server only. Never called |
-| `dashscope` | An edit of the photo | Alibaba Model Studio, Qwen-Image-Edit. Default model `qwen-image-2.0` | Read against the [official API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api), held by a unit test. Never called |
+| `dashscope` (with a key) | **An edit of the photo** | Alibaba Model Studio, Qwen-Image-Edit. Default model `qwen-image-2.0` | Read twice against the [official API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api), held by a unit test; run in the cluster against a stand-in server only. Never called |
 | `ark` | An edit of the photo | Volcengine Ark, Doubao Seedream 4.0. Default model `doubao-seedream-4-0-250828` | Read against the [official API reference](https://www.volcengine.com/docs/82379/1541523), held by a unit test. The model id comes from third-party copies of that page. Never called |
+| `zhipu` | **A re-imagining, not an edit** | Zhipu's vision model describes the photo; `glm-image` draws a new picture from the description | Request shapes read against the official documentation on 2026-11-29 and held by unit tests; run in the cluster against a stand-in server only. Never called |
 | `gateway` | An edit of the photo | OpenAI-shaped `/v1/images/edits` through Agentgateway (the `image-edit` route), which holds the key | Written from the API shape; not re-checked; never called |
 | `bfl` | An edit of the photo | Black Forest Labs, FLUX.2 | Same |
 
-### Zhipu: what it can and cannot do
+### Alibaba Model Studio (Bailian): the provider
+
+The `dashscope` backend sends the photo, after the sandbox normalised it, and the prompt
+the agent wrote to Qwen-Image-Edit, and gets the edited photo back: the same room and the
+same people, changed as the theme asks. On screen its result is labelled "AI-edited".
+
+What the [official API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api)
+says, read on 2026-11-29 (twice; the second time fact by fact from the page itself), and
+what the adapter does with it. **Evidence status of every row: verified by reading the
+official page; not verified by a call.**
+
+| | The reference says | The adapter |
+| --- | --- | --- |
+| Model | `qwen-image-2.0` (the faster one) and `qwen-image-2.0-pro`, plus dated snapshots of each | `qwen-image-2.0`; `AIL_IMAGE_MODEL` selects another |
+| Endpoint, mainland-China account | Beijing region. Recommended: `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/...`; "the existing address can still be used" | The existing address, `https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation`, because it needs no workspace id. `AIL_IMAGE_BASE_URL` selects the other |
+| Key | `Authorization: Bearer`. Beijing and Singapore have separate keys that do not work across regions | `IMAGE_API_KEY`, from the application's Secret |
+| Sync or async | One synchronous `POST`. The page lists no asynchronous variant and says the SDK has none | One request, then one download |
+| Request | `model`; `input.messages` with exactly one message of role `user`, whose `content` holds 1 to 3 `{"image": ...}` and exactly one `{"text": ...}` | Exactly that, with one image |
+| How the photo is passed | A public URL, a temporary `oss://` URL, or `data:image/jpeg;base64,...` | The `data:` string. Nothing is uploaded anywhere else |
+| Limits on the photo | JPG, PNG, BMP, TIFF, WEBP, GIF; at most 10 MB; 384 to 3072 px a side recommended | A JPEG of at most 1536 px on the long side: a few hundred kilobytes |
+| Output | A PNG, about 1024x1024 pixels in total by default, in the input's aspect ratio; `size` can set 512x512 to 2048x2048 in total | The default; the sandbox then labels it and writes a JPEG |
+| What comes back | `output.choices[0].message.content[].image`: a URL, valid 24 hours. A failure can come as `{"code", "message"}` | Downloads the URL at once; reports `code` and `message` |
+| Watermark | `watermark`, off by default | Sent as off |
+| Prompt rewriting | `prompt_extend`, **on** by default | Sent as off, so that the prompt is the one the agent wrote. Worth trying both once a key exists |
+| Price | "Billed per picture produced"; failed calls are not billed | One picture a job |
+
+Not known without a call: whether the existing address accepts a new account's key or the
+per-workspace one is required; latency; how well it keeps people recognisable in a room
+photo; what it does with a prompt or a photo it objects to; the price.
+
+The pipeline ran in the cluster against **a stand-in server in the provider's place**
+(a small server on the Mac that takes the documented request and returns the same
+picture, solarised and stamped "STAND-IN"; it is not in the repository). That shows the
+wiring and the screen. It shows nothing about the provider. Details in "Observed".
+
+### Zhipu: looked at, built, and set aside
+
+The owner chose Zhipu (bigmodel.cn) on 2026-11-29 and replaced it the same day with
+Alibaba Model Studio, because of what follows. The backend stays, selectable with
+`AIL_IMAGE_BACKEND=zhipu`, and is not the default.
 
 **Zhipu cannot edit a photo.** Read in its documentation on 2026-11-29
 ([image generation API](https://docs.bigmodel.cn/api-reference/模型-api/图像生成),
@@ -144,40 +186,45 @@ listed coding tools only
 [usage notes](https://docs.bigmodel.cn/cn/coding-plan/usage-notes)). `glm-image` is
 listed at 0.1 yuan a picture.
 
-### The alternatives that edit
+### Volcengine Ark: the other one that edits
 
-`dashscope` and `ark` edit the photo itself, so the people stay themselves. They stay
-selectable (`AIL_IMAGE_BACKEND`). What reading their references settled, and what only a
-real call can:
+`ark` (Doubao Seedream 4.0) also edits the photo itself. It stays selectable
+(`AIL_IMAGE_BACKEND=ark`) and is not the default. What reading its
+[API reference](https://www.volcengine.com/docs/82379/1541523) settled, once, and what
+only a call can:
 
-| | `dashscope` | `ark` |
-| --- | --- | --- |
-| Endpoint | `POST https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation` | `POST https://ark.cn-beijing.volces.com/api/v3/images/generations` |
-| Key | `Authorization: Bearer`; Beijing and Singapore keys are separate | `Authorization: Bearer` |
-| The photo | A `data:image/jpeg;base64,` string in the one user message, with one text | The same kind of string, in `image` |
-| Limits on the photo | 10 MB; 384 to 3072 px a side recommended. Ours: 1536 px at most | 30 MB. Ours fits |
-| What comes back | The URL of a PNG, valid 24 hours; the adapter downloads it | Base64 in the answer (`response_format: b64_json`) |
-| Output shape | Follows the input's aspect ratio by default | 2048x2048 by default, so the adapter sends the photo's own shape as `size`, scaled up to the documented minimum of 921,600 pixels |
-| Watermark | Off by default; sent as off | **On by default**; sent as off |
-| Prompt rewriting | On by default (`prompt_extend`); sent as off, so that the prompt is the one the agent wrote | Not sent |
-| Not known without a call | Whether the default address accepts a new account's key or the per-workspace address is required (`AIL_IMAGE_BASE_URL`); latency; what it does with a photo of people | Whether the model id is right and enabled for the account; latency; what it does with a photo of people |
+| | `ark` |
+| --- | --- |
+| Endpoint | `POST https://ark.cn-beijing.volces.com/api/v3/images/generations` |
+| Key | `Authorization: Bearer` |
+| The photo | The same kind of string, in `image` |
+| Limits on the photo | 30 MB. Ours fits |
+| What comes back | Base64 in the answer (`response_format: b64_json`) |
+| Output shape | 2048x2048 by default, so the adapter sends the photo's own shape as `size`, scaled up to the documented minimum of 921,600 pixels |
+| Watermark | **On by default**; sent as off |
+| Prompt rewriting | Not sent |
+| Not known without a call | Whether the model id is right and enabled for the account; latency; what it does with a photo of people |
 
 ### Switching it on
 
 One line in `.env.local` at the repository root and one command; from then on every job
-is billed (Zhipu: one vision call and one picture):
+is one billed call to Alibaba Model Studio:
 
 ```sh
-IMAGE_API_KEY=...               # a standard Zhipu API key; never committed, never printed
+IMAGE_API_KEY=...               # a Model Studio API key of the Beijing region; never committed, never printed
 ```
 
 ```sh
 make deploy PROFILE=local       # puts the key into the application's Secret and restarts it
-make verify PROFILE=local       # its stage job then goes through the provider: billed
+make verify PROFILE=local       # its stage job then goes through the provider: one billed call
 ```
 
-For one of the alternatives, add `AIL_IMAGE_BACKEND=dashscope` (or `ark`) and use that
-provider's key. To try a key once without the cluster (billed; without a key it runs the
+The key is read from that name only. A `DASHSCOPE_API_KEY` that is in the shell for
+other tools is not picked up: using a key for this demo is a decision, made by putting
+it in `.env.local`.
+
+For another backend, add `AIL_IMAGE_BACKEND=ark` (or `zhipu`) and use that provider's
+key. To try a key once without the cluster (one billed call; without a key it runs the
 stub):
 
 ```sh
@@ -199,11 +246,8 @@ span, "image backend"), no gateway metric and no gateway policy.
 
 What moving it back would take, none of it tried:
 
-0. For Zhipu's vision call, which is an OpenAI-shaped chat completion: an
-   `AgentgatewayModel` with the provider's base address and the key in a Secret, like
-   the `qwen3-4b` route. This is the part of the Zhipu pipeline the design most plainly
-   wants at the gateway, and it was **not** done here: without a key the route could be
-   checked only as far as a 401.
+0. (Only if the Zhipu backend were used: its vision call is an OpenAI-shaped chat
+   completion and could be an `AgentgatewayModel` like the `qwen3-4b` route. Not done.)
 1. A route on the gateway's internal listener to the provider as an external HTTPS
    backend, with a policy that adds the `Authorization` header from a Secret in
    `inference`. For Ark the path is OpenAI-shaped (`/images/generations`); whether
@@ -237,7 +281,7 @@ ail_demo/worker.py      the queue and the stages of a job; the edit_image tool
 ail_demo/agent.py       the harness: profile patch, system prompt, one runtime per job
 ail_demo/sandboxes.py   one sandbox per job (OpenSandbox SDK)
 ail_demo/gateway.py     the application's own MCP call through the gateway (operator key)
-ail_demo/imaging/       the backend interface, the stub, Zhipu's two-step re-imagining, the editing adapters
+ail_demo/imaging/       the backend interface, the stub, the editing adapters (Bailian is the default), Zhipu's re-imagining
 ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application's own spans
 ail_demo/web.py         pages and API on 8080
 ail_demo/main.py        entry point; the MCP tool on 8081
@@ -265,5 +309,8 @@ the next six after the tool result was made more explicit, then three of six aga
 Since 2026-11-29 the agent is reminded once in the same session when that happens: in
 ten jobs it was needed once, and the agent then ran the step; all ten were finished by
 the agent. One job is one trace in Jaeger (36 spans). The application's pod
-used about 480 Mi. Not observed: a real image provider, a photo of people, real phones
+used about 480 Mi. With a stand-in in
+Alibaba Model Studio's place (2026-11-29): the default selection, the documented
+request, the PNG through the last step and the edit view on the screen, in two jobs
+([`../../docs/runbook.md`](../../docs/runbook.md), "What was run"). Not observed: a real image provider, a photo of people, real phones
 on a network, more than one job waiting, anything over a longer time.

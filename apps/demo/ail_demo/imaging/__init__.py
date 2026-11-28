@@ -2,7 +2,7 @@
 
 `edit(image, prompt)` takes JPEG bytes and an editing prompt and returns image bytes.
 Which implementation runs is configuration (AIL_IMAGE_BACKEND); with a key and nothing
-configured it is Zhipu, the provider the owner chose. Without a key the stub runs,
+configured it is Alibaba Model Studio (`dashscope`), the provider the owner chose. Without a key the stub runs,
 whatever was configured: nothing here calls a paid API unless a key was supplied.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ class ImageBackend(Protocol):
     # What the result is, which every screen must say:
     #   "edit"       an image model changed the photo itself
     #   "reimagine"  a new picture drawn from a description of the photo; the people in it
-    #                are not the people in the photo (Zhipu, whose image models take text only)
+    #                are not the people in the photo (the optional Zhipu backend)
     #   "stub"       no image model at all
     mode: str
 
@@ -29,7 +29,10 @@ class BackendError(RuntimeError):
     """The provider refused or failed. The message is safe to show; it never holds a key."""
 
 
-DEFAULT_PROVIDER = "zhipu"   # owner decision, 2026-11-29: the provider used when a key is present
+# Owner decision, 2026-11-29: Alibaba Model Studio (Bailian), which edits the photo itself,
+# is the provider used when a key is present. (Zhipu was chosen for a few hours before
+# that and set aside: its image API takes no input image. It stays selectable.)
+DEFAULT_PROVIDER = "dashscope"
 
 
 def resolve_kind(configured: str, has_key: bool) -> str:

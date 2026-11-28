@@ -100,11 +100,10 @@ went, including whether the image backend was the stub.
 
 ## What is not there yet
 
-- **The image step is the stub** until a key is in `.env.local`. The owner chose Zhipu,
-  which cannot edit a photo: with a key the step is a re-imagining (a vision model
-  describes the photo, an image model draws a new picture), and everything that shows
-  the result says so ([`apps/demo/README.md`](../apps/demo/README.md), "The image
-  step"). Nothing has been run against Zhipu or any other provider. With a provider the
+- **The image step is the stub** until a key is in `.env.local`. The owner chose Alibaba
+  Model Studio (Bailian), which edits the photo itself; with a key it is what runs
+  ([`apps/demo/README.md`](../apps/demo/README.md), "The image step"). Nothing has been
+  run against it or any other provider. With a provider the
   key sits in the application, a deliberate and temporary deviation from the design
   ([`design.md`](design.md), section 10).
 - **PowerContext is skipped.** It has no published image, and building it on arm64 has

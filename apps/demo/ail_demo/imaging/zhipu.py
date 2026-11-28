@@ -1,5 +1,9 @@
 """Zhipu (bigmodel.cn): a two-step RE-IMAGINING of the photo, not an edit of it.
 
+NOT THE DEFAULT. The owner chose Zhipu on 2026-11-29 and set it aside the same day for
+Alibaba Model Studio, which edits the photo itself (imaging/adapters.py). This backend
+stays selectable with AIL_IMAGE_BACKEND=zhipu.
+
 Zhipu's image models take text only. Read on 2026-11-29 in the official documentation
 (https://docs.bigmodel.cn; nothing was called): `glm-image` has input modality "text
 (at most 1000 characters)", the request of POST /paas/v4/images/generations has `model`,

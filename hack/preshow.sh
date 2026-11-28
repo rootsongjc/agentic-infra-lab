@@ -56,7 +56,7 @@ for name, c in sorted(r["checks"].items()):
 mode = r.get("image_backend_mode", "edit" if r["image_backend_real"] else "stub")
 note = {"stub": ": the STUB, no image model. Do not present its output as an edit",
         "reimagine": ": a RE-IMAGINING, not an edit. A new picture from a description of the photo; say so on stage",
-        "edit": ": edits the photo"}[mode]
+        "edit": ": a real provider that edits the photo itself"}[mode]
 print(f"{'WARN' if mode == 'stub' else 'PASS':5} {'image backend':22} {r['image_backend']}{note}")
 print(f"{'PASS' if r['tracing'] else 'WARN':5} {'tracing':22} {'on' if r['tracing'] else 'off: the trace view shows the application timings instead'}")
 if r.get("audience_uploads"):

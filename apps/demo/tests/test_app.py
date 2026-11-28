@@ -250,17 +250,21 @@ def zhipu(tmp_path, handler, **changes):
     return ZhipuBackend(settings(tmp_path, image_api_key="KEY-123", **changes), transport=httpx.MockTransport(handler))
 
 
-def test_key_alone_selects_zhipu_and_it_says_what_it_is(tmp_path):
+def test_key_alone_selects_bailian_and_each_backend_says_what_it_is(tmp_path):
     from ail_demo.imaging import resolve_kind
 
-    assert resolve_kind("", has_key=True) == "zhipu"          # the owner's provider, when nothing else is configured
+    assert resolve_kind("", has_key=True) == "dashscope"      # the owner's provider, when nothing else is configured
     assert resolve_kind("", has_key=False) == "stub"
-    assert resolve_kind("zhipu", has_key=False) == "stub"     # no key: nothing is called
-    assert resolve_kind("ark", has_key=True) == "ark"         # the alternatives stay selectable
+    assert resolve_kind("dashscope", has_key=False) == "stub" # no key: nothing is called
+    assert resolve_kind("ark", has_key=True) == "ark" and resolve_kind("zhipu", has_key=True) == "zhipu"
     backend = make_backend(settings(tmp_path, image_backend="", image_api_key="KEY-123"))
-    assert (backend.name, backend.mode, backend.real) == ("zhipu", "reimagine", True)   # not "edit"
-    assert make_backend(settings(tmp_path, image_backend="ark", image_api_key="k")).mode == "edit"
+    assert (backend.name, backend.mode, backend.real) == ("dashscope", "edit", True)
+    zhipu_backend = make_backend(settings(tmp_path, image_backend="zhipu", image_api_key="k"))
+    assert (zhipu_backend.name, zhipu_backend.mode) == ("zhipu", "reimagine")   # selectable, and never called an edit
     assert make_backend(settings(tmp_path, image_backend="", image_api_key="")).mode == "stub"
+    # the agent is told to keep people recognisable only where the photo itself is edited
+    assert "keeping the people recognisable" in agent.persona(settings(tmp_path, image_backend="", image_api_key="k"))
+    assert "keeping the people recognisable" not in agent.persona(settings(tmp_path, image_backend="zhipu", image_api_key="k"))
 
 
 def test_zhipu_describes_then_draws(tmp_path):
