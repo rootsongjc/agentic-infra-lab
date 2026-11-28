@@ -48,17 +48,24 @@ open(sys.argv[1], "wb").write(base64.b64decode(
     "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/"
     "wAALCAAQABABAREA/8QAFwAAAwEAAAAAAAAAAAAAAAAAAAECA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8Af//Z"))
 PY
-  call -o /dev/null -F "photo=@$card" "$BASE/api/control/photo"
+  # Both requests must succeed, and the job waited for is the one this run started: an
+  # older finished job must not pass for it.
   begun=$(date +%s)
-  call -o /dev/null -H 'content-type: application/json' -d '{"theme":"fly"}' "$BASE/api/control/start"
-  status=queued
-  while [ $(( $(date +%s) - begun )) -lt 180 ]; do
-    state="$(T=10 call "$BASE/api/state")"
-    status="$(python3 -c 'import json,sys; print((json.loads(sys.argv[1]).get("job") or {}).get("status","?"))' "$state" 2>/dev/null || echo "?")"
-    [ "$status" = done ] || [ "$status" = failed ] && break
-    sleep 2
-  done
-  [ "$status" = done ] && say PASS "stage job" "done in $(( $(date +%s) - begun )) s" || say FAIL "stage job" "$status after $(( $(date +%s) - begun )) s"
+  if ! call --fail -o /dev/null -F "photo=@$card" "$BASE/api/control/photo" 2>/dev/null; then
+    say FAIL "stage job" "the test card was not accepted"
+  elif ! started_state="$(call --fail -H 'content-type: application/json' -d '{"theme":"fly"}' "$BASE/api/control/start" 2>/dev/null)"; then
+    say FAIL "stage job" "the job was not accepted (queue full, or a limit)"
+  else
+    job_id="$(python3 -c 'import json,sys; print((json.loads(sys.argv[1]).get("job") or {}).get("id",""))' "$started_state" 2>/dev/null)"
+    status="unknown"
+    while [ -n "$job_id" ] && [ $(( $(date +%s) - begun )) -lt 180 ]; do
+      status="$(T=10 call --fail "$BASE/api/jobs/$job_id" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status","unknown"))' 2>/dev/null || echo unknown)"
+      [ "$status" = done ] || [ "$status" = failed ] && break
+      sleep 2
+    done
+    [ "$status" = done ] && say PASS "stage job" "job $job_id done in $(( $(date +%s) - begun )) s" \
+      || say FAIL "stage job" "job ${job_id:-not created}: $status after $(( $(date +%s) - begun )) s"
+  fi
   call -o /dev/null -X POST "$BASE/api/control/purge"; rm -f "$card"
 fi
 [ "$fail" = 0 ] && echo "GO" || echo "NO-GO"

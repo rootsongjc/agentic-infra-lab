@@ -34,11 +34,13 @@ screen says so.
   The screen shows the gateway's own counters, read through Prometheus (passed, and
   rejected with 429), beside what reached the application and what the phones counted.
 - **Blocked egress.** A drill the presenter starts: the application creates a sandbox,
-  puts a generated test card in it and, with the `operator` key, runs an upload to an
-  outside host name through the gateway's tool endpoint, as a tricked agent would. The
-  screen shows the command, the gateway's `403` as the tool result carries it, the
-  gateway's counter of refused egress requests before and after, and how many requests
-  arrived at the receiving end, which must be none.
+  puts a generated test card in it and, with the `operator` key, runs two upload
+  attempts through the gateway's tool endpoint, as a tricked agent would: through the
+  proxy to an outside host name, which the gateway must refuse, and around the proxy
+  straight to the application's own receiving end (`/api/drop`), which the
+  `NetworkPolicy` must stop. The screen shows the command, the answers as the tool
+  result carries them, the gateway's counter of refused egress requests before and
+  after, and how many requests arrived at that receiving end, which must be none.
 - **Trace.** The application sends its own spans of a job (the job, its stages, the image
   backend) to Jaeger under the job's trace id, which is also the parent the harness
   sends with every model and tool call. The screen draws the hops that matter out of the

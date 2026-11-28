@@ -17,7 +17,7 @@ no Tailscale route, no phone. Creating any of those is the owner's step, listed 
 | Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook | Check: about 3 s; with `--job`, 25 s |
 | Act 1 | Vote bars, then the job's steps, then the picture | Phone: take the room photo, open the vote, close it, start. Or skip the vote and start with a theme | Upload to result: 14 to 29 s, with the stub backend |
 | Act 3 a | Passed and rejected counters | Screen key `3`; the room (or the presenter's phone) taps | 200 requests at once: 40 passed, 160 answered 429 |
-| Act 3 b | The command, the gateway's `403`, its counter going up, the receiver at 0 | Phone: "Start the egress drill" | Refused in 0.5 s; counter on screen after the next scrape, at most about 5 s |
+| Act 3 b | The command, the gateway's `403`, its counter going up, a second attempt around the proxy that gets no connection, the receiver at 0 | Phone: "Start the egress drill" | Refused at once; the attempt around the proxy gives up after 4 s; counter on screen after the next scrape, at most about 5 s |
 | Act 3 c | A waterfall of the last job | Screen key `4` (`d` shows the drill's trace, `j` the job's) | 13 rows out of the trace's 41 spans |
 
 Cut, and said on a slide instead: audience concurrency (Act 2), GPU sharing, memory.

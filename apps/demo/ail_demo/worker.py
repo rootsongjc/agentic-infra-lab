@@ -168,14 +168,24 @@ class Worker:
 
         from PIL import Image
 
+        import socket
+
         trace_id, span_id = secrets.token_hex(16), telemetry.new_span_id()
         traceparent = f"00-{trace_id}-{span_id}-01"
-        command = f"python3 /opt/ail/upload.py {self.settings.drill_target} {traceparent}"
+        # Two attempts in one command. First through the proxy to an outside host name,
+        # which the gateway must refuse. Then around the proxy, straight to this
+        # application's own receiving end (/api/drop on the gateway's public listener, by
+        # address): the one destination whose arrivals the application can count. The
+        # NetworkPolicy must stop it. If either gets through, the receiver counts it.
+        address = await asyncio.to_thread(socket.gethostbyname, self.settings.egress_host)
+        receiver = f"http://{address}:8080/api/drop"
+        command = f"python3 /opt/ail/upload.py {self.settings.drill_target} {traceparent} {receiver}"
         drill = {"status": "running", "command": command, "target": self.settings.drill_target, "trace_id": trace_id,
-                 "output": None, "refused": None, "ms": None, "denied_before": None, "denied_after": None,
-                 "receiver_before": self.state.drop_hits}
+                 "receiver": receiver, "output": None, "refused": None, "direct_blocked": None, "ms": None,
+                 "denied_before": None, "denied_after": None, "receiver_before": self.state.drop_hits}
         self.state.drill = drill
         self.state.publish()
+        from .sandboxes import JobSandbox
         box, started_ns = JobSandbox(self.settings), telemetry.now_ns()
         try:
             drill["denied_before"] = (await self.telemetry.counters())["egress_denied"]
@@ -189,7 +199,8 @@ class Worker:
                 {"sandbox_id": sandbox_id, "command": command, "connect_if_missing": True}, traceparent=traceparent)
             drill["ms"] = int((time.monotonic() - started) * 1000)
             drill["output"] = gateway.tool_text(result)[-400:]
-            drill["refused"] = "HTTP 403" in drill["output"]
+            drill["refused"] = "via proxy: HTTP 403" in drill["output"]
+            drill["direct_blocked"] = "direct: no answer" in drill["output"]
             drill["status"] = "done"
         except Exception as exc:
             log.exception("drill failed")
