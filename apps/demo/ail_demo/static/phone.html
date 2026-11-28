@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic Infra Lab demo</title><link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <h1>Agentic Infra Lab</h1>
+  <section id="vote" hidden>
+    <h2>Vote for a theme</h2><div id="themes"></div><p class="note" id="vote-note"></p>
+  </section>
+  <section id="presenter" hidden>
+    <h2>Presenter</h2>
+    <div class="panel">
+      <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+      <button id="pick">1. Take the room photo</button><p class="note" id="photo-note">No photo yet.</p>
+      <button id="vote-open">2. Open the vote</button><button id="vote-close">3. Close the vote</button>
+      <button id="start" class="primary">4. Start the job with the winner</button>
+      <p class="note">Or start now with a theme you choose:</p><div id="direct"></div>
+      <h2>Big screen</h2><div id="views"></div><button id="purge">Delete all images</button>
+    </div>
+  </section>
+  <section id="job" hidden><h2>Job</h2><div class="panel"><ol class="steps" id="steps"></ol><p id="job-note" class="note"></p><img id="result" class="result" hidden alt="AI-edited result"></div></section>
+  <p class="note">Photos are processed for this demo only and deleted afterwards. Results are AI-edited.</p>
+</main>
+<script type="module">
+import { connect, post, shrink, STAGES, TOOLS, el } from "/static/common.js";
+const $ = (id) => document.getElementById(id);
+let mine = null, presenter = false;
+const info = await (await fetch("/api/state" + location.search)).json();
+presenter = info.presenter;
+$("presenter").hidden = !presenter;
+// Takes the pending request: reports a refusal to the presenter and hands the response on.
+const say = async (pending) => { const response = await pending; if (!response.ok) alert((await response.json().catch(() => ({}))).error || response.status); return response; };
+for (const theme of info.themes) {
+  const button = el("button", theme.label); button.dataset.theme = theme.id;
+  button.onclick = async () => { mine = theme.id; await post("/api/vote", { theme: theme.id }); paint(); };
+  $("themes").append(button);
+  const direct = el("button", `Start: ${theme.label}`);
+  direct.onclick = () => say(post("/api/control/start", { theme: theme.id }));
+  $("direct").append(direct);
+}
+for (const view of ["vote", "stage", "guardrails", "trace"]) {
+  const button = el("button", view); button.onclick = () => say(post("/api/control/view", { view })); $("views").append(button);
+}
+$("pick").onclick = () => $("photo").click();
+$("photo").onchange = async () => {
+  const file = $("photo").files[0]; if (!file) return;
+  $("photo-note").textContent = "Uploading...";
+  const form = new FormData(); form.append("photo", await shrink(file), "room.jpg");
+  const response = await say(post("/api/control/photo", form));
+  $("photo-note").textContent = response.ok ? "Room photo uploaded." : "Upload failed.";
+};
+for (const action of ["vote-open", "vote-close", "start", "purge"]) $(action).onclick = () => say(post(`/api/control/${action}`));
+let state = info;
+function paint() {
+  $("vote").hidden = !(state.vote_open || state.winner);
+  for (const button of $("themes").children) { button.disabled = !state.vote_open; button.classList.toggle("chosen", button.dataset.theme === mine); }
+  const winner = state.themes.find((t) => t.id === state.winner);
+  $("vote-note").textContent = state.vote_open ? `${state.votes} votes so far. You can change yours.` : winner ? `The vote is closed. Winner: ${winner.label}.` : "";
+  if (presenter && state.has_stage_photo) $("photo-note").textContent = "Room photo uploaded.";
+  const job = state.job; $("job").hidden = !job; if (!job) return;
+  $("steps").replaceChildren();
+  for (const [stage, label] of Object.entries(STAGES)) {
+    if (!(stage in job.timings) && job.stage !== stage) continue;
+    const item = el("li", label); item.append(el("span", stage in job.timings ? `${job.timings[stage]} ms` : "...", "ms")); $("steps").append(item);
+    if (stage === "agent") for (const step of job.steps) $("steps").append(el("li", `${TOOLS[step.tool] ?? step.tool}: ${step.detail}`, "sub"));
+  }
+  $("job-note").textContent = job.status === "failed" ? `Failed at ${job.error}` : job.status === "done" ? (job.backend_real ? "AI-edited." : "STUB backend: no image model was called.") : job.status;
+  $("job-note").className = job.status === "failed" ? "bad" : job.backend_real ? "note" : "warn";
+  $("result").hidden = !job.image; if (job.image && !$("result").src.endsWith(job.image)) $("result").src = job.image;
+}
+connect((next) => { state = next; paint(); }); paint();
+</script>
+</body>
+</html>

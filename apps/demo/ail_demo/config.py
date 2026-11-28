@@ -1,0 +1,62 @@
+"""Settings, all from the environment. Keys are read here and never logged."""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _key(name: str) -> str:
+    """An MCP key: the gateway's Secret holds JSON objects {"key": ..., "metadata": ...}."""
+    raw = os.environ.get(name, "")
+    try:
+        return json.loads(raw)["key"]
+    except (ValueError, KeyError, TypeError):
+        return raw
+
+
+@dataclass(frozen=True)
+class Theme:
+    id: str
+    label: str
+    instruction: str
+
+
+THEMES = (
+    Theme("fly", "Flying", "make everyone in the photo fly above their seats"),
+    Theme("space", "Astronauts", "turn everyone into astronauts on the moon"),
+    Theme("ink", "Ink painting", "repaint the room as a Chinese ink-wash painting"),
+)
+
+
+@dataclass(frozen=True)
+class Settings:
+    gateway_url: str = os.environ.get("AIL_GATEWAY_URL", "http://inference-gateway.inference.svc.cluster.local")
+    model: str = os.environ.get("AIL_MODEL", "qwen3-4b")
+    mcp_agent_key: str = field(default_factory=lambda: _key("AIL_MCP_KEY_AGENT"), repr=False)
+    mcp_operator_key: str = field(default_factory=lambda: _key("AIL_MCP_KEY_OPERATOR"), repr=False)
+    sandbox_domain: str = os.environ.get("AIL_OPENSANDBOX_DOMAIN", "opensandbox-server.opensandbox-system.svc.cluster.local")
+    sandbox_api_key: str = field(default_factory=lambda: os.environ.get("AIL_OPENSANDBOX_API_KEY", ""), repr=False)
+    sandbox_image: str = os.environ.get("AIL_SANDBOX_IMAGE", "docker.io/library/ail-demo:dev")
+    # Host of the gateway's egress listener; resolved to an address, because sandboxes have no DNS.
+    egress_host: str = os.environ.get("AIL_EGRESS_HOST", "inference-gateway.inference.svc.cluster.local")
+    image_backend: str = os.environ.get("AIL_IMAGE_BACKEND", "stub")
+    image_api_key: str = field(default_factory=lambda: os.environ.get("IMAGE_API_KEY", ""), repr=False)
+    image_model: str = os.environ.get("AIL_IMAGE_MODEL", "")
+    image_base_url: str = os.environ.get("AIL_IMAGE_BASE_URL", "")
+    # Presenter controls. Without a configured token a random one is made, so they are never open.
+    presenter_token: str = field(default_factory=lambda: os.environ.get("AIL_PRESENTER_TOKEN") or secrets.token_urlsafe(24),
+                                 repr=False)
+    audience_uploads: bool = os.environ.get("AIL_AUDIENCE_UPLOADS", "off") == "on"
+    data_dir: Path = Path(os.environ.get("AIL_DATA_DIR", "/data"))
+    max_concurrent_jobs: int = int(os.environ.get("AIL_MAX_CONCURRENT_JOBS", "1"))
+    max_queue_length: int = int(os.environ.get("AIL_MAX_QUEUE_LENGTH", "30"))
+    max_jobs_per_session: int = int(os.environ.get("AIL_MAX_JOBS_PER_SESSION", "5"))
+    max_upload_bytes: int = int(os.environ.get("AIL_MAX_UPLOAD_BYTES", str(8 * 1024 * 1024)))
+    agent_timeout_seconds: float = float(os.environ.get("AIL_AGENT_TIMEOUT_SECONDS", "180"))
+    themes: tuple[Theme, ...] = THEMES
+
+    def theme(self, theme_id: str) -> Theme | None:
+        return next((t for t in self.themes if t.id == theme_id), None)

@@ -1,0 +1,142 @@
+# The demo application and the OpenSandbox MCP server, both from the image built from
+# apps/demo (hack/local/build-image.sh). The image is not published: it is built on the
+# Mac and imported into the node's containerd, so `imagePullPolicy: Never`.
+# Run in the Local option on the Mac Mini (docs/local.md); unvalidated on the cloud target.
+#
+# Secrets read here are created at deploy time and are not in this repository:
+#   mcp-api-keys (namespace inference)  copied into `demo` as `demo-app` by the deploy step
+#   opensandbox-api-key                 likewise
+#   demo-app: presenter-token           generated at deploy time
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-app
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: demo-app
+spec:
+  selector:
+    app.kubernetes.io/name: demo-app
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: mcp, port: 8081, targetPort: mcp}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-app
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: demo-app
+spec:
+  replicas: 1          # state is in memory: one replica, by design (docs/demo.md, section 6)
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: demo-app
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: demo-app
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        agentic-infra-lab/node: cp-0   # where the image was imported
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: app
+          image: docker.io/library/ail-demo:dev
+          imagePullPolicy: Never
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: mcp, containerPort: 8081}
+          env:
+            - {name: AIL_MAX_CONCURRENT_JOBS, valueFrom: {configMapKeyRef: {name: demo-limits, key: max_concurrent_jobs}}}
+            - {name: AIL_MAX_QUEUE_LENGTH, valueFrom: {configMapKeyRef: {name: demo-limits, key: max_queue_length}}}
+            - {name: AIL_MAX_JOBS_PER_SESSION, valueFrom: {configMapKeyRef: {name: demo-limits, key: max_jobs_per_session}}}
+            - {name: AIL_MCP_KEY_AGENT, valueFrom: {secretKeyRef: {name: demo-app, key: mcp-agent}}}
+            - {name: AIL_MCP_KEY_OPERATOR, valueFrom: {secretKeyRef: {name: demo-app, key: mcp-operator}}}
+            - {name: AIL_OPENSANDBOX_API_KEY, valueFrom: {secretKeyRef: {name: demo-app, key: opensandbox-api-key}}}
+            - {name: AIL_PRESENTER_TOKEN, valueFrom: {secretKeyRef: {name: demo-app, key: presenter-token}}}
+            # Image backend: `stub` unless the deploy step found a provider and a key.
+            - {name: AIL_IMAGE_BACKEND, valueFrom: {secretKeyRef: {name: demo-app, key: image-backend}}}
+            - {name: IMAGE_API_KEY, valueFrom: {secretKeyRef: {name: demo-app, key: image-api-key, optional: true}}}
+            - {name: AIL_IMAGE_MODEL, valueFrom: {secretKeyRef: {name: demo-app, key: image-model, optional: true}}}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          resources:
+            # The application plus ONE harness runtime (about 0.55 GiB in a probe).
+            requests: {cpu: 200m, memory: 768Mi}
+            limits: {memory: 1536Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          emptyDir: {sizeLimit: 2Gi}
+---
+# The OpenSandbox MCP server (opensandbox-mcp 1.2.1, Streamable HTTP), reached only
+# through Agentgateway's /mcp endpoint (NetworkPolicy in the MCP manifest).
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensandbox-mcp
+  namespace: opensandbox-system
+  labels:
+    app.kubernetes.io/name: opensandbox-mcp
+spec:
+  selector:
+    app.kubernetes.io/name: opensandbox-mcp
+  ports:
+    - {name: mcp, port: 8000, targetPort: mcp}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opensandbox-mcp
+  namespace: opensandbox-system
+  labels:
+    app.kubernetes.io/name: opensandbox-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opensandbox-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: opensandbox-mcp
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        agentic-infra-lab/node: cp-0
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: mcp
+          image: docker.io/library/ail-demo:dev
+          imagePullPolicy: Never
+          command: ["opensandbox-mcp"]
+          args: ["--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8000",
+                 "--domain", "opensandbox-server.opensandbox-system.svc.cluster.local", "--use-server-proxy"]
+          env:
+            - {name: OPEN_SANDBOX_API_KEY, valueFrom: {secretKeyRef: {name: opensandbox-api-key, key: api-key}}}
+          ports:
+            - {name: mcp, containerPort: 8000}
+          readinessProbe:
+            tcpSocket: {port: mcp}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}

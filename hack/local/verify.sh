@@ -6,7 +6,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 [ -f "$KUBECONFIG" ] || die "no kubeconfig; run: make bootstrap PROFILE=local"
 VENV="$OUT/venv"
-want="opensandbox==$(ver components/opensandbox/chart/version) pyyaml"
+want="opensandbox==$(ver components/opensandbox/chart/version) pyyaml pillow httpx"
 if [ ! -x "$VENV/bin/python" ] || [ "$(cat "$VENV/.requirements" 2>/dev/null)" != "$want" ]; then
   log "preparing $VENV ($want)"
   rm -rf "$VENV"

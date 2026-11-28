@@ -74,14 +74,41 @@ default. The ones that matter:
 The three egress checks are the ones [`demo.md`](demo.md), section 10, asks `make verify`
 to run. A check that cannot apply is reported as SKIP with the reason, never as PASS.
 
+## The demo application
+
+`make deploy` builds the image from [`apps/demo`](../apps/demo/) with the Docker engine
+on the Mac, imports it into the machine's containerd and deploys the application and the
+OpenSandbox MCP server from it. Nothing is pushed to a registry.
+[`apps/demo/README.md`](../apps/demo/README.md) describes what a job does.
+
+To try it on the Mac itself, forward the gateway's public listener to localhost:
+
+```sh
+export KUBECONFIG=.out/local/kubeconfig
+kubectl -n inference port-forward svc/inference-gateway 18088:8080
+kubectl -n demo get secret demo-app -o jsonpath='{.data.presenter-token}' | base64 -d
+# big screen:        http://127.0.0.1:18088/screen?token=<token>
+# presenter's phone: http://127.0.0.1:18088/?token=<token>
+```
+
+This reaches nothing beyond the Mac. A public entry is not set up by anything here.
+
+`make verify` also runs one stage job with a generated test card and reports how it
+went, including whether the image backend was the stub.
+
 ## What is not there yet
 
+- **The image-editing backend is the stub** unless a provider and a key are configured.
+  No provider is chosen and no adapter has been run against its provider.
 - **PowerContext is skipped.** It has no published image, and building it on arm64 has
   not been tried. `make deploy` leaves the step out, and says so, unless the image
-  `powercontext-server:1.6.0-seekdb` is already in the node's containerd.
-- **The demo application, the OpenSandbox MCP server and the camera tool do not exist.**
-  The gateway routes that point at them are applied and have no backend.
-- **The image-editing backend is a placeholder Secret.** No provider is chosen.
+  `powercontext-server:1.6.0-seekdb` is already in the node's containerd. So there is no
+  memory, and no follow-up job.
+- **Act 3:** the tap route and the egress listener exist at the gateway, but the
+  big-screen views for them and for the trace are placeholders.
+- **The camera tool does not exist.** The room photo is uploaded from a phone. The
+  gateway's `camera` tool target has no backend and is skipped.
+- **No entry from outside the Mac.**
 - `make demo` and `make benchmark` are still stubs.
 
 ## Observed

@@ -1,7 +1,7 @@
 # components/demo
 
-Not a component of the stack: the **gateway side** of the demo application, kept apart
-from the application's code, which does not exist yet
+Not a component of the stack: the **cluster side** of the demo application, kept apart
+from its code in [`../../apps/demo`](../../apps/demo/)
 ([`../../docs/demo.md`](../../docs/demo.md), section 6).
 
 [`manifests/demo-entry.yaml`](manifests/demo-entry.yaml), namespace `demo`:
@@ -18,9 +18,11 @@ queue reads, first of all how many jobs run at once. Cloud: 4. The local profile
 own copy with **1** (owner decision, 2026-11-28); the virtual test fails if the rendered
 number is not the one the profile declares.
 
-The routes point at a Service `demo-app` that nothing creates yet; the profiles declare it
-as `unbuilt`, which is how `make virtual-test` accepts the reference. The agent's tool
-endpoint is not here: it is on the internal listener, in
+[`manifests/demo-app.yaml`](manifests/demo-app.yaml): the application itself and the
+OpenSandbox MCP server, both from the image built from [`../../apps/demo`](../../apps/demo/).
+Only the `local` profile deploys it so far; the other profiles still declare the Service
+`demo-app` as `unbuilt`, which is how `make virtual-test` accepts the reference. The
+agent's tool endpoint is not here: it is on the internal listener, in
 [`../agentgateway/manifests/mcp.yaml`](../agentgateway/manifests/mcp.yaml).
 
 Status: configuration on paper, rendered and schema-checked by `make virtual-test`. The

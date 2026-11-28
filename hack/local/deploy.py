@@ -100,6 +100,26 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
         else:
             made += [cluster.put_secret("inference", "external-image-api", {"Authorization": "Bearer unset"})
                      and "inference/external-image-api (placeholder: no IMAGE_API_KEY)"]
+    if "demo-app" in step_ids:
+        # What the application needs from Secrets of other namespaces, copied on every
+        # deploy so that it follows them; its presenter token is kept once made.
+        def read(namespace: str, name: str, key: str) -> str:
+            doc = json.loads(cluster.run("-n", namespace, "get", "secret", name, "-o", "json").stdout)
+            return base64.b64decode(doc["data"][key]).decode()
+
+        presenter = (read("demo", "demo-app", "presenter-token") if cluster.secret_exists("demo", "demo-app")
+                     else token())
+        key = os.environ.get("IMAGE_API_KEY", "")
+        backend = os.environ.get("AIL_IMAGE_BACKEND", "stub") if key or os.environ.get("AIL_IMAGE_BACKEND") == "gateway" else "stub"
+        data = {"mcp-agent": read("inference", "mcp-api-keys", "agent"),
+                "mcp-operator": read("inference", "mcp-api-keys", "operator"),
+                "opensandbox-api-key": read("opensandbox-system", "opensandbox-api-key", "api-key"),
+                "presenter-token": presenter, "image-backend": backend,
+                "image-model": os.environ.get("AIL_IMAGE_MODEL", "")}
+        if key and backend not in ("stub", "gateway"):
+            data["image-api-key"] = key
+        cluster.put_secret("demo", "demo-app", data, replace=True)
+        log(f"image backend of the demo application: {backend}" + ("" if backend != "stub" else " (no provider key: nothing calls a paid API)"))
     for name in filter(None, made):
         log(f"secret created: {name}")
 
@@ -145,6 +165,13 @@ def main() -> int:
             if not node_has_image(args.machine, image):
                 log(f"SKIP powercontext: image {image} is not on the node (no published image; not built)")
                 skip.add("powercontext")
+
+    # The demo image is built from apps/demo and imported, never pulled.
+    for step in steps:
+        if step["id"] == "demo-app" and "demo-app" not in skip:
+            image = versions["components"]["demo-app"]["images_unpublished"][0]
+            if not node_has_image(args.machine, image):
+                raise RuntimeError(f"image {image} is not on the node; run hack/local/build-image.sh first")
 
     steps = [s for s in steps if s["id"] not in skip]
     ensure_secrets(cluster, {s["id"] for s in steps})

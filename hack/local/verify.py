@@ -148,6 +148,9 @@ def check_model(kube: Kube, gateway_ip: str):
 
 @check("simulated routing (llm-d)")
 def check_sim(kube: Kube):
+    if not any(g["metadata"]["name"] == "sim-epp" or "epp" in g["metadata"]["name"]
+               for g in kube.json("-n", "inference", "get", "deployments")["items"]):
+        return "SKIP", "the simulated pool is not deployed"
     ip = kube.get("-n", "inference", "get", "svc", "sim-gateway", "-o", "jsonpath={.spec.clusterIP}")
     body = json.dumps({"model": "ail-sim", "max_tokens": 8, "messages": [{"role": "user", "content": "hi"}]})
     code, text = kube.node_curl(f"http://{ip}/v1/chat/completions", "-H", "content-type: application/json", "-d", body)
@@ -259,6 +262,43 @@ def check_egress_metric(kube: Kube):
     return f"gateway counter for the deny route: {sum(float(ln.rsplit(' ', 1)[1]) for ln in lines):.0f}"
 
 
+@check("demo job (Act 1)")
+def check_demo_job(kube: Kube):
+    """One stage job through the gateway's public listener, as the presenter's phone would start it."""
+    import io
+
+    from PIL import Image
+
+    if not kube.json("-n", "demo", "get", "deployments").get("items"):
+        return "SKIP", "the demo application is not deployed"
+    token = kube.secret("demo", "demo-app", "presenter-token")
+    buffer = io.BytesIO()
+    Image.radial_gradient("L").convert("RGB").resize((1024, 768)).save(buffer, "JPEG")   # a test card, never a person
+    with kube.forward("inference", "svc/inference-gateway", 8080) as port:
+        import httpx
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=30,
+                          cookies={"ail_presenter": token}) as client:
+            health = client.get("/healthz").json()
+            client.post("/api/control/photo", files={"photo": ("card.jpg", buffer.getvalue(), "image/jpeg")}).raise_for_status()
+            started = time.time()
+            client.post("/api/control/start", json={"theme": "fly"}).raise_for_status()
+            job: dict = {}
+            while time.time() - started < 240:
+                job = client.get("/api/state").json()["job"] or {}
+                if job.get("status") in ("done", "failed"):
+                    break
+                time.sleep(1)
+            if job.get("status") != "done":
+                return "FAIL", f"job {job.get('status')}: {job.get('error') or 'timed out'}"
+            image = client.get(job["image"])
+            Image.open(io.BytesIO(image.content)).verify()
+            client.post("/api/control/purge")
+    tools = [step["tool"].split("_")[0] for step in job["steps"]]
+    backend = "real image model" if health["image_backend_real"] else "STUB image backend, no image model"
+    return (f"done in {time.time() - started:.0f} s; agent calls: {', '.join(tools)}; attempts {job['attempts']}; "
+            f"last step by the {job['finished_by']}; {backend}")
+
+
 @check("powercontext")
 def check_powercontext(kube: Kube):
     items = kube.json("-n", "powercontext", "get", "statefulsets").get("items", [])
@@ -291,6 +331,7 @@ def main() -> int:
         check_mcp(kube, gateway_ip)
         asyncio.run(sandbox_checks(kube, gateway_ip, args.runtime))
         check_egress_metric(kube)
+        check_demo_job(kube)
     check_sim(kube)
     check_tracing(kube, args.tracing)
     check_powercontext(kube)

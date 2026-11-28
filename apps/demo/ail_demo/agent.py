@@ -1,0 +1,112 @@
+"""The agent loop: the DeepSeek Harness, through its SDK (docs/demo.md, section 2).
+
+One runtime process per job. It is started with a generated patch that
+  - points the model provider and the one MCP server at Agentgateway, each with the job's
+    `traceparent`, so that every model and tool call of the job lands in the job's trace;
+  - removes the harness's own tools (shell, files, web, subagents, ...): the agent has
+    only what the gateway's /mcp endpoint offers;
+  - switches off the upload of session logs and telemetry.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import yaml
+
+from .config import Settings
+
+SERVER = "tools"
+SANDBOX_TOOL = f"mcp__{SERVER}__sandbox_command_run"
+IMAGE_TOOL = f"mcp__{SERVER}__image_edit_image"
+
+# Entries of the SDK profile that give the model a tool, or that send data out.
+DISABLED = (
+    "tool-plugin-manager", "tool-bash", "tool-jobs", "tool-fs", "tool-fs-search", "tool-skill", "tool-agent-team",
+    "tool-subagent-control", "tool-subagent", "tool-subagent-fork", "tool-workflow", "tool-todo", "tool-goal",
+    "tool-web", "tool-office", "tool-schedule", "tool-ask-user", "present", "tool-working-directory",
+    "mcp-resources", "plan-mode", "skill-office", "time-context", "session-telemetry-otel", "session-log-deepseek",
+)
+
+PERSONA = f"""You are a photo-editing agent on a live stage. You cannot see the photo; an image model does the looking.
+You have two tools and you use them in exactly this order, once each step:
+1. {SANDBOX_TOOL} with the given sandbox_id and the command: python3 /opt/ail/normalize.py
+2. {IMAGE_TOOL} with the given job_id and a prompt: one precise English sentence describing the edited picture, following the instruction and keeping the people recognisable.
+3. {SANDBOX_TOOL} with the same sandbox_id and the command: python3 /opt/ail/finish.py
+Then answer with one short sentence. Run no other command. Never send the photo anywhere.
+If a tool result has a "next" field, do what it says."""
+
+
+def build_patch(settings: Settings, traceparent: str) -> list[dict]:
+    gateway = settings.gateway_url.rstrip("/")
+    patch: list[dict] = [
+        {"id": "agent-default-model", "config": {"provider": "gateway", "model": settings.model}},
+        {"id": "llm-pi-ai", "config": {"providers": {"gateway": {
+            "api": "openai-completions", "baseURL": f"{gateway}/v1", "apiKeyEnv": "AIL_MODEL_API_KEY",
+            "headers": {"traceparent": traceparent},
+            "models": [{"id": settings.model, "contextWindow": 8192, "maxTokens": 1024}]}}}},
+        {"id": "system-prompt", "config": {"includeHarnessIdentity": False, "includeRuntimeContext": False,
+                                           "personaPrefix": PERSONA}},
+        {"insert": [{"id": "mcp-tools", "name": "@deepseek-ai/dsh-mcp-client", "config": {
+            "transport": "streamable-http", "serverName": SERVER, "url": f"{gateway}/mcp",
+            "headers": {"Authorization": f"Bearer {settings.mcp_agent_key}", "traceparent": traceparent},
+            "toolCallTimeoutMs": 150000, "closeTimeoutMs": 2000, "expandTemplates": False,
+            "failOnStartupError": True}}]},
+    ]
+    patch += [{"id": entry, "disabled": True} for entry in DISABLED]
+    return patch
+
+
+def task(instruction: str, sandbox_id: str, job_id: str) -> str:
+    # /no_think: Qwen3 answers without its reasoning block, which keeps a turn short.
+    return (f"job_id: {job_id}\nsandbox_id: {sandbox_id}\nThe photo is at /work/in.jpg in that sandbox.\n"
+            f"Instruction: {instruction} /no_think")
+
+
+def tool_step(event: dict) -> dict | None:
+    """A harness session event as one step of the job, when it is a tool call."""
+    if event.get("type") != "tool/call":
+        return None
+    data = event.get("data") or {}
+    try:
+        arguments = json.loads(data.get("arguments") or "{}")
+    except ValueError:
+        arguments = {}
+    return {"tool": str(data.get("name", "?")).removeprefix(f"mcp__{SERVER}__"),
+            "detail": str(arguments.get("command") or arguments.get("prompt") or "")[:200]}
+
+
+def run(settings: Settings, job_id: str, traceparent: str, instruction: str, sandbox_id: str, on_step=None,
+        handle: dict | None = None) -> str:
+    """Blocking: start a runtime, run one instruction, close it. Returns the agent's last text.
+
+    `on_step` is called, from the SDK's thread, with each tool call as it happens.
+    `handle`, when given, receives the running harness under "harness", so that another
+    thread can close it: closing ends the runtime process and makes this call raise.
+    """
+    from deepseek_harness import DeepSeekHarness
+
+    home = settings.data_dir / "dsh"
+    work = settings.data_dir / "work" / job_id
+    work.mkdir(parents=True, exist_ok=True)
+    patch_file = work / "patch.yml"
+    patch_file.write_text(yaml.safe_dump(build_patch(settings, traceparent)))
+    patch_file.chmod(0o600)  # it holds the agent's MCP key
+
+    def observe(notification) -> None:
+        if on_step and notification.method == "session.event":
+            step = tool_step(notification.payload.get("event") or {})
+            if step:
+                on_step(step)
+
+    try:
+        harness = DeepSeekHarness(
+            provider="gateway", model=settings.model, profile="sdk", patches=(str(patch_file),),
+            dsh_home=str(home), cwd=str(work), initialize_timeout_seconds=60,
+            env={"AIL_MODEL_API_KEY": "unused", "DSH_TELEMETRY_MODE": "OFF"})
+        if handle is not None:
+            handle["harness"] = harness
+        with harness:
+            return harness.run(task(instruction, sandbox_id, job_id), on_notification=observe).final_response
+    finally:
+        patch_file.unlink(missing_ok=True)

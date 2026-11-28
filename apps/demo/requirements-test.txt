@@ -1,0 +1,7 @@
+# What the tests need. The harness SDK and the OpenSandbox packages are not imported by them.
+starlette==1.10.0
+httpx==0.29.0
+python-multipart==0.0.34
+pillow==13.0.0
+pyyaml==6.0.4
+pytest==9.1.0

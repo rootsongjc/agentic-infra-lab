@@ -187,6 +187,12 @@ components:
     # No published image: built at bootstrap from docker/Dockerfile at this tag.
     images_unpublished:
       - powercontext-server:1.6.0-seekdb
+  demo-app:
+    layer: First-party code (the demo application; also runs the OpenSandbox MCP server and is the sandbox image)
+    # No chart and no published image: built from apps/demo and imported into the node
+    # (hack/local/build-image.sh). Python dependencies are pinned in apps/demo/requirements.txt.
+    images_unpublished:
+      - docker.io/library/ail-demo:dev
   seekdb:
     layer: Database (preferred, embedded)
     repo: https://github.com/oceanbase/seekdb
