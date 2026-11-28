@@ -160,6 +160,14 @@ Things that went wrong, and what was changed:
   25 in the machine; the Mac's swap use rose from 26.5 to 29.8 GB). It recovered by
   itself in about five minutes and `verify` then passed. Nothing was changed for it. It
   is what the dedicated-machine warning in `deployment-options.md` predicts.
+- **K3s restarted a second time, and this time the cause was read from its log:** its
+  SQLite datastore. 65 `Slow SQL` lines in ten minutes, then `fatal: Transaction commit
+  failed`, and systemd restarted it; the demo's entry dropped with it. It happened a few
+  minutes after a fresh deploy while the Mac was swapping at about 70 MB/s. In that state
+  a gVisor sandbox took 30 to over 60 s to start instead of 3 to 5 s, and six of twelve
+  jobs failed at "sandbox". Nothing in the stack was changed for it; the application now
+  tries a slow sandbox once more. Bring the stack up well before it is needed, and on a
+  Mac that is doing nothing else.
 - **The first pull of a large image through a cold cache failed** (Grafana, a short
   read; the OpenSandbox `execd` image, "not found"). Both succeeded on retry. `deploy`
   is idempotent: run it again.

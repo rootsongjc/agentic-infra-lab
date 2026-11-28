@@ -75,7 +75,14 @@ class Worker:
             self.state.publish()
 
     async def _prepare(self, job: Job, box: JobSandbox) -> None:
-        job.sandbox_id = await box.create()
+        try:
+            job.sandbox_id = await box.create()
+        except Exception as exc:
+            # On a busy node the pod can miss OpenSandbox's 60 s start limit. One more try.
+            log.warning("job %s: sandbox creation failed (%s); trying once more", job.id, str(exc)[:120])
+            job.steps.append({"tool": "application", "detail": "the sandbox was slow to start; created again", "attempt": 0})
+            self.state.publish()
+            job.sandbox_id = await box.create()
         await box.put("/work/in.jpg", job.photo)
         # The OpenSandbox MCP server learns of the sandbox on its first use. Do that here,
         # through the gateway with the operator key, so the agent need not ask for it.

@@ -136,7 +136,7 @@ card. It needs `curl` and `python3` and nothing from this repository's `.out/`.
 | Home internet down | `preshow.sh`: not reachable | Nothing can be done from the venue | Recording |
 | Power cut at home | Same | Item 5 above; a UPS if there is one | Recording |
 | The Mac restarted or OrbStack stopped | Not reachable, or `model`/`sandbox` FAIL | Run `preshow.sh` early enough to phone home | Recording, unless someone at home runs `make demo` (and `make bootstrap deploy` if the machine is gone: 10 minutes) |
-| The Mac under memory pressure | Jobs take minutes; pods restart | Quiet Mac; run `--job` and compare with the day before | One retry, then recording |
+| The Mac under memory pressure | A job fails at "sandbox", or takes over a minute; `preshow.sh --job` takes much longer than the day before | **The risk seen most often.** Twice the stack stalled and K3s restarted, both times within minutes of a fresh deploy on a Mac that was swapping; once half the jobs failed at sandbox creation (`local.md`, "Observed"). Stop other work on the Mac; bring the stack up the day before and leave it | One retry, then recording |
 | The venue's network blocks the path | Not reachable from the venue Wi-Fi, reachable from a hotspot | Test on venue Wi-Fi on arrival | The MacBook on the phone's hotspot |
 | Tailscale connects through a relay abroad | Reachable, but slow | Check the latency line of `preshow.sh` | Carry on if a job stays under about a minute |
 | The agent stops short | The screen says the job failed, or that the application did the last step | - | Start the job again once. Act 3 a and b do not need the agent |
@@ -173,6 +173,13 @@ on 127.0.0.1 only:
 - Act 3 c: the job's trace (41 spans) and the drill's (12 spans, the refused request
   among them) read from Jaeger and drawn.
 - The four big-screen views and the phone page, opened in headless Chrome.
+
+Later the same evening, on a fresh machine and a Mac under heavy swap: K3s restarted once
+a few minutes after the deploy, and six of twelve stage jobs failed because the sandbox
+did not start in 60 s. After it settled, five jobs in a row were done in 23 to 54 s. The
+presenter's phone page was driven with real clicks in headless Chrome: photo upload,
+vote, start, and a refused request shown as a message. An agent stopped at its time
+limit left no runtime behind.
 
 Not run: any path from outside the Mac; a real phone; several phones; the real image
 provider; a photo of people; a full show from start to end in one go; the recorded run.
