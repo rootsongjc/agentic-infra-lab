@@ -62,7 +62,7 @@ default. The ones that matter:
 | gateways | `inference-gateway` and `sim-gateway` are Programmed |
 | model through gateway | A chat completion for `qwen3-4b` sent to Agentgateway in the cluster is answered by `llama-server` on the Mac |
 | mcp endpoint auth | `/mcp` without a key answers 401 |
-| sandbox | OpenSandbox creates a sandbox whose kernel is gVisor's and whose pod has `RuntimeClass` `gvisor` |
+| sandbox | OpenSandbox creates a sandbox that matches the selected runtime: with gVisor, its kernel is gVisor's and its pod has `RuntimeClass` `gvisor`; with `SANDBOX_RUNTIME=runc`, no `RuntimeClass` and the node's kernel (run once with gVisor only) |
 | egress: proxy reachable | From that sandbox, `http://egress-check.invalid/` through the proxy: 200 from the gateway |
 | egress: refused by gateway | Any other host through the proxy: 403 from the gateway |
 | egress: no way around | A request that ignores the proxy fails (the `NetworkPolicy`) |

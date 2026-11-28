@@ -176,7 +176,7 @@ def check_tracing(kube: Kube, tracing: str):
     return f"Jaeger holds spans from: {', '.join(sorted(services))}"
 
 
-async def sandbox_checks(kube: Kube, gateway_ip: str) -> None:
+async def sandbox_checks(kube: Kube, gateway_ip: str, runtime: str) -> None:
     from opensandbox import Sandbox
     from opensandbox.config import ConnectionConfig
 
@@ -211,10 +211,20 @@ async def sandbox_checks(kube: Kube, gateway_ip: str) -> None:
             kernel = (await sh("uname -r")).strip()
             pods = kube.json("-n", "opensandbox", "get", "pods")["items"]
             classes = {p["spec"].get("runtimeClassName") for p in pods}
-            if "gvisor" in kernel and classes == {"gvisor"}:
-                record("PASS", "sandbox (OpenSandbox+gVisor)", f"created in {created:.1f} s; kernel {kernel}; RuntimeClass gvisor")
+            # What the selected runtime must look like from inside and on the pod. runc: no
+            # RuntimeClass and the node's own kernel, which is no isolation and is said so.
+            name = f"sandbox (OpenSandbox+{runtime})"
+            if runtime == "gvisor":
+                good, note = "gvisor" in kernel and classes == {"gvisor"}, "RuntimeClass gvisor"
+            elif runtime == "runc":
+                good = "gvisor" not in kernel and classes == {None}
+                note = "no RuntimeClass: the sandbox shares the node's kernel, no isolation beyond a container"
             else:
-                record("FAIL", "sandbox (OpenSandbox+gVisor)", f"kernel {kernel!r}, RuntimeClass {classes}")
+                good, note = False, f"this check does not know the runtime '{runtime}'"
+            if good:
+                record("PASS", name, f"created in {created:.1f} s; kernel {kernel}; {note}")
+            else:
+                record("FAIL", name, f"kernel {kernel!r}, RuntimeClass {classes}; expected {runtime}")
 
             out = await sh("wget -q -S -O- http://egress-check.invalid/ 2>&1; echo rc=$?")
             record("PASS" if "200" in out and "rc=0" in out else "FAIL", "egress: proxy reachable",
@@ -263,6 +273,7 @@ def main() -> int:
     parser.add_argument("--kubectl", required=True)
     parser.add_argument("--machine", default="ail-local")
     parser.add_argument("--tracing", default="off")
+    parser.add_argument("--runtime", default="gvisor", help="the sandbox runtime the stack was deployed with")
     args = parser.parse_args()
     kube = Kube(args.kubectl, args.machine)
     versions = yaml.safe_load((ROOT / "versions.yaml").read_text())
@@ -278,7 +289,7 @@ def main() -> int:
     if gateway_ip:
         check_model(kube, gateway_ip)
         check_mcp(kube, gateway_ip)
-        asyncio.run(sandbox_checks(kube, gateway_ip))
+        asyncio.run(sandbox_checks(kube, gateway_ip, args.runtime))
         check_egress_metric(kube)
     check_sim(kube)
     check_tracing(kube, args.tracing)

@@ -16,4 +16,4 @@ if [ ! -x "$VENV/bin/python" ] || [ "$(cat "$VENV/.requirements" 2>/dev/null)" !
   echo "$want" > "$VENV/.requirements"
 fi
 exec "$VENV/bin/python" "$ROOT/hack/local/verify.py" --kubectl "$(kubectl_bin)" \
-  --machine "$AIL_MACHINE" --tracing "$PROFILE_TRACING"
+  --machine "$AIL_MACHINE" --tracing "$PROFILE_TRACING" --runtime "$PROFILE_RUNTIME"
