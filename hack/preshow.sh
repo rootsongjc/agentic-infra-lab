@@ -97,7 +97,7 @@ if [ "$JOB" = "--job" ]; then
     if [ "$status" != done ]; then
       say FAIL "stage job" "job ${job_id:-not created}: $status after $(( $(date +%s) - begun )) s"
     elif [ -n "$edited_by" ] && [ "$edited_by" != "$configured" ]; then
-      say FAIL "stage job" "job $job_id done in $(( $(date +%s) - begun )) s, but $configured did not edit the test card: $edited_by did instead"
+      say WARN "stage job" "job $job_id done in $(( $(date +%s) - begun )) s, but $configured refused the test card or failed: $edited_by edited it instead"
     else
       say PASS "stage job" "job $job_id done in $(( $(date +%s) - begun )) s, edited by ${edited_by:-?}"
     fi

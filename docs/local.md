@@ -100,11 +100,12 @@ went, including whether the image backend was the stub.
 
 ## What is not there yet
 
-- **The image step is the stub** until a key is in `.env.local`. The owner chose Alibaba
-  Model Studio (Bailian), which edits the photo itself; with a key it is what runs
-  ([`apps/demo/README.md`](../apps/demo/README.md), "The image step"). It was
-  run against the provider on 2026-11-29 with pictures without people; a photo of
-  people has not been tried. With a provider the
+- **The image step is the stub** until credentials are in `.env.local`. With Azure's
+  three settings it is Azure's `gpt-image-2.5-flare` (the provider since 2026-11-29);
+  with only a Bailian key it is Alibaba Model Studio. Both edit the photo itself
+  ([`apps/demo/README.md`](../apps/demo/README.md), "The image step"). Both were
+  run on 2026-11-29 with drawn and synthetic figures; a photo of real people has not
+  been tried. With a provider the
   key sits in the application, a deliberate and temporary deviation from the design
   ([`design.md`](design.md), section 10).
 - **PowerContext is skipped.** It has no published image, and building it on arm64 has

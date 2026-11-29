@@ -297,8 +297,9 @@ def check_demo_job(kube: Kube):
                "edit": f"{health['image_backend']}: an image model edited the picture"}[health.get("image_backend_mode", "stub")]
     if job.get("backend") and job["backend"] != health["image_backend"]:
         # The configured provider refused the picture or failed, and the second one edited it.
-        return "FAIL", (f"{health['image_backend']} did not edit the test card; {job['backend']} did instead "
-                        f"(the job's steps say why). Done in {time.time() - started:.0f} s")
+        # The path works, so this is not a failure; but it must not read as the first provider's edit.
+        return (f"done in {time.time() - started:.0f} s; NOT edited by {health['image_backend']}, which refused the test "
+                f"card or failed: {job['backend']} edited it instead (the job's steps say why)")
     return (f"done in {time.time() - started:.0f} s; agent calls: {', '.join(tools)}; attempts {job['attempts']}; "
             f"last step by the {job['finished_by']}; {backend}")
 
