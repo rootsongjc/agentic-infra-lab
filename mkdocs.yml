@@ -32,6 +32,7 @@ hooks:
 
 watch:
   - README.md
+  - README.zh.md
   - docs
   - experiments
   - components
@@ -90,6 +91,50 @@ extra_css:
 
 plugins:
   - search
+  # English at the root, Chinese under /zh/. A translation is page.zh.md beside page.md;
+  # a page without one is shown in English under /zh/ too, with a note (the hook).
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: en
+          name: English
+          default: true
+          build: true
+        - locale: zh
+          name: 简体中文
+          build: true
+          site_description: Agentic AI 基础设施的参考实现：小、可复现、模块化。
+          nav_translations:
+            Overview: 概览
+            Getting started: 快速开始
+            Running the Local option: 运行 Local 方案
+            The local profile: local profile
+            Local and Cloud, layer by layer: Local 与 Cloud 逐层对比
+            Architecture and design: 架构与设计
+            Architecture: 架构
+            Design: 设计
+            The demo: 演示
+            The three-act show: 三幕现场演示
+            Runbook: 运行手册
+            The demo application: 演示应用
+            Gateway routes of the demo: 演示的网关路由
+            Compatibility and options: 兼容性与选型
+            Compatibility matrix: 兼容性矩阵
+            Sandbox options: 沙箱选型
+            Observability options: 可观测性选型
+            Experiments: 实验
+            Roadmap: 路线图
+            Reference: 参考
+            Index of the documents: 文档索引
+            Components: 组件
+            Profiles: Profile
+            Harness: Harness
+            Infrastructure: 基础设施
+            Dashboards: 仪表盘
+            DeepSeek harness: DeepSeek Harness
 
 markdown_extensions:
   - admonition

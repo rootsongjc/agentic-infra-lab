@@ -7,15 +7,21 @@
 Without --live: every text file under SITE_DIR is searched with the `forbidden` patterns
 of the rules file and for the repository's address, and the pages under `exclude_pages`
 must be absent. With --live: the same pages are fetched from the address and searched as
-served, each must be byte for byte what was built, and the excluded pages must answer
-404. Exit status 1 on any finding. Matches are printed; they are not secrets, a pattern
+served, each must be byte for byte what was built (Cloudflare's analytics script apart),
+and the excluded pages must answer
+404. The fetches go through the proxy of the standard environment variables, if set;
+each has a timeout and a few tries, progress is printed, and one address is given up
+after --time-limit seconds, as a failure. A page that differs is shown with its sizes
+and the first differing bytes. Exit status 1 on any finding. Matches are printed; they are not secrets, a pattern
 for a key's shape excepted, whose match is not printed.
 """
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -24,7 +30,12 @@ import yaml
 
 TEXT = {".html", ".json", ".xml", ".txt", ".js", ".css"}
 AGENT = "agentic-infra-lab-docs-check/1.0"
+TIMEOUT, ATTEMPTS, WORKERS = 15, 3, 8
 SECRET_SHAPES = ("sk-", "JQQJ99")
+# Cloudflare Web Analytics, when it is on for the zone of a custom domain, adds this one
+# script to every HTML page it serves. It is taken out before a page is compared with
+# what was built, and counted.
+BEACON = re.compile(rb'<script\b[^>]*\bsrc="https://static\.cloudflareinsights\.com/beacon\.min\.js[^"]*"[^>]*></script>\n?')
 
 
 def patterns(rules: dict, root: Path) -> list[re.Pattern]:
@@ -47,17 +58,86 @@ def search(name: str, text: str, pats: list[re.Pattern]) -> list[str]:
     return hits
 
 
-def fetch(url: str) -> tuple[int, bytes]:
+class FetchError(Exception):
+    pass
+
+
+def fetch(url: str, deadline: float) -> tuple[int, bytes]:
+    """One page, at most TIMEOUT seconds a try, ATTEMPTS tries, and never past the deadline.
+
+    urllib takes the proxy from the standard environment variables (HTTPS_PROXY and so
+    on), which is how a machine that reaches the site only through a proxy is served.
+    """
     request = urllib.request.Request(url, headers={"User-Agent": AGENT})
-    for attempt in range(3):
+    last = "no attempt"
+    for attempt in range(ATTEMPTS):
+        left = deadline - time.monotonic()
+        if left <= 1:
+            raise FetchError(f"not fetched within the time limit (last: {last})")
         try:
-            with urllib.request.urlopen(request, timeout=40) as answer:
-                return answer.status, answer.read()
-        except urllib.error.HTTPError as error:
-            return error.code, error.read()
-        except OSError as error:
-            last = error
-    raise SystemExit(f"error: {url}: {last}")
+            try:
+                with urllib.request.urlopen(request, timeout=min(TIMEOUT, left)) as answer:
+                    return answer.status, answer.read()
+            except urllib.error.HTTPError as error:
+                return error.code, error.read()
+        except OSError as error:  # refused, dropped or stalled
+            last = f"{type(error).__name__}: {error}"
+            time.sleep(min(1 + attempt, max(0, deadline - time.monotonic())))
+    raise FetchError(f"{ATTEMPTS} attempts failed (last: {last})")
+
+
+def difference(served: bytes, built: bytes) -> str:
+    """Enough to tell an old deployment from something added on the way."""
+    at = next((i for i, (x, y) in enumerate(zip(served, built)) if x != y), min(len(served), len(built)))
+    show = lambda data: data[max(0, at - 30):at + 70].decode("utf-8", errors="replace").replace("\n", " ")
+    return (f"is not what was built: {len(served)} bytes served, {len(built)} built, first "
+            f"difference at byte {at}; served ...{show(served)!r}, built ...{show(built)!r}")
+
+
+def check_live(base: str, site: Path, files: list[Path], excluded: list[str],
+               pats: list[re.Pattern], limit: float) -> list[str]:
+    """Fetch every page from one address, several at a time, with progress on the terminal."""
+    deadline = time.monotonic() + limit
+    jobs = []
+    for path in files:
+        rel = path.relative_to(site).as_posix()
+        # The error page is what a path that does not exist answers with.
+        missing = rel == "404.html"
+        url = base + ("no-such-page/" if missing else re.sub(r"(^|/)index\.html$", r"\1", rel))
+        jobs.append((url, 404 if missing else 200, path))
+    for page in excluded:
+        jobs += [(base + page, 404, None), (base + page.rstrip("/") + ".md", 404, None)]
+
+    def one(job):
+        url, expected, path = job
+        try:
+            status, body = fetch(url, deadline)
+        except FetchError as error:
+            return [f"{url}: {error}"], 0
+        found = search(url, body.decode("utf-8", errors="replace"), pats)
+        if status != expected:
+            return found + [f"{url}: HTTP {status}, expected {expected}"], 0
+        if path is None:
+            return found, 0
+        body, added = BEACON.subn(b"", body)
+        built = BEACON.sub(b"", path.read_bytes())
+        return found + ([f"{url}: {difference(body, built)}"] if body != built else []), added
+
+    problems, beacons, done = [], 0, 0
+    print(f"{base}: fetching {len(jobs)} addresses (at most {TIMEOUT} s a try, {ATTEMPTS} tries, "
+          f"{int(limit)} s in all)", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        for found, added in pool.map(one, jobs):
+            problems += found
+            beacons += added
+            done += 1
+            if done % 20 == 0 or done == len(jobs):
+                print(f"{base}: {done}/{len(jobs)} checked, {len(problems)} problem(s)", flush=True)
+    if not problems:
+        print(f"{base}: {len(files)} pages fetched, each as built, no forbidden string; "
+              f"{len(excluded)} excluded page(s) answer 404"
+              + (f"; Cloudflare's analytics script added to {beacons} page(s)" if beacons else ""))
+    return problems
 
 
 def main() -> int:
@@ -65,6 +145,8 @@ def main() -> int:
     parser.add_argument("site", type=Path)
     parser.add_argument("--rules", type=Path, required=True)
     parser.add_argument("--live", action="append", default=[], metavar="URL")
+    parser.add_argument("--time-limit", type=float, default=180, metavar="SECONDS",
+                        help="for all the fetches from one address (default 180)")
     args = parser.parse_args()
 
     rules = yaml.safe_load(args.rules.read_text(encoding="utf-8")) or {}
@@ -82,36 +164,18 @@ def main() -> int:
     for path in files:
         rel = path.relative_to(args.site).as_posix()
         problems += search(rel, path.read_text(encoding="utf-8", errors="replace"), pats)
+    languages = [""] + sorted(
+        d.name + "/" for d in args.site.iterdir()
+        if d.is_dir() and re.fullmatch(r"[a-z]{2}(-[A-Za-z]+)?", d.name) and (d / "index.html").is_file())
+    excluded = [language + page for language in languages for page in excluded]
     for page in excluded:
         if (args.site / page).exists():
             problems.append(f"{page}: is excluded from a public build but was built")
-    print(f"{args.site}: {len(files)} text files, {len(pats)} patterns, "
+    print(f"{args.site}: {len(files)} text files in {len(languages)} language(s), {len(pats)} patterns, "
           f"{len(excluded)} excluded page(s) absent" if not problems else f"{args.site}: PROBLEMS")
 
     for base in args.live:
-        base = base.rstrip("/") + "/"
-        before = len(problems)
-        for path in files:
-            rel = path.relative_to(args.site).as_posix()
-            # The error page is what a path that does not exist answers with.
-            missing = rel == "404.html"
-            url = base + ("no-such-page/" if missing else re.sub(r"(^|/)index\.html$", r"\1", rel))
-            status, body = fetch(url)
-            if status != (404 if missing else 200):
-                problems.append(f"{url}: HTTP {status}")
-                continue
-            problems += search(url, body.decode("utf-8", errors="replace"), pats)
-            if body != path.read_bytes():
-                problems.append(f"{url}: is not what was built")
-        for page in excluded:
-            for url in (base + page, base + page.rstrip("/") + ".md"):
-                status, body = fetch(url)
-                if status != 404:
-                    problems.append(f"{url}: HTTP {status}, expected 404")
-                problems += search(url, body.decode("utf-8", errors="replace"), pats)
-        if len(problems) == before:
-            print(f"{base}: {len(files)} pages fetched, each as built, no forbidden string; "
-                  f"{len(excluded)} excluded page(s) answer 404")
+        problems += check_live(base.rstrip("/") + "/", args.site, files, excluded, pats, args.time_limit)
 
     for line in problems:
         print("  " + line, file=sys.stderr)
