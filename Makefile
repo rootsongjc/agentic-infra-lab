@@ -20,11 +20,19 @@ TRACING_MODES := on off
 STUB_TARGETS := provision bootstrap deploy verify demo benchmark destroy
 # With PROFILE=local a target runs hack/local/<target>.sh when that script exists.
 
+# The documentation site (MkDocs): website/README.md. Everything it needs is installed
+# into a virtualenv under the git-ignored .out/. A build is "public" (website/public.yml
+# applied) unless DOCS_AUDIENCE=internal.
+DOCS_VENV := .out/docs-venv
+DOCS_AUDIENCE ?= public
+DOCS_ADDR ?= 127.0.0.1:8000
+DOCS_ENV := DOCS_AUDIENCE=$(DOCS_AUDIENCE) NO_MKDOCS_2_WARNING=1
+
 .DEFAULT_GOAL := help
-.PHONY: help virtual-test deploy-kagent $(STUB_TARGETS)
+.PHONY: help virtual-test deploy-kagent docs docs-serve $(STUB_TARGETS)
 
 help:
-	@echo "Agentic Infra Lab (implemented: virtual-test; PROFILE=local provision to destroy; deploy-kagent)"
+	@echo "Agentic Infra Lab (implemented: virtual-test; docs; PROFILE=local provision to destroy; deploy-kagent)"
 	@echo ""
 	@echo "Usage: make <target> [PROFILE=<profile>] [SANDBOX_RUNTIME=<runtime>] [TRACING=on|off]"
 	@echo ""
@@ -34,6 +42,10 @@ help:
 	@echo "               validate schemas, CRD versions and image tags. No cluster, no"
 	@echo "               credentials. Proves nothing about GPU, KVM or runtime behaviour."
 	@echo "               Options: VIRTUAL_TEST_ARGS='--profile minimal --skip-images'"
+	@echo "  docs         Build the documentation site into .out/site, strictly (any warning"
+	@echo "               fails). Public build by default; DOCS_AUDIENCE=internal builds"
+	@echo "               every document as it is. See website/README.md."
+	@echo "  docs-serve   Serve the site on http://$(DOCS_ADDR) and rebuild on change"
 	@echo "  provision    Create the Vultr servers (local: the OrbStack machine) [local only]"
 	@echo "  bootstrap    Install Kubernetes, the sandbox runtime and HAMi (local: K3s, gVisor, the model server) [local only]"
 	@echo "  deploy       Deploy the components of the profile         [local only]"
@@ -56,6 +68,19 @@ help:
 # are not used.
 virtual-test:
 	@./hack/virtual-test.sh $(VIRTUAL_TEST_ARGS)
+
+$(DOCS_VENV)/.installed: website/requirements.txt
+	@python3 -m venv $(DOCS_VENV)
+	@$(DOCS_VENV)/bin/python -m pip install --quiet --disable-pip-version-check --require-hashes -r website/requirements.txt
+	@touch $@
+
+docs: $(DOCS_VENV)/.installed
+	@./website/fetch-mermaid.sh
+	@$(DOCS_ENV) $(DOCS_VENV)/bin/mkdocs build --strict
+
+docs-serve: $(DOCS_VENV)/.installed
+	@./website/fetch-mermaid.sh
+	@$(DOCS_ENV) $(DOCS_VENV)/bin/mkdocs serve --dev-addr $(DOCS_ADDR)
 
 # The only implemented part of `deploy`: its last step for the full profile. It installs
 # into whatever cluster the current kubeconfig context points at.

@@ -1,0 +1,112 @@
+name: docs
+
+# The documentation site (MkDocs): website/README.md.
+#
+# build:  on every pull request and on main. A strict build of both audiences; any
+#         warning, broken link or anchor, or a string that website/public.yml forbids in
+#         a public build, fails it. No credentials.
+# deploy: to Cloudflare Pages, from main only. INERT until the owner enables it: it is
+#         skipped unless the repository variable CLOUDFLARE_PAGES_PROJECT is set. It needs
+#         the secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. What is published is
+#         the public build, unless the variable DOCS_AUDIENCE is "internal", and then only
+#         when every address listed in DOCS_ACCESS_URLS answers with a Cloudflare Access
+#         login.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOCS_AUDIENCE: ${{ vars.DOCS_AUDIENCE || 'public' }}
+  DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # The audience that is not published is built first, so that both are always checked
+      # and .out/site ends up holding the one that is.
+      - name: Strict build, the other audience
+        run: make docs DOCS_AUDIENCE=${{ env.DOCS_AUDIENCE == 'internal' && 'public' || 'internal' }}
+
+      - name: Strict build (${{ env.DOCS_AUDIENCE }})
+        run: make docs DOCS_AUDIENCE="$DOCS_AUDIENCE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-${{ env.DOCS_AUDIENCE }}
+          path: .out/site
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: >-
+      vars.CLOUDFLARE_PAGES_PROJECT != '' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: docs-deploy
+      cancel-in-progress: false
+    env:
+      PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-${{ env.DOCS_AUDIENCE }}
+          path: site
+
+      # The internal build holds what website/public.yml keeps off a public site. It is
+      # uploaded only where Cloudflare Access already stands in front of every address of
+      # the site, listed by the owner in the variable DOCS_ACCESS_URLS (the pages.dev
+      # address and any custom domain, separated by spaces).
+      - name: Refuse an internal build without Cloudflare Access
+        if: env.DOCS_AUDIENCE == 'internal'
+        env:
+          DOCS_ACCESS_URLS: ${{ vars.DOCS_ACCESS_URLS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOCS_ACCESS_URLS" ]; then
+            echo "::error::DOCS_AUDIENCE is internal but DOCS_ACCESS_URLS is empty. See website/README.md."
+            exit 1
+          fi
+          for url in $DOCS_ACCESS_URLS; do
+            answer="$(curl -sS -o /dev/null -A 'agentic-infra-lab-docs-deploy' \
+              -w '%{http_code} %{redirect_url}' --max-time 20 "$url" || true)"
+            case "$answer" in
+              "302 https://"*".cloudflareaccess.com/"*) echo "behind Access: $url" ;;
+              *) echo "::error::$url does not answer with a Cloudflare Access login (got: ${answer%% *}). Not deploying an internal build. See website/README.md."; exit 1 ;;
+            esac
+          done
+
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_PAGES_PROJECT is set but the secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not. See website/README.md."
+            exit 1
+          fi
+          npx --yes wrangler@4.169.1 pages deploy site \
+            --project-name="$PROJECT" --branch=main \
+            --commit-hash="$GITHUB_SHA" --commit-message="docs: $GITHUB_SHA" --commit-dirty=true

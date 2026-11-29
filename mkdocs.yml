@@ -1,0 +1,165 @@
+# The documentation site. Build: `make docs`; preview: `make docs-serve`.
+# How it is put together, and how it is published: website/README.md.
+#
+# docs_dir is a directory of symbolic links (website/content) that mirrors the repository
+# layout, so every Markdown file is built from where it already lives and a relative link
+# means the same thing on GitHub and on the site. Nothing is copied.
+
+site_name: Agentic Infra Lab
+site_description: >-
+  A minimal, reproducible, modular reference implementation of Agentic AI infrastructure.
+# Set when the address is known (the deploy workflow passes the variable DOCS_SITE_URL).
+site_url: !ENV [DOCS_SITE_URL, ""]
+repo_url: https://github.com/rootsongjc/agentic-infra-lab
+repo_name: rootsongjc/agentic-infra-lab
+edit_uri: ""
+copyright: Licensed under the Apache License, Version 2.0.
+
+docs_dir: website/content
+site_dir: .out/site
+strict: true
+
+# The symbolic links lead into the source tree (scripts, manifests, the demo application).
+# The hook keeps only Markdown pages and the site's own stylesheet; nothing else under
+# docs_dir is copied into the site.
+exclude_docs: |
+  node_modules/
+
+# Pages left out of a public build, wording replaced in it, and strings that fail it:
+# website/public.yml, applied by the hook. The build is public unless DOCS_AUDIENCE=internal.
+hooks:
+  - website/hooks.py
+
+watch:
+  - README.md
+  - docs
+  - experiments
+  - components
+  - profiles
+  - harness
+  - apps/demo/README.md
+  - infra
+  - dashboards
+  - website
+
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
+theme:
+  name: material
+  language: en
+  font: false
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+      # GitHub's heading anchors, so that `page.md#anchor` links work in both places.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.tilde
+
+nav:
+  - Overview: README.md
+  - Getting started:
+      - Running the Local option: docs/local.md
+      - The local profile: profiles/local/README.md
+      - Local and Cloud, layer by layer: docs/deployment-options.md
+  - Architecture and design:
+      - Architecture: docs/architecture.md
+      - Design: docs/design.md
+  - The demo:
+      - The three-act show: docs/demo.md
+      - Runbook: docs/runbook.md
+      - The demo application: apps/demo/README.md
+      - Gateway routes of the demo: components/demo/README.md
+  - Compatibility and options:
+      - Compatibility matrix: docs/compatibility.md
+      - Sandbox options: docs/sandbox-options.md
+      - Observability options: docs/observability-options.md
+  - Experiments: experiments/README.md
+  - Roadmap: docs/roadmap.md
+  - Reference:
+      - Index of the documents: docs/README.md
+      - Components:
+          - components/README.md
+          - Agent Substrate: components/agent-substrate/README.md
+          - Agentgateway: components/agentgateway/README.md
+          - gVisor: components/gvisor/README.md
+          - HAMi: components/hami/README.md
+          - Jaeger: components/jaeger/README.md
+          - kagent: components/kagent/README.md
+          - Kata Containers: components/kata/README.md
+          - llm-d: components/llm-d/README.md
+          - Monitoring: components/monitoring/README.md
+          - Namespaces: components/namespaces/README.md
+          - OpenSandbox: components/opensandbox/README.md
+          - PowerContext: components/powercontext/README.md
+          - vLLM: components/vllm/README.md
+          - vLLM-Omni: components/vllm-omni/README.md
+      - Profiles:
+          - profiles/README.md
+          - external-api: profiles/external-api/README.md
+          - minimal: profiles/minimal/README.md
+          - full: profiles/full/README.md
+      - Harness:
+          - harness/README.md
+          - DeepSeek harness: harness/deepseek/README.md
+      - Infrastructure:
+          - infra/README.md
+          - K3s: infra/k3s/README.md
+          - Terraform: infra/terraform/README.md
+      - Dashboards: dashboards/README.md

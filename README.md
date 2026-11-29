@@ -170,6 +170,8 @@ make verify                    # check that every layer is healthy
 make demo                      # run the live photo-editing demo
 make benchmark                 # run the experiments and collect metrics
 make destroy                   # tear everything down
+make docs                      # build the documentation site into .out/site; works today
+make docs-serve                # serve it on http://127.0.0.1:8000
 ```
 
 `PROFILE` defaults to `minimal`. `SANDBOX_RUNTIME=kata|gvisor|runc` selects the runtime
@@ -181,7 +183,8 @@ Tracing (Jaeger) is always installed in the Cloud profiles and off by default wi
 `make deploy-kagent PROFILE=full`, the last step of `deploy` for that profile (it changes
 the cluster the current kubeconfig context points at); every other target or profile prints that it
 is not implemented yet and exits non-zero. The Local option runs one job at a time;
-concurrency is demonstrated in Cloud.
+concurrency is demonstrated in Cloud. `make docs` builds this documentation as a site
+([`website/README.md`](website/README.md)); it is not published.
 
 ### The virtual test
 
@@ -245,6 +248,8 @@ experiments/      The three experiments
 dashboards/       Grafana dashboards
 docs/             Architecture, design, deployment options, sandbox options, demo, compatibility
                   matrix, roadmap
+mkdocs.yml        The documentation site: configuration and navigation
+website/          The documentation site: how it is built from these files, and how it would be published
 ```
 
 The demo application is in [`apps/demo/`](apps/demo/). The camera tool is not written;

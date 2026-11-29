@@ -1,0 +1,53 @@
+# What a public build of the site leaves out. Applied by website/hooks.py unless the
+# build is run with DOCS_AUDIENCE=internal, which publishes the repository's documents as
+# they are (for a site behind Cloudflare Access, or for reading on this machine).
+#
+# The source files are never changed. What was reviewed, and how to extend the lists:
+# website/README.md.
+
+# Pages that are not built, and are dropped from the navigation. A link to one of them
+# from another page then points at the file on GitHub, which asks for a login while the
+# repository is private.
+exclude_pages:
+  # How the owner's Mac at home is reached from the venue (the tailnet, its devices, the
+  # ports in use), what he has to set up, and the log of billed runs.
+  - docs/runbook.md
+
+# Wording replaced before a page is rendered. `match` is compared literally, except that
+# any run of spaces and line breaks in it matches any other. A rule that matches nothing
+# fails the build.
+replace:
+  # The name of the Azure deployment.
+  - match: "ail-image-flare"
+    with: "<deployment>"
+  # Whose account pays for the image model.
+  - match: "on the account of the owner's company"
+    with: "on an Azure account"
+  - match: "One Azure AI resource of the owner's company holds"
+    with: "One Azure AI resource holds"
+  - match: "on the company's existing AI resource"
+    with: "on an existing AI resource"
+  - match: "| Paid by | the owner's company, about 0.12 yuan a picture | the owner, 0.2 yuan a picture |"
+    with: "| Price | about 0.12 yuan a picture | 0.2 yuan a picture |"
+  - match: "(owner, 2026-11-29: price does not matter on Azure, and several requests at once are fine)"
+    with: "(owner, 2026-11-29: several requests at once are fine)"
+  - match: "**On Azure price does not matter; each edit sends"
+    with: "**Each edit sends"
+
+# Regular expressions (case-insensitive) searched for in every text file of the built
+# site. One hit fails the public build. This is the net under the two lists above: when a
+# document gains a new sentence of the same kind, the build stops instead of publishing it.
+forbidden:
+  - 'ail-image-'
+  - "(owner's|his|the) company"
+  - 'price does not matter'
+  - 'tailscale (serve|funnel) --'
+  - 'https?://[^\s"<]*:844\d'
+  - '\.ts\.net'
+  - '[a-z0-9-]+\.(cognitiveservices|openai)\.azure\.com'
+  - '/Users/[a-z]'
+  - '/home/[a-z]'
+  - '[a-z0-9._%+-]+@(gmail|outlook|hotmail|qq|163|icloud|jimmysong|tetrate)\.[a-z.]+'
+  # The shapes of provider keys, as in hack/local/selfcheck.sh.
+  - 'sk-[0-9a-f]{32}'
+  - '[a-z0-9]{20,}JQQJ99[a-z0-9]{20,}'

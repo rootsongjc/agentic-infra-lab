@@ -1,0 +1,242 @@
+"""MkDocs hooks of the documentation site.
+
+Three jobs:
+
+0. Files. Under docs_dir only Markdown pages and the stylesheet are published. The
+   pinned Mermaid bundle (website/fetch-mermaid.sh) is added and loaded on the pages
+   that have a diagram.
+
+1. Links. The pages are built from where they live in the repository, and many of them
+   link to things that are not pages: scripts, manifests, directories. Such a link is
+   pointed at the file on GitHub; a link to a directory that has a README page is pointed
+   at that page. A link whose target does not exist in the repository is left alone, so
+   that `mkdocs build --strict` reports it.
+
+2. Audience. The build is "public" unless DOCS_AUDIENCE=internal. A public build applies
+   website/public.yml: pages are left out, wording is replaced, and at the end every
+   text file of the built site is searched for strings that must not be published; one
+   hit fails the build and removes the built site. A replacement rule that no longer matches anything fails it too,
+   so the list cannot silently go stale.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import posixpath
+import re
+import shutil
+from pathlib import Path
+
+import yaml
+from mkdocs.exceptions import PluginError
+from mkdocs.structure.files import File
+
+log = logging.getLogger("mkdocs.hooks.ail")
+
+ROOT = Path(__file__).resolve().parent.parent
+RULES_FILE = ROOT / "website" / "public.yml"
+BRANCH = "main"
+MERMAID_SRC = ROOT / ".out" / "docs-vendor" / "mermaid.min.js"  # website/fetch-mermaid.sh
+MERMAID_URI = "assets/javascripts/mermaid.min.js"
+TEXT_SUFFIXES = {".html", ".json", ".xml", ".txt", ".js", ".css"}
+
+_state: dict = {}
+
+
+def _audience() -> str:
+    audience = os.environ.get("DOCS_AUDIENCE", "").strip() or "public"
+    if audience not in ("public", "internal"):
+        raise PluginError(f"DOCS_AUDIENCE must be 'public' or 'internal', not {audience!r}")
+    return audience
+
+
+def _flexible(text: str) -> re.Pattern:
+    """A literal that also matches where the source wraps its lines differently."""
+    return re.compile(r"\s+".join(re.escape(part) for part in text.split()))
+
+
+def _prune(nav, excluded):
+    kept = []
+    for item in nav:
+        if isinstance(item, str):
+            if item not in excluded:
+                kept.append(item)
+        elif isinstance(item, dict):
+            (title, value), = item.items()
+            if isinstance(value, list):
+                value = _prune(value, excluded)
+                if value:
+                    kept.append({title: value})
+            elif value not in excluded:
+                kept.append(item)
+    return kept
+
+
+def on_config(config):
+    audience = _audience()
+    rules = yaml.safe_load(RULES_FILE.read_text(encoding="utf-8")) or {}
+    public = audience == "public"
+    _state.update(
+        public=public,
+        excluded=set(rules.get("exclude_pages") or []) if public else set(),
+        replacements=[
+            {"pattern": _flexible(r["match"]), "with": r["with"], "match": r["match"], "hits": 0}
+            for r in (rules.get("replace") or [])
+        ] if public else [],
+        forbidden=[re.compile(p, re.IGNORECASE) for p in (rules.get("forbidden") or [])] if public else [],
+    )
+    for page in _state["excluded"]:
+        if not (ROOT / page).is_file():
+            raise PluginError(f"{RULES_FILE.name}: exclude_pages names {page}, which does not exist")
+    if config.nav:
+        config.nav = _prune(config.nav, _state["excluded"])
+    config.extra["audience"] = audience
+    log.info("audience: %s (%d pages left out)", audience, len(_state["excluded"]))
+    return config
+
+
+def on_files(files, config):
+    # Under docs_dir only Markdown pages and the stylesheet are published: the symbolic
+    # links lead into the source tree, and none of that is to be copied into the site.
+    docs_dir = Path(config.docs_dir)
+    for file in list(files):
+        if not Path(file.abs_src_path or "").is_relative_to(docs_dir):
+            continue  # the theme's and the plugins' own files
+        keep = file.is_documentation_page() or file.src_uri.startswith("stylesheets/")
+        if not keep or file.src_uri in _state["excluded"]:
+            files.remove(file)
+    _state["pages"] = {f.src_uri for f in files.documentation_pages()}
+    _state["mermaid"] = MERMAID_SRC.is_file()
+    if _state["mermaid"]:
+        files.append(File.generated(config, MERMAID_URI, abs_src_path=str(MERMAID_SRC)))
+    else:
+        log.warning("%s is missing, so diagrams would load Mermaid from a CDN in the "
+                    "reader's browser. Run `make docs`, or website/fetch-mermaid.sh.",
+                    MERMAID_SRC.relative_to(ROOT))
+    return files
+
+
+_FENCE = re.compile(r"^\s*(```|~~~)")
+_CODE_SPAN = re.compile(r"(`+[^`]*`+)")
+_INLINE_TARGET = re.compile(r"(\]\()([^)\s]+)")
+_REFERENCE_TARGET = re.compile(r"^(\s{0,3}\[[^\]]+\]:\s+)(\S+)")
+
+
+def _retarget(target: str, base: str, config) -> str:
+    if re.match(r"^([a-z][a-z0-9+.-]*:|#|/)", target, re.IGNORECASE):
+        return target
+    path, _, fragment = target.partition("#")
+    if not path:
+        return target
+    resolved = posixpath.normpath(posixpath.join(base, path))
+    if resolved.startswith(".."):
+        return target
+    if resolved == ".":
+        resolved = ""
+    if resolved in _state["pages"]:
+        return target
+    on_disk = ROOT / resolved
+    readme = posixpath.join(resolved, "README.md")
+    if on_disk.is_dir() and readme in _state["pages"]:
+        new = posixpath.relpath(readme, base or ".")
+        return new + ("#" + fragment if fragment else "")
+    if on_disk.exists():
+        kind = "tree" if on_disk.is_dir() else "blob"
+        url = f"{config.repo_url.rstrip('/')}/{kind}/{BRANCH}/{resolved}".rstrip("/")
+        return url + ("#" + fragment if fragment else "")
+    return target
+
+
+def _rewrite_links(markdown: str, base: str, config) -> str:
+    out, fence = [], None
+    for line in markdown.split("\n"):
+        mark = _FENCE.match(line)
+        if mark:
+            if fence is None:
+                fence = mark.group(1)
+            elif mark.group(1) == fence:
+                fence = None
+            out.append(line)
+            continue
+        if fence is None:
+            parts = _CODE_SPAN.split(line)
+            for i in range(0, len(parts), 2):
+                parts[i] = _INLINE_TARGET.sub(
+                    lambda m: m.group(1) + _retarget(m.group(2), base, config), parts[i])
+            line = "".join(parts)
+            line = _REFERENCE_TARGET.sub(
+                lambda m: m.group(1) + _retarget(m.group(2), base, config), line)
+        out.append(line)
+    return "\n".join(out)
+
+
+def on_page_markdown(markdown, page, config, files):
+    for rule in _state["replacements"]:
+        markdown, n = rule["pattern"].subn(lambda _m, r=rule: r["with"], markdown)
+        rule["hits"] += n
+    return _rewrite_links(markdown, posixpath.dirname(page.file.src_uri), config)
+
+
+_BUNDLE = re.compile(r'<script src="[^"]*assets/javascripts/bundle\.[^"]*"></script>')
+
+
+# The theme scales a diagram down to the column, which makes the large ones unreadable.
+# Give each a minimum width of 60% of its natural size (text of about 10px) and let the
+# box scroll sideways: website/content/stylesheets/extra.css. Small diagrams are unchanged.
+_MERMAID_MIN_WIDTH = """
+(function () {
+  var m = window.mermaid, w = Object.create(m);
+  w.render = function () {
+    return m.render.apply(m, arguments).then(function (r) {
+      r.svg = r.svg.replace(/style="max-width: ([0-9.]+)px;"/, function (_, width) {
+        return 'style="max-width: ' + width + 'px; min-width: ' + Math.round(width * 0.6) + 'px;"';
+      });
+      return r;
+    });
+  };
+  window.mermaid = w;
+})();
+""".strip()
+
+
+def on_post_page(output, page, config):
+    """Pages with a diagram load the site's own Mermaid, before the theme looks for one."""
+    if not _state["mermaid"] or 'class="mermaid"' not in output:
+        return output
+    src = posixpath.relpath(MERMAID_URI, posixpath.dirname(page.file.dest_uri) or ".")
+    tags = f'<script src="{src}"></script>\n      <script>{_MERMAID_MIN_WIDTH}</script>\n      '
+    output, n = _BUNDLE.subn(lambda m: tags + m.group(0), output, count=1)
+    if not n:
+        raise PluginError("the theme's script tag was not found; website/hooks.py needs updating")
+    return output
+
+
+def on_post_build(config):
+    if not _state["public"]:
+        return
+    stale = [r["match"] for r in _state["replacements"] if not r["hits"]]
+    if stale:
+        raise PluginError(
+            f"{RULES_FILE.name}: these 'replace' rules matched nothing; the source changed, "
+            "so check what it says now and update or drop them:\n  " + "\n  ".join(stale))
+    site = Path(config.site_dir)
+    hits = []
+    for path in sorted(site.rglob("*")):
+        if not path.is_file() or path.suffix not in TEXT_SUFFIXES:
+            continue
+        # The theme's own bundles are not content.
+        if "assets" in path.relative_to(site).parts[:1]:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for pattern in _state["forbidden"]:
+            match = pattern.search(text)
+            if match:
+                hits.append(f"{path.relative_to(site)}: /{pattern.pattern}/ matched {match.group(0)!r}")
+    if hits:
+        shutil.rmtree(site)  # nothing is left behind that could be uploaded by hand
+        raise PluginError(
+            "the public build contains text that website/public.yml forbids. Exclude the "
+            "page, add a 'replace' rule, or build with DOCS_AUDIENCE=internal:\n  "
+            + "\n  ".join(hits[:40]))
+    log.info("public build: no forbidden string in %s", site)
