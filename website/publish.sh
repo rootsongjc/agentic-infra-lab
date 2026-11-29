@@ -6,7 +6,7 @@
 # earlier one), never the working tree: it is checked out into .out/publish-src and
 # built there. The built site is searched (website/check_site.py) before anything is
 # uploaded, and the live site is searched again afterwards. There is no way to publish
-# the internal build with this script.
+# the internal build with this script. DOCS_PUBLISH_DRY_RUN=yes stops before the upload.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -23,11 +23,15 @@ fi
 
 src=.out/publish-src
 if [ -e "$src/.git" ]; then
-  git -C "$src" checkout --quiet --detach "$sha"
+  # Whatever was left there, tracked or not, is thrown away (the git-ignored .out stays).
+  git -C "$src" checkout --quiet --force --detach "$sha"
   git -C "$src" clean --quiet -fd
 else
   mkdir -p .out
   git worktree add --quiet --detach "$src" "$sha"
+fi
+if [ "$(git -C "$src" rev-parse HEAD)" != "$sha" ] || [ -n "$(git -C "$src" status --porcelain)" ]; then
+  echo "error: $src is not a clean checkout of $sha" >&2; exit 1
 fi
 
 echo "== building the public site from main at ${sha:0:7}"
@@ -37,6 +41,10 @@ DOCS_SITE_URL="$SITE_URL" make -C "$src" --no-print-directory docs DOCS_AUDIENCE
 echo "== searching the built site before the upload"
 check=("$src/.out/docs-venv/bin/python" website/check_site.py "$src/.out/site" --rules "$src/website/public.yml")
 "${check[@]}"
+
+if [ "${DOCS_PUBLISH_DRY_RUN:-no}" = "yes" ]; then
+  echo "dry run: nothing uploaded; main at $sha would be published"; exit 0
+fi
 
 echo "== uploading to the Pages project $PROJECT"
 if command -v wrangler >/dev/null 2>&1; then wrangler=(wrangler); else wrangler=(npx --yes wrangler@4.169.1); fi

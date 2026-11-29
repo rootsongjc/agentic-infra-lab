@@ -130,6 +130,8 @@ make docs-publish
 5. Fetches every page from the live addresses and searches them as served: each must be
    byte for byte what was built, and the excluded pages must answer 404.
 
+`DOCS_PUBLISH_DRY_RUN=yes make docs-publish` stops after step 3 and uploads nothing.
+
 Until the custom domain is active, step 5 has to leave it out:
 `DOCS_CHECK_SITE_URL=no make docs-publish`. The same search can be run at any time
 without publishing:
