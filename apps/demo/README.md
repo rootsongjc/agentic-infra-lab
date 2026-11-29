@@ -298,7 +298,8 @@ What did worse, on the same synthetic picture:
   only 4 to 6 of the 8 people came out, with weaker likeness, twice with the helmets
   back on (clear visors) and once with one person headless. The more of a person the
   prompt asks to change, the less of the person is kept. That is why the
-  theme leaves the clothes alone and adds the helmet as something held.
+  theme leaves the clothes alone and adds the helmet as something held. The owner
+  accepted the theme in this form (2026-11-29).
 - "Remove the furniture": the two people standing behind the table's corners went with it.
 - `qwen-image-2.0-pro`, same prompt: every person unchanged, nobody in a suit, and 12.8 s
   instead of 3.8 s. It keeps people best and is too slow for the show.
