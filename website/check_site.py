@@ -7,9 +7,9 @@
 Without --live: every text file under SITE_DIR is searched with the `forbidden` patterns
 of the rules file and for the repository's address, and the pages under `exclude_pages`
 must be absent. With --live: the same pages are fetched from the address and searched as
-served, each must be byte for byte what was built (Cloudflare's analytics script apart),
-and the excluded pages must answer
-404. The fetches go through the proxy of the standard environment variables, if set;
+served, each must be byte for byte what was built (apart from what Cloudflare's proxy is known
+to do on a custom domain: it adds the analytics script and removes the e-mail opt-out
+comment markers), and the excluded pages must answer 404. The fetches go through the proxy of the standard environment variables, if set;
 each has a timeout and a few tries, progress is printed, and one address is given up
 after --time-limit seconds, as a failure. A page that differs is shown with its sizes
 and the first differing bytes. Exit status 1 on any finding. Matches are printed; they are not secrets, a pattern
@@ -36,6 +36,10 @@ SECRET_SHAPES = ("sk-", "JQQJ99")
 # script to every HTML page it serves. It is taken out before a page is compared with
 # what was built, and counted.
 BEACON = re.compile(rb'<script\b[^>]*\bsrc="https://static\.cloudflareinsights\.com/beacon\.min\.js[^"]*"[^>]*></script>\n?')
+# The pages opt out of Cloudflare's e-mail address obfuscation with these comment markers
+# (hooks.py). The proxy of a custom domain obeys them and removes them from the page it
+# serves; the pages.dev address serves them as built.
+EMAIL_OFF = re.compile(rb"<!--/?email_off-->")
 
 
 def patterns(rules: dict, root: Path) -> list[re.Pattern]:
@@ -94,6 +98,21 @@ def difference(served: bytes, built: bytes) -> str:
             f"difference at byte {at}; served ...{show(served)!r}, built ...{show(built)!r}")
 
 
+def compare(served: bytes, built: bytes) -> tuple[str, int, int]:
+    """(what differs or "", analytics scripts added, opt-out markers removed).
+
+    Only the two known changes are allowed for. The markers are taken out of what was
+    built only when the served page has none at all: a page that kept some of them, or
+    whose text was obfuscated, is still reported.
+    """
+    served, added = BEACON.subn(b"", served)
+    built = BEACON.sub(b"", built)
+    removed = 0
+    if not EMAIL_OFF.search(served):
+        built, removed = EMAIL_OFF.subn(b"", built)
+    return (difference(served, built) if served != built else ""), added, removed
+
+
 def check_live(base: str, site: Path, files: list[Path], excluded: list[str],
                pats: list[re.Pattern], limit: float) -> list[str]:
     """Fetch every page from one address, several at a time, with progress on the terminal."""
@@ -113,30 +132,31 @@ def check_live(base: str, site: Path, files: list[Path], excluded: list[str],
         try:
             status, body = fetch(url, deadline)
         except FetchError as error:
-            return [f"{url}: {error}"], 0
+            return [f"{url}: {error}"], 0, 0
         found = search(url, body.decode("utf-8", errors="replace"), pats)
         if status != expected:
-            return found + [f"{url}: HTTP {status}, expected {expected}"], 0
+            return found + [f"{url}: HTTP {status}, expected {expected}"], 0, 0
         if path is None:
-            return found, 0
-        body, added = BEACON.subn(b"", body)
-        built = BEACON.sub(b"", path.read_bytes())
-        return found + ([f"{url}: {difference(body, built)}"] if body != built else []), added
+            return found, 0, 0
+        differs, added, removed = compare(body, path.read_bytes())
+        return found + ([f"{url}: {differs}"] if differs else []), added, bool(removed)
 
-    problems, beacons, done = [], 0, 0
+    problems, beacons, unmarked, done = [], 0, 0, 0
     print(f"{base}: fetching {len(jobs)} addresses (at most {TIMEOUT} s a try, {ATTEMPTS} tries, "
           f"{int(limit)} s in all)", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        for found, added in pool.map(one, jobs):
+        for found, added, removed in pool.map(one, jobs):
             problems += found
             beacons += added
+            unmarked += removed
             done += 1
             if done % 20 == 0 or done == len(jobs):
                 print(f"{base}: {done}/{len(jobs)} checked, {len(problems)} problem(s)", flush=True)
     if not problems:
         print(f"{base}: {len(files)} pages fetched, each as built, no forbidden string; "
               f"{len(excluded)} excluded page(s) answer 404"
-              + (f"; Cloudflare's analytics script added to {beacons} page(s)" if beacons else ""))
+              + (f"; Cloudflare's analytics script added to {beacons} page(s)" if beacons else "")
+              + (f"; the e-mail opt-out markers removed from {unmarked} page(s)" if unmarked else ""))
     return problems
 
 

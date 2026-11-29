@@ -28,6 +28,7 @@ system-wide.
 | [`fetch-mermaid.sh`](fetch-mermaid.sh) | Fetches the pinned Mermaid bundle, checked against its sha512 |
 | [`i18n_status.py`](i18n_status.py) | `make docs-i18n`: which pages are translated, and which translations are behind their source |
 | [`publish.sh`](publish.sh), [`check_site.py`](check_site.py) | `make docs-publish`, and the search of the built and of the live site that it runs |
+| [`test_check_site.py`](test_check_site.py) | Unit tests of what that search allows for: `cd website && ../.out/docs-venv/bin/python -m unittest` |
 
 **One source of truth.** No document was moved or copied. MkDocs wants all pages under
 one directory, and refuses the repository root (its output directory may not lie inside
@@ -179,7 +180,8 @@ make docs-publish
    `public.yml`, the repository's address, and that the excluded pages are absent.
 4. Uploads it with `wrangler pages deploy` to the project's production branch.
 5. Fetches every page from the live addresses and searches them as served: each must be
-   byte for byte what was built, and the excluded pages must answer 404.
+   byte for byte what was built, apart from the two things the proxy is known to do on
+   the custom domain ("The domain"), and the excluded pages must answer 404.
 
 `DOCS_PUBLISH_DRY_RUN=yes make docs-publish` stops after step 3 and uploads nothing.
 
@@ -210,8 +212,11 @@ the `pages.dev` address serves them exactly as built:
   says on how many pages it found it.
 - **E-mail address obfuscation** took `@deepseek-ai/dsh@0.2.2-rc.1` on the design page
   for an address and replaced it. The pages now opt out with Cloudflare's
-  `<!--email_off-->` markers (`hooks.py`); should it happen again, the search of the
-  live site reports the page as "not what was built".
+  `<!--email_off-->` markers (`hooks.py`). The proxy obeys the markers and removes them
+  from the page it serves (two a page, 33 bytes), so the search of the live site allows
+  for exactly that, and says on how many pages. Anything else still fails: a page whose
+  text was replaced, or that kept one marker of the two, is reported as "not what was
+  built".
 
 ### To switch automatic deploys on
 
