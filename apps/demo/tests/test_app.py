@@ -356,6 +356,8 @@ def test_the_edit_runs_beside_the_agent_and_says_what_the_application_added(tmp_
                 raise RuntimeError("provider refused")
             return b"EDITED"
 
+    worker_spans: list = []
+
     async def one(fail):
         conf = settings(tmp_path)
         state, box, backend = State(conf), Box(), Backend(fail)
@@ -363,11 +365,9 @@ def test_the_edit_runs_beside_the_agent_and_says_what_the_application_added(tmp_
         worker.settings, worker.state, worker.backend = conf, state, backend
 
         class Sent:
-            spans: list = []
-
             async def export(self, trace_id, spans):
-                Sent.spans += spans
-        worker.telemetry = Sent()
+                worker_spans.extend(spans)
+        worker.telemetry, worker._exports = Sent(), set()
         job = state.submit("a", conf.theme("space").instruction, "space", b"p", presenter=True)
         job.status, worker.sandboxes = "running", {job.id: box}
         answer = await worker.edit_image("put everyone on the Moon.")
@@ -375,11 +375,13 @@ def test_the_edit_runs_beside_the_agent_and_says_what_the_application_added(tmp_
         assert (await worker.edit_image("again"))["status"] == "the edit was started already"
         backend.release.set()
         await job.edit_task
+        await asyncio.gather(*worker._exports)
         return job, box, backend
 
     job, box, backend = asyncio.run(one(fail=False))
     assert job.edited and box.files["/work/edited.jpg"] == b"EDITED" and box.files["/work/label.txt"] == b"AI-edited"
     assert job.edit_at is not None and job.spans_sent == len(job.spans) == 1   # the image span is sent when it ends, once
+    assert [span["name"] for span in worker_spans[-1:]] == ["image backend: dashscope"]
     # the agent's sentence, then the theme's detail and the rule about people, which the screen shows as added
     assert backend.prompts == [f"put everyone on the Moon. {job.prompt_added}"]
     assert "helmet under one arm" in job.prompt_added and job.prompt_added.endswith(KEEP_PEOPLE)

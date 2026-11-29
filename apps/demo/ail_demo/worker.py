@@ -58,6 +58,7 @@ class Worker:
         self.sandboxes: dict[str, JobSandbox] = {}
         self._prepared: asyncio.Task[Prepared] | None = None
         self._busy = 0
+        self._exports: set[asyncio.Task] = set()   # spans on their way to the trace store
         self._extra: dict[str, agent.Runtime] = {}   # runtimes started inside a job, by job id
 
     async def run_forever(self) -> None:
@@ -171,14 +172,19 @@ class Worker:
             job.timings[name] = int((time.monotonic() - started) * 1000)
             job.spans.append({"id": telemetry.new_span_id(), "parent": job.span_id, "name": f"demo app: {name}",
                               "start_ns": started_ns, "end_ns": telemetry.now_ns()})
-            await self._send_spans(job)
+            self._send_spans(job)
 
-    async def _send_spans(self, job: Job) -> None:
+    def _send_spans(self, job: Job) -> asyncio.Task | None:
         """Sends the job's spans that are finished and not sent yet, so that the trace of a
-        running job fills in while it runs."""
+        running job fills in while it runs. In the background: a slow trace store must not
+        hold up the job."""
         fresh, job.spans_sent = job.spans[job.spans_sent:], len(job.spans)
-        if fresh:
-            await self.telemetry.export(job.trace_id, fresh)
+        if not fresh:
+            return None
+        task = asyncio.create_task(self.telemetry.export(job.trace_id, fresh))
+        self._exports.add(task)
+        task.add_done_callback(self._exports.discard)
+        return task
 
     async def run_job(self, job: Job) -> None:
         self._busy += 1
@@ -231,7 +237,9 @@ class Worker:
             job.spans.append({"id": job.span_id, "name": "demo app: job", "start_ns": job.started_ns,
                               "end_ns": telemetry.now_ns(),
                               "attributes": {"job.id": job.id, "job.status": job.status, "image.backend": job.backend}})
-            await self._send_spans(job)
+            last = self._send_spans(job)
+            if last:
+                await asyncio.wait({last})   # the job's root span: the trace is whole when the job lets go
             self.state.publish()
             self._busy -= 1
             if not self._busy and self.state.queue.empty():
@@ -444,7 +452,7 @@ class Worker:
         finally:
             span.setdefault("end_ns", telemetry.now_ns())
             job.spans.append(span)
-            await self._send_spans(job)
+            self._send_spans(job)
             self.state.publish()
 
     # -- Act 3 (b): the egress drill (docs/demo.md, section 10) --------------------------
