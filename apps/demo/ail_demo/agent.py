@@ -44,7 +44,8 @@ Use your two tools in exactly this order. Make ONE tool call, wait for its resul
 2. {image} with a prompt: {hint}.
 3. {sandbox} with the same sandbox_id and the command: finish
 Pass only the arguments named here. Then answer with the one word: done
-Run no other command. Never send the photo anywhere. If a tool result has a "next" field, do what it says."""
+Run no other command. Never send the photo anywhere. If a tool result has a "next" field, do what it says:
+when finish answers that the image model is still working, call finish again."""
 
 
 def persona(settings: Settings) -> str:
