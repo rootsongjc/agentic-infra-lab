@@ -39,7 +39,7 @@ class Telemetry:
                 out[name] = None
         return out
 
-    async def trace(self, trace_id: str) -> list[dict] | None:
+    async def trace(self, trace_id: str, origin_ms: int | None = None) -> list[dict] | None:
         """The spans of one trace as rows for the waterfall, or None when there is no Jaeger."""
         if not self.settings.jaeger_url:
             return None
@@ -64,7 +64,9 @@ class Telemetry:
             return []
         # The job's root span is the origin. The job's runtime was started ahead with this
         # trace id, so its MCP session's set-up may lie minutes before the job: left out.
-        origin = next((r["start"] for r in rows if r["name"] == "demo app: job"), min(r["start"] for r in rows))
+        # While the job still runs its root span is not there yet: the caller gives its start.
+        origin = next((r["start"] for r in rows if r["name"] == "demo app: job"),
+                      origin_ms if origin_ms is not None else min(r["start"] for r in rows))
         rows = [r for r in rows if r["start"] >= origin - 5]
         for row in rows:
             row["start"] -= origin

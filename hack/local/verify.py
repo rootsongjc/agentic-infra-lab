@@ -277,7 +277,7 @@ def check_demo_job(kube: Kube):
         with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=30,
                           cookies={"ail_presenter": token}) as client:
             health = client.get("/healthz").json()
-            client.post("/api/control/testcard").raise_for_status()   # a drawn room with drawn figures
+            client.post("/api/control/testcard").raise_for_status()   # a synthetic group picture, nobody real
             started = time.time()
             client.post("/api/control/start", json={"theme": "fly"}).raise_for_status()
             job: dict = {}

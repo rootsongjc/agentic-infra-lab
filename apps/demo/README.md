@@ -141,11 +141,24 @@ tried.
 
 ### On the big screen
 
-A clock runs from "Start" and turns green at the picture ("8.8 s to the picture"). Each
-step appears as it starts, with its time; the sandbox line says that the sandbox stood
-ready and what starting it had cost; the image line says the edit ran beside the agent.
-The photo appears when the agent calls the image tool (about 5.5 s in), so the room sees
-itself while the edit runs. This changes how the wait feels, not how long it is.
+With Azure the room waits about 26 s, and the screen shows that wait as it is.
+
+A clock runs from "Start" and turns green at the picture ("25.4 s to the picture"); it
+follows the application's own count, so a page opened in the middle of a job is right.
+Each step appears as it starts, with its time; the sandbox line says that the sandbox
+stood ready and what starting it had cost. The photo appears when the agent calls the
+image tool (about 5.5 s in), so the room sees itself while the edit runs. From then a
+line counts how long the image model has been working ("12.6 s so far"), and under the
+photo it says that nothing is shown until it is done. The agent's repeated calls of the
+last step are one line: "finish (the image model was still working; asked again at
+15.9 s, 24.9 s)".
+
+The trace view (key `4`) works during a job: the application sends each of its spans
+when it ends, the gateway's arrive as its calls end, and the image model's is drawn as
+"still running" until it is there. It is asked for every second while a job runs.
+
+None of this makes the wait shorter. What the presenter can do with it is in
+[`../../docs/runbook.md`](../../docs/runbook.md), "The eight minutes".
 
 ## Act 3
 
@@ -237,7 +250,9 @@ real). In every edit looked at (Moon five times, flying twice, ink twice) **all 
 glasses, beard, build, clothes. On the Moon every one of them held a helmet. Flying
 lifted everyone clear of the floor. Bailian on the same picture and prompt: all eight
 there and recognisable, softer faces, two helmets among eight. Drawn figures: eight of
-eight unchanged, each with a helmet. Real faces remain the owner's rehearsal.
+eight unchanged, each with a helmet. Real faces remain the owner's rehearsal. This
+picture, scaled down, is now the test card of `make verify` and `hack/preshow.sh --job`
+(`ail_demo/static/testcard.jpg`).
 
 **Refusals.** Four of the 19 edits asked of Azure were refused by its safety system,
 with no reason given beyond the stage: twice a synthetic group in which some figures
@@ -258,8 +273,10 @@ out: **about 0.016 USD a picture**, some 0.12 yuan. Bailian's price page: `qwen-
 0.1 yuan with ten free pictures (it took 4.5 s in one call and was not looked at for
 how it keeps people).
 
-**Azure or Bailian for the show.** The code's default is Azure, as the owner decided.
-What the choice costs either way:
+**Azure for the show** (owner decision, 2026-11-29, made with the figures below in
+front of him): the show itself runs on Azure, at about 26 s a job, and the aim of a job
+under 10 seconds is knowingly given up for it. The automatic fallback to Bailian when
+Azure refuses or fails stays on. What the choice costs either way:
 
 | | Azure `gpt-image-2.5-flare` | Bailian `qwen-image-2.0` |
 | --- | --- | --- |
@@ -268,14 +285,23 @@ What the choice costs either way:
 | Refusals | 4 of 19, some without a visible cause | none in about 110 |
 | Paid by | the owner's company, about 0.12 yuan a picture | the owner, 0.2 yuan a picture |
 
-For Bailian on the day: `AIL_IMAGE_BACKEND=dashscope` in `.env.local` and `make deploy`.
-A show with rehearsal is a few dozen pictures, a few yuan; what cost over 20 yuan was
-the development of this demo, which from now on runs against the stub or Azure.
+If the owner changes his mind, Bailian for the whole show is one line:
+`AIL_IMAGE_BACKEND=dashscope` in `.env.local` and `make deploy`.
 
-Not tried: streaming partial pictures (`partial_images`), which would let the screen
-show the picture forming and is the one thing that could make 20 s feel shorter;
-`medium` and `high` quality in an edit; Entra ID instead of the key; the gateway holding
-the key.
+**Streaming partial pictures: tried, not built.** The how-to documents `stream` and
+`partial_images` (1 to 3) for generation requests, names the gpt-image-1 series and
+gpt-image-2 for it, and says edits take the generation parameters too; the edit
+reference lists neither parameter; neither page gives a price for a partial picture.
+One real request settled it (2026-11-29, an edit with `stream=true`, `partial_images=2`,
+low quality): the deployment accepts it and answers as an event stream, but **only one
+partial picture came, 18.6 s into a request that ended at 19.4 s**, at full size, and
+the request used 185 output tokens instead of 118 (about 0.002 USD more). A picture
+0.8 s before the final one gives the room nothing to watch, so the adapter does not
+stream. Not tried: whether `medium` or `high` quality sends partial pictures earlier;
+both are slower in total.
+
+Not tried: `medium` and `high` quality in an edit (the setting reaches the request:
+checked against a stand-in); Entra ID instead of the key; the gateway holding the key.
 
 ### Alibaba Model Studio (Bailian): the second provider
 

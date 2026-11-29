@@ -127,11 +127,19 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
         if not is_presenter(request):
             return error(403, "presenter only")
         trace_id = request.path_params["trace"]
-        rows = await telemetry.trace(trace_id) if telemetry else None
-        if rows:
-            from .telemetry import simplify
-            return JSONResponse({"source": "trace", "rows": simplify(rows), "spans": len(rows)})
         job = next((j for j in state.jobs.values() if j.trace_id == trace_id), None)
+        running = job is not None and job.status == "running"
+        rows = await telemetry.trace(trace_id, job.started_ns // 1_000_000 if running else None) if telemetry else None
+        if rows:
+            from .telemetry import now_ns, simplify
+            rows = simplify(rows)
+            if running and job.edit_started_ns and "image_model" not in job.timings:
+                # The image model's span is sent when it ends. Until then it is shown as what it is: still running.
+                start = (job.edit_started_ns - job.started_ns) / 1e6
+                rows.append({"service": "demo-app", "name": f"image backend: {job.backend} (still running)", "id": "live",
+                             "parent": None, "start": start, "ms": (now_ns() - job.edit_started_ns) / 1e6, "status": ""})
+                rows.sort(key=lambda r: (r["start"], -r["ms"]))
+            return JSONResponse({"source": "trace", "rows": rows, "spans": len(rows), "running": running})
         if job is None:
             return error(404, "no such trace")
         offset, fallback = 0, []
@@ -240,7 +248,7 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
                 return photo
             state.stage_photo = photo
         elif action == "testcard":
-            # For the checks: a drawn room with drawn figures becomes the stage photo.
+            # For the checks: a synthetic group picture (nobody real) becomes the stage photo.
             from . import testcard
             state.stage_photo = testcard.draw()
         elif action == "vote-open":

@@ -46,6 +46,11 @@ function paint(state) {
   $("stage-title").textContent = `Stage job: ${job.instruction}`;
   $("stub").hidden = job.mode !== "stub"; $("reimagine").hidden = job.mode !== "reimagine";
   $("steps").replaceChildren();
+  // The clock: runs from the moment this page sees the job running, stops at the picture.
+  // It follows the application's own count of how long the job has run, so a page opened in the middle is right too.
+  if (job.status === "running" && job.running_ms != null && (clock.id !== job.id || clock.seen !== job.running_ms)) clock = { id: job.id, from: performance.now() - job.running_ms, seen: job.running_ms };
+  const elapsed = clock.id === job.id ? performance.now() - clock.from : 0;
+  const working = job.status === "running" && job.edit_at != null && !("image_model" in job.timings) && clock.id === job.id;
   for (const [stage, label] of Object.entries(STAGES)) {
     if (!(stage in job.timings) && job.stage !== stage) continue;
     // A sandbox and a runtime started ahead of the job are said to be so, with what starting them took.
@@ -53,19 +58,22 @@ function paint(state) {
     const item = el("li", ahead ? `Sandbox (gVisor) was ready (started ahead in ${seconds(job.prepared.sandbox_ms)}${job.prepared.runtime_ms ? `, agent runtime in ${seconds(job.prepared.runtime_ms)}` : ""}); photo placed in it` : label);
     item.append(el("span", stage in job.timings ? `${job.timings[stage]} ms` : "...", "ms")); $("steps").append(item);
     if (stage === "agent") {
-      for (const step of job.steps) { const sub = el("li", `${TOOLS[step.tool] ?? step.tool}: ${step.detail}`, "sub"); if (step.at != null) sub.append(el("span", `at ${seconds(step.at)}`, "ms")); $("steps").append(sub); }
+      // The agent asks for the last step again while the image model works: one line, with every time it asked.
+      const lines = [];
+      for (const step of job.steps) { const last = lines.at(-1); if (last && last.tool === step.tool && last.detail === step.detail && step.at != null) last.again.push(step.at); else lines.push({ ...step, again: [] }); }
+      for (const step of lines) { const sub = el("li", `${TOOLS[step.tool] ?? step.tool}: ${step.detail}${step.again.length ? ` (the image model was still working; asked again at ${step.again.map(seconds).join(", ")})` : ""}`, "sub"); if (step.at != null) sub.append(el("span", `at ${seconds(step.at)}`, "ms")); $("steps").append(sub); }
       const part = (label, key) => { if (key in job.timings) { const sub = el("li", label, "sub"); sub.append(el("span", `${job.timings[key]} ms`, "ms")); $("steps").append(sub); } };
       if (job.mode === "reimagine") { part("of which vision model: describing the photo", "describe"); part("of which image model: drawing a new picture", "generate"); }
-      else part(`image ${job.mode === "stub" ? "STUB" : "model"}, running beside the agent`, "image_model");
+      else if (working) { const sub = el("li", `image model (${job.backend}) is editing the photo, beside the agent`, "sub live"); sub.append(el("span", `${seconds(elapsed - job.edit_at)} so far`, "ms")); $("steps").append(sub); }
+      else part(`image ${job.mode === "stub" ? "STUB" : `model (${job.backend})`}, running beside the agent`, "image_model");
     }
   }
   if (job.status === "failed") $("steps").append(el("li", `Failed at ${job.error}`, "bad"));
   if (job.attempts > 1) $("steps").append(el("li", `The agent needed ${job.attempts} attempts.`, "warn"));
   if (job.finished_by === "application") $("steps").append(el("li", "The agent skipped the last step; the application labelled the picture.", "warn"));
   $("prompt").textContent = job.prompt ? `Prompt the agent wrote: "${job.prompt}"${job.prompt_added ? ` The application added: "${job.prompt_added}"` : ""}` : "";
-  // The clock: runs from the moment this page sees the job running, stops at the picture.
-  if (job.status === "running" && clock.id !== job.id) clock = { id: job.id, from: performance.now() };
-  $("clock").textContent = job.timings.picture != null ? `${seconds(job.timings.picture)} to the picture` : job.status === "running" && clock.id === job.id ? seconds(performance.now() - clock.from) : "";
+  $("clock").textContent = job.timings.picture != null ? `${seconds(job.timings.picture)} to the picture` : job.status === "running" && clock.id === job.id ? seconds(elapsed) : "";
+  $("waiting").textContent = working ? `The image model is editing the photo: ${seconds(elapsed - job.edit_at)} so far. Nothing is shown until it is done.` : "The result appears here.";
   $("clock").className = job.timings.picture != null ? "clock done" : "clock";
   $("description").textContent = job.description ? `What the vision model said about the photo${job.description_cut ? " (cut to fit the image model's 1000-character prompt limit)" : ""}: "${job.description}"` : "";
   $("source").textContent = `Timings measured by the demo application, not a trace. Jobs at once: ${state.max_concurrent_jobs}. Waiting: ${state.queued}.`;
@@ -105,15 +113,15 @@ async function paintTrace(next) {
   const key = subject.trace_id + subject.status;
   if (tracePainted?.key === key && traceSettled >= 2) return;
   const response = await fetch(`/api/trace/${subject.trace_id}`); if (!response.ok) return;
-  const { source, rows, spans } = await response.json();
+  const { source, rows, spans, running } = await response.json();
   // Spans reach Jaeger a little after the job ends. Settled: the same real trace twice in a
   // row. A timing fallback or a growing trace is asked for again by the timer below.
-  const same = tracePainted?.key === key && tracePainted.spans === spans && source === "trace";
+  const same = !running && tracePainted?.key === key && tracePainted.spans === spans && source === "trace";
   traceSettled = same ? traceSettled + 1 : 0;
   tracePainted = { key, spans };
   if (same) return;
   const total = Math.max(1, ...rows.map((row) => row.start + row.ms));
-  $("t-source").textContent = `${tracePick === "drill" && subject === next.drill ? "The egress drill" : "The last job"}: ${Math.round(total)} ms. Source: ${source === "trace" ? `Jaeger, through the demo application; ${rows.length} of the trace's ${spans} spans shown, the tool session's housekeeping is hidden` : source}. Press d for the drill, j for the job.`;
+  $("t-source").textContent = `${tracePick === "drill" && subject === next.drill ? "The egress drill" : running ? "The job that is running, so far" : "The last job"}: ${Math.round(total)} ms. Source: ${source === "trace" ? `Jaeger, through the demo application; ${rows.length} of the trace's ${spans} spans shown, the tool session's housekeeping is hidden` : source}. Press d for the drill, j for the job.`;
   $("waterfall").replaceChildren(...rows.map((row) => {
     const line = el("div", null, "span"); const bar = el("div", null, "bar");
     bar.style.marginLeft = `${100 * row.start / total}%`; bar.style.width = `${Math.max(0.3, 100 * row.ms / total)}%`;
@@ -122,7 +130,8 @@ async function paintTrace(next) {
     const track = el("div"); track.append(bar);
     line.append(el("div", `${row.service === "demo-app" ? "" : "gateway: "}${row.name}${row.status ? " [" + row.status + "]" : ""}`, "name"), track, el("div", `${Math.round(row.ms)} ms`, "ms")); return line; }));
 }
-setInterval(() => { if (state?.view === "trace") paintTrace(state); }, 3000);
+setInterval(() => { if (state?.view === "trace" && state.job?.status !== "running") paintTrace(state); }, 3000);
+setInterval(() => { if (state?.view === "trace" && state.job?.status === "running") { traceSettled = 0; paintTrace(state); } }, 1000);   // a running job: the trace fills in
 let tracePick = "job";
 document.addEventListener("keydown", (event) => { if (event.key === "d") tracePick = "drill"; if (event.key === "j") tracePick = "job"; tracePainted = null; if (state) paintTrace(state); });
 connect((next) => { state = next; paint(next); paintGuardrails(next); paintTrace(next); pollGuardrails(); });
