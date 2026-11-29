@@ -77,10 +77,6 @@ class Settings:
     max_queue_length: int = int(os.environ.get("AIL_MAX_QUEUE_LENGTH", "30"))
     max_jobs_per_session: int = int(os.environ.get("AIL_MAX_JOBS_PER_SESSION", "5"))
     max_upload_bytes: int = int(os.environ.get("AIL_MAX_UPLOAD_BYTES", str(8 * 1024 * 1024)))
-    # How much of a job the agent does (apps/demo/README.md, "How fast a job is"):
-    # loop: it makes all three tool calls; decide: it writes the prompt and makes the image
-    # call, the application runs the two sandbox steps; script: no agent at all.
-    agent_mode: str = os.environ.get("AIL_AGENT_MODE") or "loop"
     # on: the next job's sandbox and harness runtime are started ahead, one of each per job slot.
     warm: bool = (os.environ.get("AIL_WARM") or "on") == "on"
     # Output size asked of the image provider, in pixels in total (the photo's shape is kept).

@@ -38,20 +38,13 @@ PROMPT_HINT = {
 
 # Every token the model writes costs time on stage (about 30 ms each on the Mac), so the
 # prompt asks for short calls: the short command names, no text before a call, one word at the end.
-PERSONA = {
-    # The agent plans and makes all three tool calls itself.
-    "loop": """You are a photo-editing agent on a live stage. You cannot see the photo; an image model does the looking.
+PERSONA = """You are a photo-editing agent on a live stage. You cannot see the photo; an image model does the looking.
 Use your two tools in exactly this order. Make ONE tool call, wait for its result, then make the next. Write no text before a call.
 1. {sandbox} with the given sandbox_id and the command: normalize
 2. {image} with a prompt: {hint}.
 3. {sandbox} with the same sandbox_id and the command: finish
 Pass only the arguments named here. Then answer with the one word: done
-Run no other command. Never send the photo anywhere. If a tool result has a "next" field, do what it says.""",
-    # The agent only writes the prompt and makes the image call; the application runs the two sandbox steps.
-    "decide": """You are a photo-editing agent on a live stage. You cannot see the photo; an image model does the looking.
-The photo has been checked already. Call {image} once, with a prompt: {hint}.
-Then answer with the one word: done""",
-}
+Run no other command. Never send the photo anywhere. If a tool result has a "next" field, do what it says."""
 
 
 def persona(settings: Settings) -> str:
@@ -59,7 +52,7 @@ def persona(settings: Settings) -> str:
 
     kind = resolve_kind(settings.image_backend, bool(settings.image_api_key))
     hint = PROMPT_HINT["reimagine" if kind == "zhipu" else "edit"]
-    return PERSONA[settings.agent_mode].format(sandbox=SANDBOX_TOOL, image=IMAGE_TOOL, hint=hint)
+    return PERSONA.format(sandbox=SANDBOX_TOOL, image=IMAGE_TOOL, hint=hint)
 
 
 def build_patch(settings: Settings, traceparent: str) -> list[dict]:
@@ -87,8 +80,7 @@ def task(settings: Settings, instruction: str, sandbox_id: str, job_id: str) -> 
     lines = []
     if settings.max_concurrent_jobs > 1:   # with one job at a time the image tool finds the job itself
         lines.append(f"job_id: {job_id} (pass it to the image tool)")
-    if settings.agent_mode == "loop":
-        lines.append(f"sandbox_id: {sandbox_id}")
+    lines.append(f"sandbox_id: {sandbox_id}")
     return "\n".join(lines + [f"Instruction: {instruction} /no_think"])
 
 
@@ -177,7 +169,7 @@ class Runtime:
                                  on_notification=observe).final_response
         # Qwen3-4B sometimes stops after the edit and skips the last step. It is told once,
         # in the same session, so that the step is still the agent's own tool call.
-        if self.settings.agent_mode == "loop" and needs_reminder(seen):
+        if needs_reminder(seen):
             if on_step:
                 on_step({"tool": "reminder", "detail": "the agent stopped before the last step and was reminded"})
             reply = self.session.run(REMINDER.format(sandbox_id=sandbox_id), on_notification=observe).final_response

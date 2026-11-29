@@ -17,11 +17,7 @@ export function connect(onState) {
 export const post = (path, body) => fetch(path, body instanceof FormData ? { method: "POST", body }
   : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
 export const STAGES = { sandbox: "Sandbox (gVisor) created, photo placed in it", agent: "Agent at work", collect: "Result collected, sandbox deleted" };
-export const TOOLS = { sandbox_command_run: "agent → sandbox", image_edit_image: "agent → image model", reminder: "demo application", application: "demo application",
-  "application: sandbox": "application → sandbox (not the agent)", "application: image tool": "application → image model (not the agent)" };
-// What ran a job's steps, in the words the screen uses.
-export const MODES = { loop: "", decide: "Hybrid: the agent wrote the prompt and made the image call; the application ran the two sandbox steps.",
-  script: "SCRIPT: no agent and no model took part. The application ran the three steps itself." };
+export const TOOLS = { sandbox_command_run: "agent → sandbox", image_edit_image: "agent → image model", reminder: "demo application", application: "demo application" };
 export const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 export const el = (tag, text, cls) => { const node = document.createElement(tag); if (text != null) node.textContent = text; if (cls) node.className = cls; return node; };
 // Scale a photo to at most 1536 px and re-encode it: a smaller upload, and no EXIF (no GPS position).

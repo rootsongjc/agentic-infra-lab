@@ -192,7 +192,7 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
             "image_backend": state.backend_name, "image_backend_real": state.backend_real,
             "image_backend_mode": state.backend_mode,
             "tracing": bool(settings.jaeger_url), "busy": bool(state.running()),
-            "prepared": state.prepared, "warm": settings.warm, "agent_mode": settings.agent_mode,
+            "prepared": state.prepared, "warm": settings.warm,
             "audience_uploads": settings.audience_uploads,
             "last_job": {"status": last.status, "error": last.error, "timings": last.timings} if last else None})
 

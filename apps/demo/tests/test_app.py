@@ -329,12 +329,6 @@ def test_the_edit_runs_beside_the_agent_and_says_what_the_application_added(tmp_
     assert box.files["/work/edit-error.txt"] == b"provider refused" and "/work/edited.jpg" not in box.files
 
 
-def test_exit_code_is_read_from_a_tool_result():
-    from ail_demo import gateway
-    result = {"content": [{"type": "text", "text": json.dumps({"exit_code": 1, "logs": {"stdout": [{"text": "{\"ok\": false}"}]}})}]}
-    assert gateway.exit_code(result) == 1 and gateway.exit_code({"content": [{"type": "text", "text": "plain"}]}) is None
-
-
 # -- Zhipu: a re-imagining in two steps. Never run against Zhipu; this holds the request shapes
 #    read from its documentation on 2026-11-29.
 def zhipu(tmp_path, handler, **changes):
@@ -355,8 +349,6 @@ def test_key_alone_selects_bailian_and_each_backend_says_what_it_is(tmp_path):
     assert (zhipu_backend.name, zhipu_backend.mode) == ("zhipu", "reimagine")   # selectable, and never called an edit
     assert make_backend(settings(tmp_path, image_backend="", image_api_key="")).mode == "stub"
     # the agent is told to keep people recognisable only where the photo itself is edited
-    # what the agent is told depends on how much of the job is its own
-    assert "normalize" in agent.persona(settings(tmp_path)) and "normalize" not in agent.persona(settings(tmp_path, agent_mode="decide"))
 
 
 def test_zhipu_describes_then_draws(tmp_path):

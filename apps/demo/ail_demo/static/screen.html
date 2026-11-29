@@ -28,7 +28,7 @@
 </main>
 <div class="keys">1 vote · 2 stage · 3 guardrails · 4 trace (d drill, j job)</div>
 <script type="module">
-import { connect, post, STAGES, TOOLS, MODES, seconds, el } from "/static/common.js";
+import { connect, post, STAGES, TOOLS, seconds, el } from "/static/common.js";
 const $ = (id) => document.getElementById(id);
 const VIEWS = ["vote", "stage", "guardrails", "trace"];
 document.addEventListener("keydown", (event) => { const view = VIEWS[Number(event.key) - 1]; if (view) post("/api/control/view", { view }); });
@@ -59,11 +59,10 @@ function paint(state) {
       else part(`image ${job.mode === "stub" ? "STUB" : "model"}, running beside the agent`, "image_model");
     }
   }
-  if (MODES[job.agent_mode]) $("steps").append(el("li", MODES[job.agent_mode], "warn"));
   if (job.status === "failed") $("steps").append(el("li", `Failed at ${job.error}`, "bad"));
   if (job.attempts > 1) $("steps").append(el("li", `The agent needed ${job.attempts} attempts.`, "warn"));
   if (job.finished_by === "application") $("steps").append(el("li", "The agent skipped the last step; the application labelled the picture.", "warn"));
-  $("prompt").textContent = job.prompt ? `${job.agent_mode === "script" ? "Prompt (the theme's own text, no agent)" : "Prompt the agent wrote"}: "${job.prompt}"${job.prompt_added ? ` The application added: "${job.prompt_added}"` : ""}` : "";
+  $("prompt").textContent = job.prompt ? `Prompt the agent wrote: "${job.prompt}"${job.prompt_added ? ` The application added: "${job.prompt_added}"` : ""}` : "";
   // The clock: runs from the moment this page sees the job running, stops at the picture.
   if (job.status === "running" && clock.id !== job.id) clock = { id: job.id, from: performance.now() };
   $("clock").textContent = job.timings.picture != null ? `${seconds(job.timings.picture)} to the picture` : job.status === "running" && clock.id === job.id ? seconds(performance.now() - clock.from) : "";

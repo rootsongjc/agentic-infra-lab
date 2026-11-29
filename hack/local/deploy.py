@@ -135,7 +135,7 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
                 "presenter-token": presenter, "image-backend": backend,
                 "image-model": os.environ.get("AIL_IMAGE_MODEL", ""),
                 "image-base-url": os.environ.get("AIL_IMAGE_BASE_URL", ""),
-                "agent-mode": os.environ.get("AIL_AGENT_MODE", ""), "warm": os.environ.get("AIL_WARM", ""),
+                "warm": os.environ.get("AIL_WARM", ""),
                 "image-pixels": os.environ.get("AIL_IMAGE_PIXELS", ""),
                 "vision-model": os.environ.get("AIL_ZHIPU_VISION_MODEL", "")}
         if key and backend not in ("stub", "gateway"):

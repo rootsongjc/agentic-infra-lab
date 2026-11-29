@@ -45,10 +45,11 @@ the agent really planning and calling tools through the gateway, in a sandbox, t
 8.5 to 9.7 s, median 8.8 s, in 11 jobs out of 11** (2026-11-29, Mac Mini, tracing on, a
 synthetic group picture, themes in turn, each job started 3 s after the screen said a
 sandbox and a runtime stood ready). After ten minutes without a job, which is what the show is like: 9.9 s, and 8.9 and
-8.7 s for two more jobs a minute and a half apart. **It is not a guarantee:** on a
-freshly built cluster a little later, four jobs took 11.5, 10.3, 8.2 and 10.7 s, with
-the image provider at 3.5 to 4.5 s in three of them instead of 3. Of the 19 jobs run
-with the final configuration, 15 were under 10 s and none over 11.5 s. Before these changes the same job took 24
+8.7 s for two more jobs a minute and a half apart. **It is not a guarantee:** on two
+freshly built clusters later that day, a few minutes after the deploy and with other
+work on the Mac, seven jobs took 8.2 to 12.3 s and only two were under 10 s (in three
+of them the image provider took 3.5 to 4.5 s instead of 3). Of the 22 jobs run with the
+final configuration, 16 were under 10 s and none over 12.3 s. Before these changes the same job took 24
 to 39 s.
 
 Where the 8.8 s go (one job, from its trace):
@@ -119,23 +120,24 @@ What it depends on, plainly:
   the prompt parameter instead of a prompt; the tool now refuses that and tells it what
   to send.
 
-### If more speed is wanted: what each mode still shows
+### What the real agent costs
 
-`AIL_AGENT_MODE` selects how much of a job the agent does. The screen, the trace and the
-pre-show check say which mode ran.
+**Owner decision, 2026-11-29: the real agent stays.** The model plans and makes the tool
+calls itself, through the gateway, in a sandbox, traced; under 10 s is the aim, not a
+reason to script the job. No hybrid and no scripted variant is in the code.
 
-| Mode | Measured | The agent | No longer shown |
-| --- | --- | --- | --- |
-| `loop` (default) | 8.5 to 9.7 s, median 8.8 (11 jobs) | Plans; makes all three tool calls through the gateway, reading each result | - |
-| `decide` | 6.8, 7.4, 8.8 and 11.8 s (4 jobs, measured before the last two changes above, so about 1 s more than it would be now; in the 11.8 s job the model call alone took 5.8 s) | Writes the prompt and makes the one image call | The agent using the sandbox: the application runs `normalize` and `finish` itself, through the same gateway tool with the operator key. No multi-step plan, no reaction to a tool result |
-| `script` | 4.1, 4.2 and 4.3 s; 10.9 s once, when the provider took 8 s (4 jobs) | None. No model is called | An agent. The sandbox, the gateway's tool path and the trace are still real; the prompt is the theme's text |
+So that the cost of the choice is visible: both variants were built and measured while
+this was being decided, and then removed. With the application running the two sandbox
+steps and the agent only writing the prompt and making the image call, four jobs took
+6.8, 7.4, 8.8 and 11.8 s: about 2 s less than the real agent. With no agent and no model
+at all, three jobs took 4.1 to 4.3 s (a fourth 10.9 s, when the provider took 8 s):
+about 4.5 s less. Those 2 to 4.5 s are what the two model turns before the edit cost.
 
-Each further second in `loop`, and what it would cost: the two model turns before the
-edit are 4.5 s. A model twice as fast (Qwen3-1.7B) could take about 1.5 s off, at the
-risk of worse tool calls. Dropping turn 1 (the application normalises; that is most of
-`decide`) takes about 2.5 s off and with it the agent's use of the sandbox. The image
-provider's 3 s has no cheaper setting that was found; 0.26 megapixels is the documented
-minimum and was not tried.
+Each further second with the real agent, and what it would cost: the two model turns
+before the edit are 4.5 s. A model twice as fast (Qwen3-1.7B) could take about 1.5 s
+off, at the risk of worse tool calls; it was not tried. The image provider's 3 s has no
+cheaper setting that was found; 0.26 megapixels is the documented minimum and was not
+tried.
 
 ### On the big screen
 

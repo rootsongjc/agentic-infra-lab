@@ -93,15 +93,14 @@ class Worker:
         except Exception as exc:
             log.warning("preparing a sandbox ahead failed (%s); the next job creates its own", str(exc)[:120])
             await box.destroy()
-        if self.settings.agent_mode != "script":
-            runtime = agent.Runtime(self.settings, f"runtime-{ready.span_id}", ready.traceparent)
-            try:
-                ready.runtime = await runtime.start()
-            except Exception as exc:
-                log.warning("starting a runtime ahead failed (%s); the next job starts its own", str(exc)[:120])
-                await runtime.close()
+        runtime = agent.Runtime(self.settings, f"runtime-{ready.span_id}", ready.traceparent)
+        try:
+            ready.runtime = await runtime.start()
+        except Exception as exc:
+            log.warning("starting a runtime ahead failed (%s); the next job starts its own", str(exc)[:120])
+            await runtime.close()
         ready.made = time.monotonic()
-        self.state.prepared = bool(ready.box and (ready.runtime or self.settings.agent_mode == "script"))
+        self.state.prepared = bool(ready.box and ready.runtime)
         self.state.publish()
         return ready
 
@@ -130,7 +129,7 @@ class Worker:
             if self._busy or not self.state.queue.empty() or (task is not None and not task.done()):
                 continue
             ready = task.result() if task is not None and not task.exception() else None
-            whole = ready and ready.box and (ready.runtime or self.settings.agent_mode == "script")
+            whole = ready and ready.box and ready.runtime
             if whole and time.monotonic() - ready.made <= MAX_PREPARED_AGE:
                 try:
                     # After ten idle minutes on a Mac short of memory everything a job
@@ -139,8 +138,7 @@ class Worker:
                     # it, and a turn of the waiting runtime (the model server, its MCP session).
                     await self._connect(ready.box.id, None)
                     await ready.box.put("/work/.ready", b"", retries=1)
-                    if ready.runtime:
-                        await ready.runtime.keep_warm()
+                    await ready.runtime.keep_warm()
                     continue
                 except Exception as exc:
                     if self._prepared is not task:
@@ -179,7 +177,6 @@ class Worker:
         # The clock starts here: waiting for what is still being prepared is part of the job.
         job.status, job.started_ns, job.started = "running", telemetry.now_ns(), time.monotonic()
         job.backend, job.backend_real, job.mode = self.backend.name, self.backend.real, self.backend.mode
-        job.agent_mode = self.settings.agent_mode
         from .sandboxes import JobSandbox
         box: JobSandbox | None = None
         runtime: agent.Runtime | None = None
@@ -199,13 +196,10 @@ class Worker:
         try:
             await self._stage(job, "sandbox", take_and_fill)
             watcher = asyncio.create_task(self._watch(job, box))
-            if self.settings.agent_mode == "script":
-                await self._stage(job, "agent", lambda: self._script(job, box))
-            else:
-                async def work() -> None:
-                    nonlocal runtime
-                    runtime = await self._agent(job, box, runtime)
-                await self._stage(job, "agent", work)
+            async def work() -> None:
+                nonlocal runtime
+                runtime = await self._agent(job, box, runtime)
+            await self._stage(job, "agent", work)
             await self._stage(job, "collect", lambda: self._collect(job, box, watcher))
         except Exception as exc:
             if job.status != "done":   # a picture that is already on the screen stays there
@@ -228,8 +222,7 @@ class Worker:
             # and tool call, so the gateway's spans hang under it: one request, one trace.
             job.spans.append({"id": job.span_id, "name": "demo app: job", "start_ns": job.started_ns,
                               "end_ns": telemetry.now_ns(),
-                              "attributes": {"job.id": job.id, "job.status": job.status, "image.backend": job.backend,
-                                             "agent.mode": job.agent_mode}})
+                              "attributes": {"job.id": job.id, "job.status": job.status, "image.backend": job.backend}})
             await self.telemetry.export(job.trace_id, job.spans)
             self.state.publish()
             self._busy -= 1
@@ -267,12 +260,6 @@ class Worker:
         def on_step(step: dict) -> None:  # called from the runtime's thread
             loop.call_soon_threadsafe(self._record, job, step)
 
-        finishing: asyncio.Task | None = None
-        if self.settings.agent_mode == "decide":
-            # The application runs the two sandbox steps around the agent's one call: the
-            # first while the agent writes its prompt, the last as soon as the edit has begun.
-            job.normalising = asyncio.create_task(self._by_application(job, "normalize"))
-            finishing = asyncio.create_task(self._finish_after_edit(job))
         while job.attempts < MAX_ATTEMPTS and job.edit_task is None:
             job.attempts += 1
             if runtime is None:   # nothing was prepared, or this is the second attempt
@@ -306,43 +293,11 @@ class Worker:
         await asyncio.wait({job.edit_task})
         if not job.edited:
             raise RuntimeError(f"the image step failed: {job.edit_error or 'no picture'}")
-        if finishing:
-            await finishing
         return runtime
-
-    async def _finish_after_edit(self, job: Job) -> None:
-        while job.edit_task is None:
-            if job.status != "running":
-                return
-            await asyncio.sleep(0.05)
-        await self._by_application(job, "finish")
-
-    async def _script(self, job: Job, box: JobSandbox) -> None:
-        """No agent: the application runs the three steps itself, in the same sandbox and
-        through the same gateway. Nothing plans, and no model is called."""
-        await self._by_application(job, "normalize")
-        job.attempts = 1
-        self._record(job, {"tool": "application: image tool", "detail": job.instruction})
-        answer = await self.edit_image(job.instruction, job.id)
-        if not answer.get("ok"):
-            raise RuntimeError(answer.get("error", "the image step was refused"))
-        await self._by_application(job, "finish")
-        await asyncio.wait({job.edit_task})
-        if not job.edited:
-            raise RuntimeError(f"the image step failed: {job.edit_error or 'no picture'}")
-
-    async def _by_application(self, job: Job, command: str) -> None:
-        """A sandbox step the application runs itself: the same tool, through the gateway,
-        with the operator key and the job's traceparent."""
-        self._record(job, {"tool": "application: sandbox", "detail": command})
-        result = await gateway.call_tool(self.settings.gateway_url, self.settings.mcp_operator_key, "sandbox_command_run",
-                                         {"sandbox_id": job.sandbox_id, "command": command}, traceparent=job.traceparent)
-        if gateway.exit_code(result) != 0:
-            raise RuntimeError(f"{command} failed in the sandbox: {str(result)[-200:]}")
 
     def _record(self, job: Job, step: dict) -> None:
         job.steps.append({**step, "attempt": job.attempts, "at": int((time.monotonic() - job.started) * 1000)})
-        if step.get("detail") == "finish" or agent.is_finish(step):
+        if agent.is_finish(step):
             job.finish_called = True
         self.state.publish()
 
@@ -354,7 +309,7 @@ class Worker:
         while True:
             final = await box.get("/work/final.jpg")
             if final:
-                self._publish_picture(job, final, "agent" if self.settings.agent_mode == "loop" else "application")
+                self._publish_picture(job, final, "agent")
                 return
             await asyncio.sleep(0.15)
 
@@ -399,15 +354,12 @@ class Worker:
                     else "several jobs are running: call again with the job_id from your instructions"}
         if job.edit_task and (not job.edit_task.done() or job.edited):
             return {"ok": True, "status": "the edit was started already",
-                    "next": "one step is left: call the sandbox tool with the command: finish"
-                    if self.settings.agent_mode == "loop" else "answer with the one word: done"}
+                    "next": "one step is left: call the sandbox tool with the command: finish"}
         if prompt.strip().lower().startswith(("the instruction you were given", "one english sentence")):
             # The small model sometimes passes on the description of the parameter instead of a prompt.
             return {"ok": False, "error": "that is the description of the prompt, not a prompt",
                     "next": f"call the image tool again with this prompt: {job.instruction}"}
         box = self.sandboxes.get(job.id)
-        if job.normalising:   # decide mode: the application's own first step may still be running
-            await asyncio.wait({job.normalising})
         source = await box.get("/work/normalized.jpg") if box else None
         if source is None:
             return {"ok": False, "error": "the photo has not been checked yet",
@@ -427,8 +379,6 @@ class Worker:
         # (finish) waits for the edited picture, so the order of the three steps holds.
         job.edit_task = asyncio.create_task(self._edit(job, box, source, prompt))
         self.state.publish()
-        if self.settings.agent_mode != "loop":   # the application runs the last step itself
-            return {"ok": True, "status": "editing started", "next": "answer with the one word: done"}
         return {"ok": True, "status": "editing started, NOT finished yet",
                 "next": "one step is left: call the sandbox tool with the command: finish"}
 
