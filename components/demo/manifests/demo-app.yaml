@@ -73,6 +73,7 @@ spec:
             - {name: AZURE_IMAGE_ENDPOINT, valueFrom: {secretKeyRef: {name: demo-app, key: azure-endpoint, optional: true}}}
             - {name: AZURE_IMAGE_DEPLOYMENT, valueFrom: {secretKeyRef: {name: demo-app, key: azure-deployment, optional: true}}}
             - {name: AZURE_IMAGE_KEY, valueFrom: {secretKeyRef: {name: demo-app, key: azure-key, optional: true}}}
+            - {name: AIL_AZURE_IMAGE_QUALITY, valueFrom: {secretKeyRef: {name: demo-app, key: azure-quality, optional: true}}}
             - {name: AIL_IMAGE_FALLBACK, valueFrom: {secretKeyRef: {name: demo-app, key: image-fallback, optional: true}}}
             - {name: IMAGE_API_KEY, valueFrom: {secretKeyRef: {name: demo-app, key: image-api-key, optional: true}}}
             - {name: AIL_IMAGE_MODEL, valueFrom: {secretKeyRef: {name: demo-app, key: image-model, optional: true}}}

@@ -153,6 +153,7 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
                 "vision-model": os.environ.get("AIL_ZHIPU_VISION_MODEL", "")}
         fallback = backend == "azure" and bool(key) and os.environ.get("AIL_IMAGE_FALLBACK", "on") == "on"
         data["image-fallback"] = os.environ.get("AIL_IMAGE_FALLBACK", "")
+        data["azure-quality"] = os.environ.get("AIL_AZURE_IMAGE_QUALITY", "")
         # Deliberate and temporary (owner decision, 2026-11-29): the providers' keys sit in
         # the application's Secret, not at the gateway. docs/design.md, section 10.
         # Only what the chosen backend needs goes in.
