@@ -5,8 +5,8 @@ Management layer. It creates sandboxes on demand for code the agent runs through
 The agent reaches its MCP server (`opensandbox-mcp` 1.2.1, Streamable HTTP) through
 Agentgateway, which lets it call one of that server's 21 tools
 ([`../agentgateway/manifests/mcp.yaml`](../agentgateway/manifests/mcp.yaml)). Upstream
-publishes no image for the MCP server, so it is not deployed by anything here yet; it is
-to run from the demo application's image.
+publishes no image for the MCP server, so it runs from the demo application's image, in
+the `local` profile only so far ([`../demo/`](../demo/)).
 Which container runtime sandbox pods get is selectable: gVisor (the default),
 Kata Containers (opt-in) or runc. `values.yaml` is common to all three; exactly one of
 `runtime-kata.yaml`, `runtime-gvisor.yaml` and `runtime-runc.yaml` is layered on top of
