@@ -154,6 +154,7 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
         fallback = backend == "azure" and bool(key) and os.environ.get("AIL_IMAGE_FALLBACK", "on") == "on"
         data["image-fallback"] = os.environ.get("AIL_IMAGE_FALLBACK", "")
         data["azure-quality"] = os.environ.get("AIL_AZURE_IMAGE_QUALITY", "")
+        data["azure-race"] = os.environ.get("AIL_AZURE_RACE", "")
         # Deliberate and temporary (owner decision, 2026-11-29): the providers' keys sit in
         # the application's Secret, not at the gateway. docs/design.md, section 10.
         # Only what the chosen backend needs goes in.
@@ -172,9 +173,10 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
                 log("the demo application's settings changed: it is being restarted")
         if wanted and backend == "stub" and wanted != "stub":
             log(f"AIL_IMAGE_BACKEND={wanted} but its credentials are missing: the stub runs instead")
+        race = max(1, min(int(os.environ.get("AIL_AZURE_RACE") or 3), 6))
         note = {"stub": " (no paid API is called)",
                 "azure": f" (Azure, deployment {azure['azure-deployment']}, a REAL provider: it edits the photo; every job "
-                         "is one billed call" + ("; if it refuses or fails, Alibaba Model Studio edits instead, billed "
+                         f"is {race} billed call{'s, sent at once, the first picture used' if race > 1 else ''}" + ("; if it refuses or fails, Alibaba Model Studio edits instead, billed "
                                                  "to that key)" if fallback else "; no second provider)"),
                 "dashscope": " (Alibaba Model Studio, a REAL provider: it edits the photo; every job is one billed call)",
                 "zhipu": " (REAL provider, every job is billed. A RE-IMAGINING, not an edit: a new picture drawn "

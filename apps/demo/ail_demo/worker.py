@@ -52,6 +52,13 @@ class Prepared:
         return f"00-{self.trace_id}-{self.span_id}-01"
 
 
+# What the image tool answers. "background false": Qwen3-4B, told that the edit has started
+# and is not finished, ran the last step in the background about one time in six (2 of 5
+# and 1 of 9 jobs, 2026-11-29); such a step returns at once and waits for nobody.
+NEXT_FINISH = ("one step is left: call the sandbox tool with the command: finish and background false "
+               "(it waits for the picture)")
+
+
 class Worker:
     def __init__(self, settings: Settings, state: State, backend: ImageBackend, tele: telemetry.Telemetry) -> None:
         self.settings, self.state, self.backend, self.telemetry = settings, state, backend, tele
@@ -344,9 +351,13 @@ class Worker:
     async def _collect(self, job: Job, box: JobSandbox, watcher: asyncio.Task) -> None:
         if job.status == "done":
             return
-        if job.finish_called:   # the last step ran; the picture is a moment away
+        if job.finish_called:
+            # The agent has ended and the edit is done. A last step it ran in the foreground
+            # has written the picture by now, or is a moment away; one it started in the
+            # background gave up waiting or is about to write. A short grace, then the
+            # application runs the step and the screen says so.
             try:
-                await asyncio.wait_for(asyncio.shield(watcher), timeout=10)
+                await asyncio.wait_for(asyncio.shield(watcher), timeout=1.5)
             except asyncio.TimeoutError:
                 pass
             if job.status == "done":
@@ -373,7 +384,7 @@ class Worker:
                     else "several jobs are running: call again with the job_id from your instructions"}
         if job.edit_task and (not job.edit_task.done() or job.edited):
             return {"ok": True, "status": "the edit was started already",
-                    "next": "one step is left: call the sandbox tool with the command: finish"}
+                    "next": NEXT_FINISH}
         if prompt.strip().lower().startswith(("the instruction you were given", "one english sentence")):
             # The small model sometimes passes on the description of the parameter instead of a prompt.
             return {"ok": False, "error": "that is the description of the prompt, not a prompt",
@@ -397,10 +408,11 @@ class Worker:
         # The edit runs on while the agent makes its next call. The last sandbox step
         # (finish) waits for the edited picture, so the order of the three steps holds.
         job.edit_at, job.edit_started_ns = int((time.monotonic() - job.started) * 1000), telemetry.now_ns()
+        job.raced = getattr(getattr(self.backend, "settings", None), "azure_race", 1) if self.backend.name == "azure" else 1
         job.edit_task = asyncio.create_task(self._edit(job, box, source, prompt))
         self.state.publish()
         return {"ok": True, "status": "editing started, NOT finished yet",
-                "next": "one step is left: call the sandbox tool with the command: finish"}
+                "next": NEXT_FINISH}
 
     async def _edit(self, job: Job, box: JobSandbox, source: bytes, prompt: str) -> None:
         started, started_ns = time.monotonic(), telemetry.now_ns()
@@ -417,8 +429,13 @@ class Worker:
                 edited, info = await self.backend.edit_detailed(source, full)
             else:
                 try:
-                    edited = await self.backend.edit(source, full)
+                    if hasattr(self.backend, "edit_raced"):
+                        edited, copies = await self.backend.edit_raced(source, full)
+                        self._race_report(job, span, copies)
+                    else:
+                        edited = await self.backend.edit(source, full)
                 except Exception as exc:
+                    self._race_report(job, span, getattr(exc, "copies", []))
                     second = getattr(self.backend, "fallback", None)
                     if second is None:
                         raise
@@ -431,14 +448,9 @@ class Worker:
                     edited = await second.edit(source, full)
             job.timings["image_model"] = int((time.monotonic() - started) * 1000)
             span["end_ns"] = telemetry.now_ns()
-            phases = getattr(self.backend, "timing", None) if job.backend == self.backend.name else None
-            if phases:   # where the provider's time went: its own work, then the picture coming down
-                middle = span["end_ns"] - phases["download"] * 1_000_000
-                job.spans += [{"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": middle - phases["first_byte"] * 1_000_000,
-                               "end_ns": middle, "name": "image provider: upload and processing, to the first byte"},
-                              {"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": middle,
-                               "end_ns": span["end_ns"], "name": "image provider: download"}]
-                job.timings["image_first_byte"], job.timings["image_download"] = phases["first_byte"], phases["download"]
+            used = next((c for c in job.race_records if c["won"]), None) if job.backend == self.backend.name else None
+            if used:
+                job.timings["image_first_byte"], job.timings["image_download"] = used["first_byte"], used["download"]
             if "describe_ms" in info:   # the two steps of a re-imagining, as spans of their own
                 middle = started_ns + info["describe_ms"] * 1_000_000
                 job.spans += [{"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": started_ns, "end_ns": middle,
@@ -465,6 +477,37 @@ class Worker:
             job.spans.append(span)
             self._send_spans(job)
             self.state.publish()
+
+    def _race_report(self, job: Job, parent: dict, records: list[dict]) -> None:
+        """What became of each request the image backend sent for this edit: one span each in
+        the trace (the one that was used also with where its time went) and, when more than
+        one was sent, a line on the screen saying which answered first and what the others did."""
+        copies = [c for c in records if "end_ns" in c]
+        job.race_records = copies
+        if not copies:
+            return
+        total, said = len(copies), []
+        for copy in copies:
+            what = "answered first and is used" if copy["won"] else {
+                "picture": "answered too, not used", "cancelled": "cancelled, another had answered",
+                "refused": "refused by the safety system", "dropped": "connection dropped"}.get(copy["outcome"], "failed")
+            own = {"id": telemetry.new_span_id(), "parent": parent["id"], "start_ns": copy["start_ns"], "end_ns": copy["end_ns"],
+                   "name": f"image request {copy['n']} of {total}: {what}" if total > 1 else "image request",
+                   "attributes": {"race.request": copy["n"], "race.of": total, "race.outcome": "used" if copy["won"] else copy["outcome"]}}
+            job.spans.append(own)
+            if "first_byte" in copy and copy["outcome"] == "picture":
+                # Where this request's time went: the provider's own work, then the picture coming down.
+                middle = copy["end_ns"] - copy["download"] * 1_000_000
+                job.spans += [{"id": telemetry.new_span_id(), "parent": own["id"], "start_ns": copy["start_ns"], "end_ns": middle,
+                               "name": "image provider: upload and processing, to the first byte"},
+                              {"id": telemetry.new_span_id(), "parent": own["id"], "start_ns": middle, "end_ns": copy["end_ns"],
+                               "name": "image provider: download"}]
+            said.append(f"request {copy['n']} {what} ({copy['ms'] / 1000:.1f} s)")
+        job.race = [{"n": c["n"], "outcome": "used" if c["won"] else c["outcome"], "ms": c["ms"]} for c in copies]
+        if total > 1:
+            self._record(job, {"tool": "application", "detail": f"{total} identical requests sent to {self.backend.name} at once, "
+                                                                 + ("the first picture is used: " if any(c["won"] for c in copies)
+                                                                    else "none gave a picture: ") + "; ".join(said)})
 
     # -- Act 3 (b): the egress drill (docs/demo.md, section 10) --------------------------
     async def drill(self) -> None:

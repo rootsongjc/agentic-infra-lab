@@ -260,7 +260,7 @@ def test_candidate_adapters_send_what_the_official_references_ask_for(tmp_path):
     assert ark_size(jpeg((1536, 864))) == "1536x864"             # already large enough: unchanged
 
 
-AZURE = dict(azure_endpoint="https://res.invalid", azure_deployment="my-image", azure_key="AZ-KEY-1")
+AZURE = dict(azure_endpoint="https://res.invalid", azure_deployment="my-image", azure_key="AZ-KEY-1", azure_race=1)
 
 
 def test_azure_sends_the_documented_edit_request_and_reports_a_refusal(tmp_path):
@@ -303,6 +303,53 @@ def test_azure_sends_the_documented_edit_request_and_reports_a_refusal(tmp_path)
     assert len(calls) == 2
 
 
+def test_azure_race_uses_the_first_picture_and_fails_only_when_every_request_has(tmp_path):
+    """Three identical requests: one refused, one dropped, one answers; then two answer; then none."""
+    refusal = httpx.Response(400, json={"error": {"code": "moderation_blocked", "message": "no",
+                                                  "moderation_details": {"moderation_stage": "output"}}})
+    picture = lambda name: httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(name).decode()}]})
+
+    def backend(plan):
+        calls = iter(plan)
+
+        async def answer(request: httpx.Request) -> httpx.Response:
+            delay, what = next(calls)
+            await asyncio.sleep(delay)
+            if what == "drop":
+                raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+            return what
+
+        return adapters.AzureBackend(settings(tmp_path, **{**AZURE, "azure_race": 3}), transport=httpx.MockTransport(answer))
+
+    def outcomes(copies):
+        return [("used" if copy["won"] else copy["outcome"]) for copy in copies]
+
+    photo = jpeg((640, 480))
+    one = backend([(0.0, refusal), (0.01, "drop"), (0.05, picture(b"THIRD"))])
+    edited, copies = asyncio.run(one.edit_raced(photo, "fly"))
+    assert edited == b"THIRD" and outcomes(copies) == ["refused", "dropped", "used"]
+
+    two = backend([(0.2, picture(b"SLOW")), (0.01, picture(b"QUICK")), (0.2, picture(b"SLOW"))])
+    edited, copies = asyncio.run(two.edit_raced(photo, "fly"))
+    assert edited == b"QUICK" and outcomes(copies) == ["cancelled", "used", "cancelled"]
+
+    none = backend([(0.0, refusal), (0.0, "drop"), (0.01, refusal)])
+    with pytest.raises(BackendError, match=r"all 3 requests failed .2 refused, 1 dropped.: the picture was refused") as failed:
+        asyncio.run(none.edit_raced(photo, "fly"))
+    copies = failed.value.copies
+    assert outcomes(copies) == ["refused", "dropped", "refused"] and all("ms" in copy for copy in copies)
+
+    # Two edits that overlap on one backend (several jobs at once): each gets its own records.
+    both = backend([(0.05, picture(b"A")), (0.2, "drop"), (0.2, "drop"), (0.0, refusal), (0.0, refusal), (0.01, picture(b"B"))])
+
+    async def overlap():
+        return await asyncio.gather(both.edit_raced(photo, "first"), both.edit_raced(photo, "second"))
+
+    (first, first_copies), (second, second_copies) = asyncio.run(overlap())
+    assert (first, outcomes(first_copies)) == (b"A", ["used", "cancelled", "cancelled"])
+    assert (second, outcomes(second_copies)) == (b"B", ["refused", "refused", "used"])
+
+
 def test_azure_opens_its_connection_ahead_and_times_the_edit(tmp_path):
     seen = []
 
@@ -322,7 +369,7 @@ def test_azure_opens_its_connection_ahead_and_times_the_edit(tmp_path):
         return edited
 
     assert asyncio.run(job()) == b"EDITED"
-    assert seen == [("GET", "/openai/v1/models"), ("POST", "/openai/v1/images/edits")]
+    assert seen == [("GET", "/openai/v1/models"), ("POST", "/openai/v1/images/edits")]   # race of 1: one of each
     assert set(backend.timing) == {"first_byte", "download"}
 
 
@@ -516,3 +563,12 @@ def test_zhipu_probe_is_one_request_with_the_photo(tmp_path):
     verdict, picture = asyncio.run(zhipu(tmp_path, handler).probe_image_input(jpeg()))
     assert len(seen) == 1 and picture is None and verdict.startswith("refused: HTTP 400")
     assert seen[0]["image"].startswith("data:image/jpeg;base64,") and seen[0]["image"] == seen[0]["image_url"]
+
+
+def test_a_last_step_run_in_the_background_is_shown_as_such():
+    from ail_demo import agent
+
+    call = lambda arguments: agent.tool_step({"type": "tool/call", "data": {"name": "sandbox_command_run", "arguments": json.dumps(arguments)}})
+    assert call({"command": "finish", "background": True})["detail"] == "finish (in the background)"
+    assert call({"command": "finish", "background": False})["detail"] == "finish"
+    assert agent.is_finish(call({"command": "finish", "background": True}))

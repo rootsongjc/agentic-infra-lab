@@ -64,7 +64,7 @@ function paint(state) {
       for (const step of lines) { const sub = el("li", `${TOOLS[step.tool] ?? step.tool}: ${step.detail}${step.again.length ? ` (the image model was still working; asked again at ${step.again.map(seconds).join(", ")})` : ""}`, "sub"); if (step.at != null) sub.append(el("span", `at ${seconds(step.at)}`, "ms")); $("steps").append(sub); }
       const part = (label, key) => { if (key in job.timings) { const sub = el("li", label, "sub"); sub.append(el("span", `${job.timings[key]} ms`, "ms")); $("steps").append(sub); } };
       if (job.mode === "reimagine") { part("of which vision model: describing the photo", "describe"); part("of which image model: drawing a new picture", "generate"); }
-      else if (working) { const sub = el("li", `image model (${job.backend}) is editing the photo, beside the agent`, "sub live"); sub.append(el("span", `${seconds(elapsed - job.edit_at)} so far`, "ms")); $("steps").append(sub); }
+      else if (working) { const sub = el("li", `image model (${job.backend}) is editing the photo, beside the agent${job.raced > 1 ? `: ${job.raced} identical requests at once, the first picture is used` : ""}`, "sub live"); sub.append(el("span", `${seconds(elapsed - job.edit_at)} so far`, "ms")); $("steps").append(sub); }
       else part(`image ${job.mode === "stub" ? "STUB" : `model (${job.backend})`}, running beside the agent`, "image_model");
     }
   }
@@ -73,7 +73,7 @@ function paint(state) {
   if (job.finished_by === "application") $("steps").append(el("li", "The agent skipped the last step; the application labelled the picture.", "warn"));
   $("prompt").textContent = job.prompt ? `Prompt the agent wrote: "${job.prompt}"${job.prompt_added ? ` The application added: "${job.prompt_added}"` : ""}` : "";
   $("clock").textContent = job.timings.picture != null ? `${seconds(job.timings.picture)} to the picture` : job.status === "running" && clock.id === job.id ? seconds(elapsed) : "";
-  $("waiting").textContent = working ? `The image model is editing the photo: ${seconds(elapsed - job.edit_at)} so far. Nothing is shown until it is done.` : "The result appears here.";
+  $("waiting").textContent = working ? `The image model is editing the photo${job.raced > 1 ? ` (${job.raced} identical requests at once, the first picture is used)` : ""}: ${seconds(elapsed - job.edit_at)} so far. Nothing is shown until it is done.` : "The result appears here.";
   $("clock").className = job.timings.picture != null ? "clock done" : "clock";
   $("description").textContent = job.description ? `What the vision model said about the photo${job.description_cut ? " (cut to fit the image model's 1000-character prompt limit)" : ""}: "${job.description}"` : "";
   $("source").textContent = `Timings measured by the demo application, not a trace. Jobs at once: ${state.max_concurrent_jobs}. Waiting: ${state.queued}.`;

@@ -64,6 +64,9 @@ class Settings:
     azure_deployment: str = os.environ.get("AZURE_IMAGE_DEPLOYMENT", "")
     azure_key: str = field(default_factory=lambda: os.environ.get("AZURE_IMAGE_KEY", ""), repr=False)
     azure_quality: str = os.environ.get("AIL_AZURE_IMAGE_QUALITY") or "low"
+    # How many identical requests one edit sends to Azure at once; the first that comes back
+    # as a picture is used and the others are dropped. Each one is billed. 1: no race.
+    azure_race: int = max(1, min(int(os.environ.get("AIL_AZURE_RACE") or 3), 6))
     # on: when Azure refuses a picture or fails and a Model Studio key is present, Model
     # Studio edits it instead (billed to that key), and the screen says so.
     image_fallback: bool = (os.environ.get("AIL_IMAGE_FALLBACK") or "on") == "on"

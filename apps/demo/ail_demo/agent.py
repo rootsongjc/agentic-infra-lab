@@ -111,7 +111,8 @@ def tool_step(event: dict) -> dict | None:
     except ValueError:
         arguments = {}
     return {"tool": str(data.get("name", "?")).removeprefix(f"mcp__{SERVER}__"),
-            "detail": str(arguments.get("command") or arguments.get("prompt") or "")[:200]}
+            "detail": str(arguments.get("command") or arguments.get("prompt") or "")[:200]
+                      + (" (in the background)" if arguments.get("background") is True else "")}
 
 
 class Runtime:

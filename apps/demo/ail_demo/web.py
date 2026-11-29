@@ -136,7 +136,7 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
             if running and job.edit_started_ns and "image_model" not in job.timings:
                 # The image model's span is sent when it ends. Until then it is shown as what it is: still running.
                 start = (job.edit_started_ns - job.started_ns) / 1e6
-                rows.append({"service": "demo-app", "name": f"image backend: {job.backend} (still running)", "id": "live",
+                rows.append({"service": "demo-app", "name": f"image backend: {job.backend} (still running" + (f", {job.raced} requests at once)" if job.raced > 1 else ")"), "id": "live",
                              "parent": None, "start": start, "ms": (now_ns() - job.edit_started_ns) / 1e6, "status": ""})
                 rows.sort(key=lambda r: (r["start"], -r["ms"]))
             return JSONResponse({"source": "trace", "rows": rows, "spans": len(rows), "running": running})
