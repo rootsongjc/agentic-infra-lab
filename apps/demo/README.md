@@ -45,7 +45,10 @@ the agent really planning and calling tools through the gateway, in a sandbox, t
 8.5 to 9.7 s, median 8.8 s, in 11 jobs out of 11** (2026-11-29, Mac Mini, tracing on, a
 synthetic group picture, themes in turn, each job started 3 s after the screen said a
 sandbox and a runtime stood ready). After ten minutes without a job, which is what the show is like: 9.9 s, and 8.9 and
-8.7 s for two more jobs a minute and a half apart. Before these changes the same job took 24
+8.7 s for two more jobs a minute and a half apart. **It is not a guarantee:** on a
+freshly built cluster a little later, four jobs took 11.5, 10.3, 8.2 and 10.7 s, with
+the image provider at 3.5 to 4.5 s in three of them instead of 3. Of the 19 jobs run
+with the final configuration, 15 were under 10 s and none over 11.5 s. Before these changes the same job took 24
 to 39 s.
 
 Where the 8.8 s go (one job, from its trace):
@@ -102,8 +105,9 @@ What it depends on, plainly:
   server's cache until the next keep-awake turn, up to 40 s later: a job started in
   between took 10 to 11 s.
 - **Something must stand ready.** A job started while nothing does (right after another
-  job, or after a restart) creates its own sandbox and runtime and takes about 8 s
-  longer. The pre-show check and the screen's state say whether something stands
+  job, or after a restart) waits for it or creates its own, and takes about 8 s longer
+  (measured: 19.9 s for a job started 1.5 s after the one before). The clock on the
+  screen includes that wait. The pre-show check and the screen's state say whether something stands
   ready; after a job it takes 5 to 15 s. `AIL_WARM=off` switches starting ahead off.
 - **A quiet Mac.** These figures were taken while other work ran on the same Mac (load
   average 3 to 5). Under heavier load the same job took 11 to 16 s, and with the node

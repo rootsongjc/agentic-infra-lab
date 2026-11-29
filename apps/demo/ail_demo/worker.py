@@ -176,20 +176,28 @@ class Worker:
 
     async def run_job(self, job: Job) -> None:
         self._busy += 1
-        ready = await self._take_prepared()
-        if ready and ready.runtime:
-            # The runtime was started with this trace id, so the job is that trace.
-            job.trace_id, job.span_id = ready.trace_id, ready.span_id
+        # The clock starts here: waiting for what is still being prepared is part of the job.
         job.status, job.started_ns, job.started = "running", telemetry.now_ns(), time.monotonic()
         job.backend, job.backend_real, job.mode = self.backend.name, self.backend.real, self.backend.mode
         job.agent_mode = self.settings.agent_mode
         from .sandboxes import JobSandbox
-        box = ready.box if ready and ready.box else JobSandbox(self.settings)
-        self.sandboxes[job.id] = box
-        runtime = ready.runtime if ready else None
+        box: JobSandbox | None = None
+        runtime: agent.Runtime | None = None
         watcher: asyncio.Task | None = None
+
+        async def take_and_fill() -> None:
+            nonlocal box, runtime
+            ready = await self._take_prepared()
+            if ready and ready.runtime:
+                # The runtime was started with this trace id, so the job is that trace.
+                job.trace_id, job.span_id = ready.trace_id, ready.span_id
+                runtime = ready.runtime
+            box = ready.box if ready and ready.box else JobSandbox(self.settings)
+            self.sandboxes[job.id] = box
+            await self._prepare(job, box, ready)
+
         try:
-            await self._stage(job, "sandbox", lambda: self._prepare(job, box, ready))
+            await self._stage(job, "sandbox", take_and_fill)
             watcher = asyncio.create_task(self._watch(job, box))
             if self.settings.agent_mode == "script":
                 await self._stage(job, "agent", lambda: self._script(job, box))
@@ -213,7 +221,8 @@ class Worker:
             self.sandboxes.pop(job.id, None)
             for open_runtime in {runtime, self._extra.pop(job.id, None)} - {None}:
                 await open_runtime.close()
-            await box.destroy()
+            if box:
+                await box.destroy()
             job.photo = b""
             # The job's root span has the id the harness sends as the parent of every model
             # and tool call, so the gateway's spans hang under it: one request, one trace.
@@ -269,7 +278,11 @@ class Worker:
             if runtime is None:   # nothing was prepared, or this is the second attempt
                 runtime = agent.Runtime(self.settings, f"{job.id}-{job.attempts}", job.traceparent)
                 self._extra[job.id] = runtime   # closed by run_job whatever happens here
-                await runtime.start()
+                try:   # starting it includes a model turn: under the same limit as the agent's work
+                    await asyncio.wait_for(runtime.start(), timeout=self.settings.agent_timeout_seconds)
+                except asyncio.TimeoutError:
+                    await runtime.close()
+                    raise TimeoutError(f"the agent's runtime did not start in {self.settings.agent_timeout_seconds:.0f} s")
             running = asyncio.create_task(runtime.run(job.instruction, job.sandbox_id, job.id, on_step))
             done, _ = await asyncio.wait({running}, timeout=self.settings.agent_timeout_seconds)
             if not done:
