@@ -108,6 +108,14 @@ A new translation: copy the header above with any `source_hash`, write the page,
 it, and (for a file outside `docs/` and the other linked directories, such as
 `README.zh.md`) add its symbolic link in `website/content/`.
 
+**What is translated.** Every published page has a `page.zh.md`. In
+`docs/compatibility.zh.md` only the headings and the text between the tables are
+Chinese: its 452 rows are the English ones, unchanged, because the other pages cite
+their IDs and status names; a note at the top of the page says so. A heading that rows
+or other pages link to by its English anchor keeps it, as in
+`## Unknown 列表 { #unknowns }`. Diagrams, code blocks and quoted screen texts stay as
+they are in the source.
+
 Wording used throughout: 负责人 (the owner), 沙箱 (sandbox), 网关 (gateway), 链路追踪
 (tracing), 副本 (replica), 桩 (stub), 验证 (probe), 待定事项 (open decision); product,
 project, command and API names stay in English, as do code, file names, metric names
