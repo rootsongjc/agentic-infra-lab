@@ -248,7 +248,7 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
                 return photo
             state.stage_photo = photo
         elif action == "testcard":
-            # For the checks: a drawn room with drawn figures becomes the stage photo.
+            # For the checks: a synthetic group picture (nobody real) becomes the stage photo.
             from . import testcard
             state.stage_photo = testcard.draw()
         elif action == "vote-open":

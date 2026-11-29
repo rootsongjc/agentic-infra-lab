@@ -68,6 +68,8 @@ class Job:
                 "mode": self.mode, "description": self.description, "image_prompt": self.image_prompt,
                 "description_cut": self.description_cut, "prepared": self.prepared,
                 "prompt_added": self.prompt_added, "edit_at": self.edit_at,
+                # How long the job has run, so that a page opened in the middle shows the right clock.
+                "running_ms": int((time.monotonic() - self.started) * 1000) if self.status == "running" and self.started else None,
                 "source": f"/api/images/{self.id}-source.jpg" if self.has_source else None,
                 "trace_id": self.trace_id, "image": f"/api/images/{self.id}.jpg" if self.status == "done" else None}
 

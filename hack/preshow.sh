@@ -78,7 +78,7 @@ if [ "$JOB" = "--job" ]; then
   # Both requests must succeed, and the job waited for is the one this run started: an
   # older finished job must not pass for it.
   begun=$(date +%s)
-  # The test card is drawn by the application: a room with drawn figures, nobody real.
+  # The test card comes from the application: a synthetic group picture, nobody real.
   if ! call --fail -o /dev/null -X POST "$BASE/api/control/testcard" 2>/dev/null; then
     say FAIL "stage job" "the test card was not accepted"
   elif ! started_state="$(call --fail -H 'content-type: application/json' -d '{"theme":"fly"}' "$BASE/api/control/start" 2>/dev/null)"; then

@@ -1,9 +1,13 @@
-"""The test card for the checks: a drawn room with six drawn figures. Nobody real.
+"""The test card for the checks: a picture of eight people who do not exist.
 
-`make verify` and `hack/preshow.sh --job` run one stage job with it. It has figures in it
-because the themes are about people: an image provider's safety system refused a picture
-without any when the prompt spoke of "everyone" (Azure, 2026-11-29, a plain gradient), and
-accepted drawn figures.
+`make verify` and `hack/preshow.sh --job` run one stage job with it. It is
+static/testcard.jpg, a synthetic group photo that the image model itself made from a
+text (Azure gpt-image-2.5-flare, 2026-11-29); nobody in it is real. It has people in it
+because the themes are about people, and adults only, because the provider's safety
+system refused other cards: a plain gradient with a prompt about "everyone", a synthetic
+group with child-like figures, and once the drawn card below, which it had passed
+minutes before. This picture was never refused in 14 edits. Without the file, the drawn
+card is used.
 """
 from __future__ import annotations
 
@@ -20,7 +24,13 @@ FIGURES = (  # x, feet, scale, skin, hair, shirt, trousers
 
 
 def draw() -> bytes:
+    from pathlib import Path
+
     from PIL import Image, ImageDraw
+
+    photo = Path(__file__).parent / "static" / "testcard.jpg"
+    if photo.exists():
+        return photo.read_bytes()
 
     width, height = 1008, 672
     picture = Image.new("RGB", (width, height), (226, 220, 208))

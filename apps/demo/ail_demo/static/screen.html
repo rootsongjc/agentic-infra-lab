@@ -47,7 +47,8 @@ function paint(state) {
   $("stub").hidden = job.mode !== "stub"; $("reimagine").hidden = job.mode !== "reimagine";
   $("steps").replaceChildren();
   // The clock: runs from the moment this page sees the job running, stops at the picture.
-  if (job.status === "running" && clock.id !== job.id) clock = { id: job.id, from: performance.now() };
+  // It follows the application's own count of how long the job has run, so a page opened in the middle is right too.
+  if (job.status === "running" && job.running_ms != null && (clock.id !== job.id || clock.seen !== job.running_ms)) clock = { id: job.id, from: performance.now() - job.running_ms, seen: job.running_ms };
   const elapsed = clock.id === job.id ? performance.now() - clock.from : 0;
   const working = job.status === "running" && job.edit_at != null && !("image_model" in job.timings) && clock.id === job.id;
   for (const [stage, label] of Object.entries(STAGES)) {
