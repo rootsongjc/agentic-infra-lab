@@ -15,7 +15,7 @@ the owner has to do".
 | | What the room sees | What the presenter does | Observed on the Mac Mini |
 | --- | --- | --- | --- |
 | Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook, over Tailscale | Check: about 3 s; with `--job`, 25 s (on the Mac itself) |
-| Act 1 | The job's steps, then the room photo beside the edited one | His phone: take the room photo, then "Start:" with the theme he chooses | Upload to result: 14 to 29 s with the stub. With Alibaba Model Studio (2026-11-29, pictures without people): 24 to 39 s, of which the image model 4 to 5 s |
+| Act 1 | A clock, the job's steps as they happen, then the room photo beside the edited one | His phone: take the room photo, then "Start:" with the theme he chooses | "Start" to picture: 8.5 to 9.7 s in 11 jobs with Alibaba Model Studio and a synthetic group picture (2026-11-29), when a sandbox and a runtime stood ready; about 8 s more when they did not |
 | Act 3 a | Passed and rejected counters | Screen key `3`; his phone: "Send 200 taps at once" | 200 requests at once: 40 passed, 160 answered 429 |
 | Act 3 b | The command, the gateway's `403`, its counter going up, a second attempt around the proxy that gets no connection, the receiver at 0 | Phone: "Start the egress drill" | Refused at once; the attempt around the proxy gives up after 4 s; counter on screen after the next scrape, at most about 5 s |
 | Act 3 c | A waterfall of the last job | Screen key `4` (`d` shows the drill's trace, `j` the job's) | 13 rows out of the trace's 41 spans |
@@ -134,7 +134,9 @@ The day before, at home:
 
 - [ ] `make provision bootstrap deploy verify PROFILE=local TRACING=on`. Allow 15 minutes.
 - [ ] `make demo PROFILE=local` in a terminal that stays open (`tmux`, or `caffeinate -i`).
-- [ ] Act 1 three times, each theme. Note the times.
+- [ ] Act 1 three times, each theme, **with a real group photo**: nothing so far says how
+      well real faces come through (only drawn and synthetic figures were tried). Note
+      the times, and which themes keep people best.
 - [ ] The drill, and the tap from the presenter's phone.
 - [ ] Record one complete run of both screens. This is the fallback.
 
@@ -149,6 +151,13 @@ tailnet's (a warning if it is not: the plan has no public entry), reachable, the
 the gateway, the sandbox server, the tool endpoint, the gateway counters, whether the
 image backend is real, whether tracing is on, that uploads are presenter-only, and with `--job` one stage job with a test
 card. It needs `curl` and `python3` and nothing from this repository's `.out/`.
+
+**Starting a job.** Leave a few seconds between the photo and "Start", and between two
+jobs: a job is quick only when a sandbox and an agent runtime stand ready, which takes 5
+to 15 s after the previous job or a restart. `hack/preshow.sh` prints a `ready` line.
+A job started too early still works; it takes about 8 s longer. After `hack/preshow.sh`
+or `make verify`, wait a minute before Act 1: their model check pushes the agent's prompt
+out of the model server's cache, and the application puts it back within 40 s.
 
 ## What can go wrong
 
@@ -241,5 +250,16 @@ spans, with the image call as the application's own span. The key was passed by
 environment to `make deploy` and lived only in the cluster Secret, which went with the
 machine.
 
-Not run: a photo of people; any image provider other than Alibaba Model Studio; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
+Later on 2026-11-29, for the owner's two points (people recognisable; under 10 s),
+real provider, tracing on, 127.0.0.1 only, a synthetic group picture: about 70 stage
+jobs while the changes were made and measured, then with the final configuration after
+a full `make deploy`: 11 jobs of 11 done by the agent in 8.5 to 9.7 s (median 8.8 s).
+After ten idle minutes: 9.9 s, then 8.9 and 8.7 s. `make verify`: 12 passed, 2
+skipped. `hack/preshow.sh --job`: `GO`. 200 taps at once: 40 passed, 160 answered 429.
+The egress drill: refused, the direct attempt blocked, the counter up by one. The modes `decide` and `script`: 4 jobs each. About 90 pictures were
+billed that day for this, 22 of them outside the cluster. Details and what was dropped:
+[`../apps/demo/README.md`](../apps/demo/README.md), "How fast a job is" and "The people
+stay themselves".
+
+Not run: a photo of real people; any image provider other than Alibaba Model Studio; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
 provider; a photo of people; a full show from start to end in one go; the recorded run.

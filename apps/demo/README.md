@@ -10,18 +10,24 @@ the trace of one request). How to run it as a show: [`../../docs/runbook.md`](..
 
 1. The presenter's phone uploads the room photo and starts a job with a theme (chosen by
    the vote, or directly). Both go through Agentgateway's public listener.
-2. The application creates a sandbox through the OpenSandbox SDK (gVisor), with the
-   gateway's egress listener as its HTTP proxy, and puts the photo in it.
-3. It starts one DeepSeek Harness runtime for the job, through the SDK, with a generated
-   profile patch ([`ail_demo/agent.py`](ail_demo/agent.py)): the model provider and the
-   one MCP server are Agentgateway, each with the job's `traceparent`; the harness's
-   own tools (shell, files, web, subagents) are switched off, so the agent has exactly
-   what the gateway's `/mcp` endpoint offers; session-log upload and telemetry are off.
-4. The agent, with Qwen3-4B, makes three tool calls through the gateway: normalise the
-   photo in the sandbox (the first place the upload is decoded), `edit_image`, label the
-   result in the sandbox.
-5. The application reads the result out of the sandbox, deletes the sandbox and pushes
-   the state to the pages over a WebSocket.
+2. The job takes the sandbox that stands ready (OpenSandbox SDK, gVisor, with the
+   gateway's egress listener as its HTTP proxy) and puts the photo in it. One sandbox
+   serves one job and is then deleted; it is only started ahead of its job.
+3. The job takes the DeepSeek Harness runtime that stands ready, started through the SDK
+   with a generated profile patch ([`ail_demo/agent.py`](ail_demo/agent.py)): the model
+   provider and the one MCP server are Agentgateway, each with the job's `traceparent`;
+   the harness's own tools (shell, files, web, subagents) are switched off, so the agent
+   has exactly what the gateway's `/mcp` endpoint offers; session-log upload and
+   telemetry are off. One runtime serves one job. Its trace id is chosen when it
+   starts, and the job that takes the runtime takes that trace id.
+4. The agent, with Qwen3-4B, makes three tool calls through the gateway, one per model
+   turn: `normalize` in the sandbox (the first place the upload is decoded), `edit_image`
+   with a prompt it writes from the theme's instruction, `finish` in the sandbox (the
+   label). `edit_image` answers at once and the edit runs on while the agent makes its
+   third call; `finish` waits in the sandbox for the edited picture.
+5. The application shows the picture as soon as `finish` has written it, while the agent
+   is still writing its closing word; then it deletes the sandbox, closes the runtime
+   and starts the next sandbox and runtime.
 
 The application does not trust the agent's own account. A job is done only if
 `edit_image` really produced a picture; otherwise the agent gets one more attempt, and
@@ -29,6 +35,111 @@ then the job fails. If the agent stops after the edit without the last step, it 
 reminded once in the same session, so that the step is still its own tool call; the
 screen shows the reminder. If it still does not, the application runs the step and the
 screen says so.
+
+## How fast a job is
+
+The owner's target (2026-11-29) is under 10 seconds from "Start" to the picture, with
+the agent really planning and calling tools through the gateway, in a sandbox, traced.
+
+**Measured, final configuration, real provider, the agent making all three calls:
+8.5 to 9.7 s, median 8.8 s, in 11 jobs out of 11** (2026-11-29, Mac Mini, tracing on, a
+synthetic group picture, themes in turn, each job started 3 s after the screen said a
+sandbox and a runtime stood ready). After ten minutes without a job, which is what the show is like: 9.9 s, and 8.9 and
+8.7 s for two more jobs a minute and a half apart. Before these changes the same job took 24
+to 39 s.
+
+Where the 8.8 s go (one job, from its trace):
+
+| | Seconds |
+| --- | --- |
+| Photo into the sandbox that stood ready | 0.1 |
+| Harness, until its first model call | 0.3 |
+| Model turn 1: decide to call `normalize` (about 65 tokens out) | 2.0 |
+| `normalize` in the sandbox, through the gateway | 0.5 |
+| Model turn 2: read the result, write the prompt, call `edit_image` (about 40 tokens out) | 2.5 |
+| The image provider, at 0.4 megapixels | 2.9 to 3.2 |
+| meanwhile: model turn 3, calling `finish`, which waits for the picture | (1.3) |
+| Edited picture into the sandbox, label, picture read out | 0.3 |
+| after the picture: the agent's closing word | (1.2) |
+
+What was changed, and what each change was measured to do:
+
+| Change | Before | After |
+| --- | --- | --- |
+| The sandbox is started ahead of its job | 5 to 14 s in the job | 0.04 to 0.4 s (the photo upload) |
+| The harness runtime is started ahead, and one turn in a throwaway session pays for the harness's slow first turn and puts the system prompt and tool list into the model server's cache | 3.0 s before the first model call | 0.3 s |
+| The edit runs beside the agent; `finish` waits for it | image time and model turn 3 one after the other | they overlap: about 1.3 s less |
+| The picture is shown when `finish` has written it | the agent's last turn (1.2 to 2.5 s) was waited for | it is not |
+| llama.cpp guesses runs of tokens from n-grams of the context and checks them in one batch (`--spec-type ngram-mod`): a tool call mostly repeats what the model has just read | 27 to 31 tokens a second; 2.6 s for the first tool call | 43 to 51 tokens a second; 1.65 s |
+| Fewer tokens to write: `normalize` and `finish` instead of two paths; no `job_id` parameter (the model filled it with the 34-token sandbox id); short theme instructions; "done" as the last word | image call up to 104 tokens | about 40 |
+| Output of 0.4 megapixels instead of the provider's default of 1 | 3.6 to 4.8 s | 2.7 to 3.3 s |
+| While something stands ready, the path a job takes is walked every 40 s (a command in the waiting sandbox through the gateway, a file into it, a turn of the waiting runtime in a throwaway session) | first job after 12 idle minutes: 14.1 s (the model server took 4 s to read 100 tokens); with only the model kept awake: 12.8 s | 9.9 s after 10 idle minutes |
+| Qwen3's thinking block off at the server (`--reasoning-budget 0`) | 1 job in 8 failed: the model wrote its tool call inside the empty thinking block | none in the 37 jobs since |
+
+Tried and dropped:
+
+- **A warm-up turn in the job's own session.** It left a turn in the job's context, and
+  the model then called the tools in the wrong order (4 jobs of 4). The warm-up now
+  runs in a session of its own.
+- **All three tool calls in one model turn.** The model does that when asked less
+  strictly. It is slower, not faster: nothing runs until the whole turn is written
+  (about 210 tokens, 4.7 s), so the edit starts later.
+- **Other models of the provider.** `qwen-image-2.0-pro`: 12.8 s. `qwen-image-2.1-turbo`:
+  4.5 s at the same size. `qwen-image-3.0`: 32 s. The provider has no asynchronous
+  variant for this API, and one would not be quicker.
+- **Putting the photo into the sandbox while the agent already runs** (0.1 to 0.4 s):
+  not done, because a prepared sandbox that turns out dead must be replaced before the
+  agent is told its id.
+- **A smaller local model** (Qwen3-1.7B, about twice as fast): downloaded, not tried;
+  the under-10 figure was reached without it and tool-calling quality was the risk.
+- Not tried: llama.cpp flash-attention and KV-cache settings, a second slot.
+
+What it depends on, plainly:
+
+- **Chance.** A job that starts in the second or two in which the waiting runtime is
+  taking its keep-awake turn waits for it: seen once, 11.1 s. And a model check from
+  outside (`hack/preshow.sh`, `make verify`) pushes the agent's prompt out of the model
+  server's cache until the next keep-awake turn, up to 40 s later: a job started in
+  between took 10 to 11 s.
+- **Something must stand ready.** A job started while nothing does (right after another
+  job, or after a restart) creates its own sandbox and runtime and takes about 8 s
+  longer. The pre-show check and the screen's state say whether something stands
+  ready; after a job it takes 5 to 15 s. `AIL_WARM=off` switches starting ahead off.
+- **A quiet Mac.** These figures were taken while other work ran on the same Mac (load
+  average 3 to 5). Under heavier load the same job took 11 to 16 s, and with the node
+  stalling far longer.
+- **The provider.** 2.7 to 3.3 s in the final runs; 7 to 8 s was seen twice in about 80
+  calls that day. Three requests at once drew one HTTP 429 (`Throttling.RateQuota`).
+- **The agent.** Since the thinking block was switched off, 37 jobs of 37 were finished
+  by the agent with three calls in order. Once, after a long idle, it passed on the description of
+  the prompt parameter instead of a prompt; the tool now refuses that and tells it what
+  to send.
+
+### If more speed is wanted: what each mode still shows
+
+`AIL_AGENT_MODE` selects how much of a job the agent does. The screen, the trace and the
+pre-show check say which mode ran.
+
+| Mode | Measured | The agent | No longer shown |
+| --- | --- | --- | --- |
+| `loop` (default) | 8.5 to 9.7 s, median 8.8 (11 jobs) | Plans; makes all three tool calls through the gateway, reading each result | - |
+| `decide` | 6.8, 7.4, 8.8 and 11.8 s (4 jobs, measured before the last two changes above, so about 1 s more than it would be now; in the 11.8 s job the model call alone took 5.8 s) | Writes the prompt and makes the one image call | The agent using the sandbox: the application runs `normalize` and `finish` itself, through the same gateway tool with the operator key. No multi-step plan, no reaction to a tool result |
+| `script` | 4.1, 4.2 and 4.3 s; 10.9 s once, when the provider took 8 s (4 jobs) | None. No model is called | An agent. The sandbox, the gateway's tool path and the trace are still real; the prompt is the theme's text |
+
+Each further second in `loop`, and what it would cost: the two model turns before the
+edit are 4.5 s. A model twice as fast (Qwen3-1.7B) could take about 1.5 s off, at the
+risk of worse tool calls. Dropping turn 1 (the application normalises; that is most of
+`decide`) takes about 2.5 s off and with it the agent's use of the sandbox. The image
+provider's 3 s has no cheaper setting that was found; 0.26 megapixels is the documented
+minimum and was not tried.
+
+### On the big screen
+
+A clock runs from "Start" and turns green at the picture ("8.8 s to the picture"). Each
+step appears as it starts, with its time; the sandbox line says that the sandbox stood
+ready and what starting it had cost; the image line says the edit ran beside the agent.
+The photo appears when the agent calls the image tool (about 5.5 s in), so the room sees
+itself while the edit runs. This changes how the wait feels, not how long it is.
 
 ## Act 3
 
@@ -130,6 +241,69 @@ people; the owner's key, used with his permission):
   library; that is off now.
 - Not tried: `prompt_extend` on, `qwen-image-2.0-pro`, the per-workspace address, a
   larger `size`.
+
+### The people stay themselves
+
+One rule for every theme (owner, 2026-11-29): **the people stay themselves, the world
+around them changes.** Closed spacesuits, in which nobody can be told apart, are out.
+
+How it is done. A theme has a short `instruction`, which the agent is given and writes
+its prompt from, and a `detail`, which the application adds to the agent's prompt
+together with one sentence that is the same for every theme
+([`ail_demo/config.py`](ail_demo/config.py), `imaging.KEEP_PEOPLE`):
+
+> Keep every person from the photo: the same number of people, each with their own
+> face, hairstyle, skin tone, glasses, beard, body shape and clothing colours, every
+> face fully visible. Do not add or remove anyone.
+
+The screen shows the agent's prompt and, marked as added by the application, the rest.
+What must not change does not hang on how a 4B model words a sentence. A negative prompt
+goes with it (covered face, helmet on head, changed face, extra or missing people).
+
+What the provider's documentation offers for this, read on 2026-11-29
+([guide](https://help.aliyun.com/zh/model-studio/qwen-image-edit-guide),
+[API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api)): no
+identity switch or parameter. Its own examples keep a person by saying so in the prompt
+("the person perfectly keeps the facial features of the woman in the input picture",
+"do not change the buildings, vehicles or people in the photo"); `negative_prompt`
+exists for the `qwen-image-2.0` series (500 characters); `prompt_extend` is recommended
+off for detailed prompts and where latency matters, which is how it is sent; the pro
+model is described as stronger in text, realism and following the prompt, with no claim
+about faces.
+
+What was measured, **with drawn and synthetic figures only: no photo of a real person
+was used.** Two test pictures: eight plainly different drawn figures in a drawn room,
+and a photo-like picture of eight different synthetic people that the provider made
+from that drawing. 16 calls outside the cluster, then the jobs of the timing runs.
+
+| Theme, final wording | Drawn figures | Synthetic people |
+| --- | --- | --- |
+| On the Moon: "change only what is around them", own clothes, a helmet under the arm | 8 of 8 unchanged, each with a helmet | 8 of 8 recognisable (face, hair, clothes) in 4 of the 5 runs looked at, two or three of them holding a helmet; in the fifth, 6 of 8, one of them altered |
+| Flying | not run | 8 of 8 recognisable; the room unchanged; some float above the table, some barely leave the floor |
+| Ink painting | not run | 7 of 8 in each of 2 runs: one person at the edge is left out |
+
+What did worse, on the same synthetic picture:
+
+- The old Moon prompt ("turn everyone into astronauts on the moon"): on the drawing,
+  eight closed suits with the faces barely visible, the owner's objection; on the
+  synthetic picture it changed almost nothing.
+- **Asking for spacesuits with the helmets off:** six tries, three kinds of result.
+  Once nobody was in a suit; once half of them were; four times everyone was, but then
+  only 4 to 6 of the 8 people came out, with weaker likeness, twice with the helmets
+  back on (clear visors) and once with one person headless. The more of a person the
+  prompt asks to change, the less of the person is kept. That is why the
+  theme leaves the clothes alone and adds the helmet as something held.
+- "Remove the furniture": the two people standing behind the table's corners went with it.
+- `qwen-image-2.0-pro`, same prompt: every person unchanged, nobody in a suit, and 12.8 s
+  instead of 3.8 s. It keeps people best and is too slow for the show.
+- Drawn figures lose their features whenever they are redrawn in another style (hair
+  colour and length went in the spacesuit versions); the synthetic people held up better.
+
+**Real faces remain the owner's rehearsal.** Nothing here says how well a real room of
+real people comes through: these were eight figures, evenly lit, each large in the
+frame. A room photo has more people, smaller, some half hidden, and the model left
+people out once the scene changed much. Expect it to keep the front rows better than
+the back.
 
 ### Zhipu: looked at, built, and set aside
 
@@ -246,7 +420,10 @@ make verify PROFILE=local       # its stage job then goes through the provider: 
 
 The key is read from that name only. A `DASHSCOPE_API_KEY` that is in the shell for
 other tools is not picked up: using a key for this demo is a decision, made by putting
-it in `.env.local`.
+it in `.env.local`. On the owner's Mac that file holds the key since 2026-11-29, by his
+decision, in the checkout he deploys from; it is git-ignored and must stay out of git.
+Two guards: `make deploy` stops if a tracked file contains the key, and the self-check
+that CI runs fails on anything in a tracked file that has the shape of such a key.
 
 For another backend, add `AIL_IMAGE_BACKEND=ark` (or `zhipu`) and use that provider's
 key. To try a key once without the cluster (one billed call; without a key it runs the
@@ -342,5 +519,6 @@ request, the PNG through the last step and the edit view on the screen, in two j
 first attempt in 24 to 39 s (sandbox 5 to 14 s, agent 17 to 24 s, of which the image
 model 3.8 to 4.8 s), one failed on the download described under "What the calls
 showed", before the fix; at least one needed the reminder; one job is one
-trace (43 spans) with the application's "image backend: dashscope" span in it. Not observed: a photo of people, real phones
-on a network, more than one job waiting, anything over a longer time.
+trace (43 spans) with the application's "image backend: dashscope" span in it. Since the changes for speed (2026-11-29; "How fast a job is"): about 70 more
+jobs with the real provider; with the final configuration 11 in a row in 8.5 to 9.7 s. Not observed: a photo of real
+people, real phones on a network, more than one job waiting, anything over a longer time.

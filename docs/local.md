@@ -141,7 +141,7 @@ Memory, read once with the stack idle and tracing on:
 | Memory requests of all pods | 1884 Mi |
 | Memory used by all pods (`kubectl top`) | 1303 Mi |
 | `k3s-server` resident | 1.1 GiB |
-| `llama-server` resident, right after loading the model | 1.9 GiB. Minutes later, idle, macOS had paged almost all of it out |
+| `llama-server` resident, right after loading the model | 1.9 GiB. Minutes later, idle, macOS had paged almost all of it out. After 12 idle minutes its first answer was slow (4 s to read 100 tokens instead of 0.3 s); the demo application now sends it one short turn every 20 s while a runtime waits for a job |
 | OrbStack as macOS sees it | 9.2 to 10 GiB, its ceiling. This includes the other containers on this Mac and the page cache, so it is not the stack's own figure |
 
 The model answered a six-token reply through Agentgateway in 0.6 to 4.6 s, the slow
