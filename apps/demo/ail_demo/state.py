@@ -55,6 +55,7 @@ class Job:
     edit_at: int | None = None        # ms into the job at which the image model was started
     raced: int = 1                    # identical requests sent to the image provider at once
     race: list | None = None          # what became of each of them, once known
+    race_records: list = field(default_factory=list, repr=False)   # the same, with the times the trace needs
     edit_started_ns: int = 0
     spans_sent: int = 0               # how many of `spans` have been sent to the trace store
 

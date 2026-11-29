@@ -321,22 +321,33 @@ def test_azure_race_uses_the_first_picture_and_fails_only_when_every_request_has
 
         return adapters.AzureBackend(settings(tmp_path, **{**AZURE, "azure_race": 3}), transport=httpx.MockTransport(answer))
 
-    def outcomes(made):
-        return [("used" if copy["won"] else copy["outcome"]) for copy in made.copies]
+    def outcomes(copies):
+        return [("used" if copy["won"] else copy["outcome"]) for copy in copies]
 
     photo = jpeg((640, 480))
     one = backend([(0.0, refusal), (0.01, "drop"), (0.05, picture(b"THIRD"))])
-    assert asyncio.run(one.edit(photo, "fly")) == b"THIRD"
-    assert outcomes(one) == ["refused", "dropped", "used"]
+    edited, copies = asyncio.run(one.edit_raced(photo, "fly"))
+    assert edited == b"THIRD" and outcomes(copies) == ["refused", "dropped", "used"]
 
     two = backend([(0.2, picture(b"SLOW")), (0.01, picture(b"QUICK")), (0.2, picture(b"SLOW"))])
-    assert asyncio.run(two.edit(photo, "fly")) == b"QUICK"
-    assert outcomes(two) == ["cancelled", "used", "cancelled"]
+    edited, copies = asyncio.run(two.edit_raced(photo, "fly"))
+    assert edited == b"QUICK" and outcomes(copies) == ["cancelled", "used", "cancelled"]
 
     none = backend([(0.0, refusal), (0.0, "drop"), (0.01, refusal)])
-    with pytest.raises(BackendError, match=r"all 3 requests failed .2 refused, 1 dropped.: the picture was refused"):
-        asyncio.run(none.edit(photo, "fly"))
-    assert outcomes(none) == ["refused", "dropped", "refused"] and all("ms" in copy for copy in none.copies)
+    with pytest.raises(BackendError, match=r"all 3 requests failed .2 refused, 1 dropped.: the picture was refused") as failed:
+        asyncio.run(none.edit_raced(photo, "fly"))
+    copies = failed.value.copies
+    assert outcomes(copies) == ["refused", "dropped", "refused"] and all("ms" in copy for copy in copies)
+
+    # Two edits that overlap on one backend (several jobs at once): each gets its own records.
+    both = backend([(0.05, picture(b"A")), (0.2, "drop"), (0.2, "drop"), (0.0, refusal), (0.0, refusal), (0.01, picture(b"B"))])
+
+    async def overlap():
+        return await asyncio.gather(both.edit_raced(photo, "first"), both.edit_raced(photo, "second"))
+
+    (first, first_copies), (second, second_copies) = asyncio.run(overlap())
+    assert (first, outcomes(first_copies)) == (b"A", ["used", "cancelled", "cancelled"])
+    assert (second, outcomes(second_copies)) == (b"B", ["refused", "refused", "used"])
 
 
 def test_azure_opens_its_connection_ahead_and_times_the_edit(tmp_path):

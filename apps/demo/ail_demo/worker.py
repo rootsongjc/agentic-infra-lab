@@ -429,11 +429,13 @@ class Worker:
                 edited, info = await self.backend.edit_detailed(source, full)
             else:
                 try:
-                    try:
+                    if hasattr(self.backend, "edit_raced"):
+                        edited, copies = await self.backend.edit_raced(source, full)
+                        self._race_report(job, span, copies)
+                    else:
                         edited = await self.backend.edit(source, full)
-                    finally:
-                        self._race_report(job, span)
                 except Exception as exc:
+                    self._race_report(job, span, getattr(exc, "copies", []))
                     second = getattr(self.backend, "fallback", None)
                     if second is None:
                         raise
@@ -446,9 +448,9 @@ class Worker:
                     edited = await second.edit(source, full)
             job.timings["image_model"] = int((time.monotonic() - started) * 1000)
             span["end_ns"] = telemetry.now_ns()
-            phases = getattr(self.backend, "timing", None) if job.backend == self.backend.name else None
-            if phases:
-                job.timings["image_first_byte"], job.timings["image_download"] = phases["first_byte"], phases["download"]
+            used = next((c for c in job.race_records if c["won"]), None) if job.backend == self.backend.name else None
+            if used:
+                job.timings["image_first_byte"], job.timings["image_download"] = used["first_byte"], used["download"]
             if "describe_ms" in info:   # the two steps of a re-imagining, as spans of their own
                 middle = started_ns + info["describe_ms"] * 1_000_000
                 job.spans += [{"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": started_ns, "end_ns": middle,
@@ -476,11 +478,12 @@ class Worker:
             self._send_spans(job)
             self.state.publish()
 
-    def _race_report(self, job: Job, parent: dict) -> None:
+    def _race_report(self, job: Job, parent: dict, records: list[dict]) -> None:
         """What became of each request the image backend sent for this edit: one span each in
         the trace (the one that was used also with where its time went) and, when more than
         one was sent, a line on the screen saying which answered first and what the others did."""
-        copies = [c for c in getattr(self.backend, "copies", []) if "end_ns" in c]
+        copies = [c for c in records if "end_ns" in c]
+        job.race_records = copies
         if not copies:
             return
         total, said = len(copies), []

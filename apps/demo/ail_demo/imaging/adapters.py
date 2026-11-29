@@ -231,17 +231,23 @@ class AzureBackend(_Http):
             record["ms"] = (record["end_ns"] - record["start_ns"]) // 1_000_000
 
     async def edit(self, image: bytes, prompt: str) -> bytes:
-        """Sends `azure_race` identical requests at once and returns the first picture. A
-        request that is refused or dropped does not matter while another is still under way;
-        the edit fails only when all of them have. `copies` says what became of each."""
+        picture, self.copies = await self.edit_raced(image, prompt)
+        return picture
+
+    async def edit_raced(self, image: bytes, prompt: str) -> tuple[bytes, list[dict]]:
+        """Sends `azure_race` identical requests at once and returns the first picture, with
+        what became of each request. A request that is refused or dropped does not matter
+        while another is still under way; the edit fails only when all of them have, and the
+        error then carries the same records as `copies`. The records belong to this call:
+        edits that overlap (several jobs at once) do not see each other's."""
         conf = self.settings
         data = {"model": conf.azure_deployment, "prompt": prompt, "n": "1",
                 "size": azure_size(image, conf.image_pixels), "quality": conf.azure_quality, "output_format": "jpeg"}
         race = conf.azure_race
-        self.copies = [{"n": n, "outcome": "running", "won": False} for n in range(1, race + 1)]
+        copies = [{"n": n, "outcome": "running", "won": False} for n in range(1, race + 1)]
         # Alone, a dropped request is sent once more; in a race the other requests are the second try.
         tasks = {asyncio.create_task(self._one(record, image, data, tries=2 if race == 1 else 1)): record
-                 for record in self.copies}
+                 for record in copies}
         pending = set(tasks)
         try:
             while pending:
@@ -252,19 +258,23 @@ class AzureBackend(_Http):
                         record = tasks[task]
                         record["won"] = True
                         self.timing = {"first_byte": record["first_byte"], "download": record["download"]}
-                        return task.result()
-            failed = [record for record in self.copies if record.get("error")]
+                        picture = task.result()
+                        for other in pending:
+                            other.cancel()
+                        if pending:   # their records say "cancelled" before they are handed back
+                            await asyncio.gather(*pending, return_exceptions=True)
+                        return picture, copies
+            failed = [record for record in copies if record.get("error")]
             first = next((r for r in failed if r["outcome"] == "refused"), failed[0])
-            if race == 1:
-                raise BackendError(first["error"])
             counts = ", ".join(f"{sum(r['outcome'] == o for r in failed)} {o}" for o in ("refused", "dropped", "failed")
                                if any(r["outcome"] == o for r in failed))
-            raise BackendError(f"all {race} requests failed ({counts}): {first['error']}")
+            error = BackendError(first["error"] if race == 1 else f"all {race} requests failed ({counts}): {first['error']}")
+            error.copies = copies
+            raise error
         finally:
-            for task in pending:
-                task.cancel()
-            if pending:
-                await asyncio.gather(*pending, return_exceptions=True)
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
 
 
 def dashscope_size(image: bytes, pixels: int) -> str:
