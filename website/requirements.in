@@ -1,0 +1,4 @@
+# Top-level dependencies of the documentation site. requirements.txt is compiled from this
+# file (see its header); edit here, then recompile.
+mkdocs==1.6.1
+mkdocs-material==9.8.2

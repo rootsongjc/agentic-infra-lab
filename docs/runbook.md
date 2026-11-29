@@ -314,7 +314,7 @@ the application finished because the agent ran the last step in the background (
 after them; none in the 19 jobs since, 12 of those against a stand-in). Failure paths
 against a stand-in: one request refused and one dropped, the third's picture used; all
 three failing, the second provider's picture, each said on the screen and in the trace.
-`ail-image-flare` now has capacity 9. Not re-run: the 200 taps and the egress drill as
+The deployment now has capacity 9. Not re-run: the 200 taps and the egress drill as
 stage acts (the egress checks of `make verify` passed). Details:
 [`../apps/demo/README.md`](../apps/demo/README.md), "Three requests at once".
 

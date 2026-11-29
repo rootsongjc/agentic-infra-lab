@@ -2,7 +2,7 @@
 """Send one photo and one prompt to several Azure image deployments at once and compare.
 
     hack/image_compare.py PHOTO --prompt-file moon.txt --out .out/compare/run1 \\
-        gpt:ail-image-flare gpt:ail-cmp-2:quality=low flux2:ail-cmp-flux2pro:path=flux-2-pro
+        gpt:<deployment> gpt:<deployment-2>:quality=low flux2:<deployment-3>:path=flux-2-pro
 
 Each target is KIND:DEPLOYMENT[:key=value,...]. KIND says which API the deployment speaks:
   gpt    POST {endpoint}/openai/v1/images/edits, multipart (the GPT-image models, FLUX.1 Kontext)

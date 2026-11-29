@@ -147,7 +147,7 @@ class AzureBackend(_Http):
     support the 'input_fidelity' parameter") and is not sent.
     """
     name = "azure"
-    # A new connection from Beijing to the resource (East US 2) costs about a second before
+    # A new connection from Beijing to the resource (eastern United States) costs about a second before
     # the first byte is sent, and the answer then comes down a cold connection. So one
     # connection is kept, opened when a job starts (warm) and used by its edit some seconds later.
     KEEP_ALIVE = 120.0
