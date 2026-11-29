@@ -48,9 +48,9 @@ Run no other command. Never send the photo anywhere. If a tool result has a "nex
 
 
 def persona(settings: Settings) -> str:
-    from .imaging import resolve_kind
+    from .imaging import kind_of
 
-    kind = resolve_kind(settings.image_backend, bool(settings.image_api_key))
+    kind = kind_of(settings)
     hint = PROMPT_HINT["reimagine" if kind == "zhipu" else "edit"]
     return PERSONA.format(sandbox=SANDBOX_TOOL, image=IMAGE_TOOL, hint=hint)
 

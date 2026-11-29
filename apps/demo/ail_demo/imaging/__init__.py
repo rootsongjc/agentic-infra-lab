@@ -40,29 +40,42 @@ KEEP_PEOPLE = ("Keep every person from the photo: the same number of people, eac
 # For providers that take a negative prompt (Alibaba's qwen-image-2.0 series does).
 AVOID = "covered face, helmet on head, closed visor, mask, changed face, changed hairstyle, extra people, missing people"
 
-# Owner decision, 2026-11-29: Alibaba Model Studio (Bailian), which edits the photo itself,
-# is the provider used when a key is present. (Zhipu was chosen for a few hours before
-# that and set aside: its image API takes no input image. It stays selectable.)
-DEFAULT_PROVIDER = "dashscope"
+# Owner decisions, 2026-11-29. First Alibaba Model Studio (Bailian), which edits the photo
+# itself (Zhipu was chosen for a few hours before that and set aside: its image API takes
+# no input image). Then, the same day, Azure (gpt-image-2.5) on the account of the owner's
+# company, because Bailian is billed to him. Azure runs when its settings are present;
+# Bailian is what runs without them, and what steps in when Azure refuses or fails.
+DEFAULT_PROVIDER = "azure"
+SECOND_PROVIDER = "dashscope"
 
 
-def resolve_kind(configured: str, has_key: bool) -> str:
-    """Which backend runs. Nothing configured: the default provider if there is a key,
-    otherwise the stub. Without a key the stub runs whatever was configured (except
-    `gateway`, where the gateway holds the key)."""
-    kind = configured or (DEFAULT_PROVIDER if has_key else "stub")
+def resolve_kind(configured: str, has_key: bool, has_azure: bool = False) -> str:
+    """Which backend runs. Nothing configured: Azure if its settings are present, else
+    Model Studio if there is a key, else the stub. A backend whose credentials are
+    missing is never called: the stub runs instead (except `gateway`, where the gateway
+    holds the key)."""
+    kind = configured or (DEFAULT_PROVIDER if has_azure else SECOND_PROVIDER if has_key else "stub")
+    if kind == "azure":
+        return "azure" if has_azure else "stub"
     if kind != "gateway" and not has_key:
         return "stub"
     return kind
+
+
+def kind_of(settings: Settings) -> str:
+    return resolve_kind(settings.image_backend, bool(settings.image_api_key), settings.has_azure)
 
 
 def make_backend(settings: Settings) -> ImageBackend:
     from . import adapters, stub, zhipu
 
     known = {**adapters.ADAPTERS, "zhipu": zhipu.ZhipuBackend}
-    kind = resolve_kind(settings.image_backend, bool(settings.image_api_key))
+    kind = kind_of(settings)
     if kind == "stub":
         return stub.StubBackend(requested=settings.image_backend or "stub")
     if kind not in known:
         raise ValueError(f"unknown AIL_IMAGE_BACKEND '{kind}' (expected: stub, {', '.join(sorted(known))})")
-    return known[kind](settings)
+    backend = known[kind](settings)
+    if kind == "azure" and settings.image_api_key and settings.image_fallback:
+        backend.fallback = known[SECOND_PROVIDER](settings)   # used by the worker, which says so on the screen
+    return backend

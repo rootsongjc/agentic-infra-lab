@@ -116,6 +116,70 @@ class GatewayBackend(_Http):
             return await self._fetch(client, body["data"][0])
 
 
+def azure_size(image: bytes, pixels: int) -> str:
+    """`size` for an Azure GPT-image deployment: the photo's own shape, both sides multiples
+    of 16, at least 655,360 pixels in total (the documented minimum for an arbitrary size;
+    1008x672 was accepted by gpt-image-2.5-flare on 2026-11-29), aspect ratio within 3:1."""
+    import io
+    import math
+
+    from PIL import Image
+
+    width, height = Image.open(io.BytesIO(image)).size
+    ratio = min(max(width / height, 1 / 3), 3)
+    pixels = min(max(pixels, 655_360), 8_294_400)
+    h = math.ceil(math.sqrt(pixels / ratio) / 16) * 16
+    w = math.ceil(h * ratio / 16) * 16
+    return f"{w}x{h}"
+
+
+class AzureBackend(_Http):
+    """Azure, a GPT-image deployment (the owner's choice since 2026-11-29: gpt-image-2.5-flare).
+
+    Read against the official reference and how-to on 2026-11-29 and then called:
+    POST {endpoint}/openai/v1/images/edits, multipart form data, `api-key` header, `model`
+    is the deployment's name; the answer carries the picture as base64. A picture the
+    service's safety system rejects comes back as HTTP 400 with code `moderation_blocked`
+    (seen: a synthetic group picture with child-like figures, rejected at the output stage).
+    `input_fidelity`, documented for edits, is refused by gpt-image-2.5-flare ("does not
+    support the 'input_fidelity' parameter") and is not sent.
+    """
+    name = "azure"
+
+    async def edit(self, image: bytes, prompt: str) -> bytes:
+        conf = self.settings
+        data = {"model": conf.azure_deployment, "prompt": prompt, "n": "1",
+                "size": azure_size(image, conf.image_pixels), "quality": conf.azure_quality, "output_format": "jpeg"}
+        url = conf.azure_endpoint + "/openai/v1/images/edits"
+        async with self._client() as client:
+            response = None
+            for attempt in (1, 2):
+                try:
+                    response = await client.post(url, data=data, files={"image": ("photo.jpg", image, "image/jpeg")},
+                                                 headers={"api-key": conf.azure_key})
+                    break
+                except httpx.TransportError as exc:
+                    # Seen from this Mac: the connection dropped with no answer, 2 times in 13.
+                    # One more try; whether the dropped request was billed is not known.
+                    if attempt == 2:
+                        raise BackendError(f"no answer from the image provider, twice: {type(exc).__name__}") from exc
+            try:
+                body = response.json()
+            except ValueError as exc:
+                raise BackendError(f"image provider answered HTTP {response.status_code} without JSON") from exc
+            if response.status_code >= 400:
+                error = body.get("error") or {}
+                if error.get("code") == "moderation_blocked":
+                    stage = (error.get("moderation_details") or {}).get("moderation_stage", "?")
+                    raise BackendError(f"the picture was refused by the provider's safety system (stage: {stage})")
+                raise BackendError(f"image provider answered HTTP {response.status_code}: "
+                                   f"{error.get('code', '')} {str(error.get('message', ''))[:160]}")
+            try:
+                return base64.b64decode(body["data"][0]["b64_json"])
+            except (KeyError, IndexError, TypeError) as exc:
+                raise BackendError("image provider returned no image") from exc
+
+
 def dashscope_size(image: bytes, pixels: int) -> str:
     """`size` for qwen-image-2.0: about `pixels` in total (the documented range is 512*512
     to 2048*2048), in the photo's own shape, both sides multiples of 16."""
@@ -208,4 +272,4 @@ class BflBackend(_Http):
         raise BackendError("image provider did not finish in time")
 
 
-ADAPTERS = {"gateway": GatewayBackend, "dashscope": DashScopeBackend, "ark": ArkBackend, "bfl": BflBackend}
+ADAPTERS = {"azure": AzureBackend, "gateway": GatewayBackend, "dashscope": DashScopeBackend, "ark": ArkBackend, "bfl": BflBackend}

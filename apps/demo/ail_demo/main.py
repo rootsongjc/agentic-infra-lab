@@ -54,8 +54,9 @@ async def serve() -> None:
     tele = Telemetry(settings)
     worker = Worker(settings, state, backend, tele)
     log = logging.getLogger("ail")
-    log.info("image backend: %s, mode %s (%s)", backend.name, backend.mode,
-             "real provider" if backend.real else "STUB, no image model")
+    log.info("image backend: %s, mode %s (%s)%s", backend.name, backend.mode,
+             "real provider" if backend.real else "STUB, no image model",
+             f"; if it refuses or fails: {backend.fallback.name}" if getattr(backend, "fallback", None) else "")
     log.info("jobs at once: %d; audience uploads: %s; tracing: %s", settings.max_concurrent_jobs,
              settings.audience_uploads, "on" if settings.jaeger_url else "off")
     servers = [uvicorn.Server(uvicorn.Config(web.build(settings, state, worker, tele), host="0.0.0.0", port=8080, log_level="warning")),

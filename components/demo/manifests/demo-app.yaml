@@ -70,6 +70,10 @@ spec:
             # a deliberate, temporary deviation from "the gateway holds the provider's key"
             # (owner decision, 2026-11-29; docs/design.md, section 10).
             - {name: AIL_IMAGE_BACKEND, valueFrom: {secretKeyRef: {name: demo-app, key: image-backend}}}
+            - {name: AZURE_IMAGE_ENDPOINT, valueFrom: {secretKeyRef: {name: demo-app, key: azure-endpoint, optional: true}}}
+            - {name: AZURE_IMAGE_DEPLOYMENT, valueFrom: {secretKeyRef: {name: demo-app, key: azure-deployment, optional: true}}}
+            - {name: AZURE_IMAGE_KEY, valueFrom: {secretKeyRef: {name: demo-app, key: azure-key, optional: true}}}
+            - {name: AIL_IMAGE_FALLBACK, valueFrom: {secretKeyRef: {name: demo-app, key: image-fallback, optional: true}}}
             - {name: IMAGE_API_KEY, valueFrom: {secretKeyRef: {name: demo-app, key: image-api-key, optional: true}}}
             - {name: AIL_IMAGE_MODEL, valueFrom: {secretKeyRef: {name: demo-app, key: image-model, optional: true}}}
             - {name: AIL_IMAGE_BASE_URL, valueFrom: {secretKeyRef: {name: demo-app, key: image-base-url, optional: true}}}
