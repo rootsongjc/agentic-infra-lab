@@ -514,7 +514,7 @@ source_hash: 0996ec9fc0bb6652
 | Q10 | The kagent chart creates the model API key Secret itself when both `providers.openAI.apiKey` and `apiKeySecretRef` are set, so the placeholder key the CLI passes becomes the Secret `kagent-openai` | `templates/modelconfig-secret.yaml` of the chart `kagent` 1.0.1; in the probe the Secret held the placeholder | Verified by local probe |
 | Q11 | On the real two-node cluster the taint keeps the node agent off `gpu-0` while HAMi's scheduler, its device plugin and the GPU workloads go on working with it | Not run: no GPU node and no HAMi in any probe. Q3 is one node | Unknown |
 
-## Unknown 列表
+## Unknown 列表 { #unknowns }
 
 这里的每一项都需要一次真实的运行才能了结。没有一项妨碍编写自动化；其中有几项是 [`design.md`](design.md) 里的回退触发条件。
 
