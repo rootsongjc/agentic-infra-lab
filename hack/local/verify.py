@@ -272,14 +272,12 @@ def check_demo_job(kube: Kube):
     if not kube.json("-n", "demo", "get", "deployments").get("items"):
         return "SKIP", "the demo application is not deployed"
     token = kube.secret("demo", "demo-app", "presenter-token")
-    buffer = io.BytesIO()
-    Image.radial_gradient("L").convert("RGB").resize((1024, 768)).save(buffer, "JPEG")   # a test card, never a person
     with kube.forward("inference", "svc/inference-gateway", 8080) as port:
         import httpx
         with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=30,
                           cookies={"ail_presenter": token}) as client:
             health = client.get("/healthz").json()
-            client.post("/api/control/photo", files={"photo": ("card.jpg", buffer.getvalue(), "image/jpeg")}).raise_for_status()
+            client.post("/api/control/testcard").raise_for_status()   # a drawn room with drawn figures
             started = time.time()
             client.post("/api/control/start", json={"theme": "fly"}).raise_for_status()
             job: dict = {}
@@ -297,6 +295,10 @@ def check_demo_job(kube: Kube):
     backend = {"stub": "STUB image backend, no image model",
                "reimagine": f"{health['image_backend']}: a re-imagining from a description, not an edit",
                "edit": f"{health['image_backend']}: an image model edited the picture"}[health.get("image_backend_mode", "stub")]
+    if job.get("backend") and job["backend"] != health["image_backend"]:
+        # The configured provider refused the picture or failed, and the second one edited it.
+        return "FAIL", (f"{health['image_backend']} did not edit the test card; {job['backend']} did instead "
+                        f"(the job's steps say why). Done in {time.time() - started:.0f} s")
     return (f"done in {time.time() - started:.0f} s; agent calls: {', '.join(tools)}; attempts {job['attempts']}; "
             f"last step by the {job['finished_by']}; {backend}")
 

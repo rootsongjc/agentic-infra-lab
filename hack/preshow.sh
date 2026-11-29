@@ -75,18 +75,11 @@ sys.exit(1 if bad else 0)
 PY
 
 if [ "$JOB" = "--job" ]; then
-  card="$(mktemp).jpg"
-  python3 - "$card" <<'PY'
-import base64, sys
-# A 16x16 grey JPEG: a test card, never a photo of a person.
-open(sys.argv[1], "wb").write(base64.b64decode(
-    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/"
-    "wAALCAAQABABAREA/8QAFwAAAwEAAAAAAAAAAAAAAAAAAAECA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8Af//Z"))
-PY
   # Both requests must succeed, and the job waited for is the one this run started: an
   # older finished job must not pass for it.
   begun=$(date +%s)
-  if ! call --fail -o /dev/null -F "photo=@$card" "$BASE/api/control/photo" 2>/dev/null; then
+  # The test card is drawn by the application: a room with drawn figures, nobody real.
+  if ! call --fail -o /dev/null -X POST "$BASE/api/control/testcard" 2>/dev/null; then
     say FAIL "stage job" "the test card was not accepted"
   elif ! started_state="$(call --fail -H 'content-type: application/json' -d '{"theme":"fly"}' "$BASE/api/control/start" 2>/dev/null)"; then
     say FAIL "stage job" "the job was not accepted (queue full, or a limit)"
@@ -98,10 +91,18 @@ PY
       [ "$status" = done ] || [ "$status" = failed ] && break
       sleep 2
     done
-    [ "$status" = done ] && say PASS "stage job" "job $job_id done in $(( $(date +%s) - begun )) s" \
-      || say FAIL "stage job" "job ${job_id:-not created}: $status after $(( $(date +%s) - begun )) s"
+    # Who edited the picture: the configured provider, or the second one after the first refused or failed.
+    edited_by="$(T=10 call "$BASE/api/jobs/$job_id" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("backend",""))' 2>/dev/null || true)"
+    configured="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("image_backend",""))' "$report" 2>/dev/null || true)"
+    if [ "$status" != done ]; then
+      say FAIL "stage job" "job ${job_id:-not created}: $status after $(( $(date +%s) - begun )) s"
+    elif [ -n "$edited_by" ] && [ "$edited_by" != "$configured" ]; then
+      say FAIL "stage job" "job $job_id done in $(( $(date +%s) - begun )) s, but $configured did not edit the test card: $edited_by did instead"
+    else
+      say PASS "stage job" "job $job_id done in $(( $(date +%s) - begun )) s, edited by ${edited_by:-?}"
+    fi
   fi
-  call -o /dev/null -X POST "$BASE/api/control/purge"; rm -f "$card"
+  call -o /dev/null -X POST "$BASE/api/control/purge"
 fi
 [ "$fail" = 0 ] && echo "GO" || echo "NO-GO"
 exit "$fail"
