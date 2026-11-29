@@ -303,6 +303,29 @@ def test_azure_sends_the_documented_edit_request_and_reports_a_refusal(tmp_path)
     assert len(calls) == 2
 
 
+def test_azure_opens_its_connection_ahead_and_times_the_edit(tmp_path):
+    seen = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path))
+        if request.method == "GET":
+            raise httpx.ConnectError("no route")   # warming that fails must not fail anything
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(b"EDITED").decode()}]})
+
+    backend = adapters.AzureBackend(settings(tmp_path, **AZURE), transport=httpx.MockTransport(answer))
+
+    async def job() -> bytes:
+        await backend.warm()
+        kept = backend._keep()
+        edited = await backend.edit(jpeg((640, 480)), "fly")
+        assert backend._keep() is kept     # one client, so the edit can use the connection warm() opened
+        return edited
+
+    assert asyncio.run(job()) == b"EDITED"
+    assert seen == [("GET", "/openai/v1/models"), ("POST", "/openai/v1/images/edits")]
+    assert set(backend.timing) == {"first_byte", "download"}
+
+
 def test_azure_is_the_default_and_bailian_stands_behind_it(tmp_path):
     both = make_backend(settings(tmp_path, image_api_key="k", **AZURE))
     assert both.name == "azure" and both.mode == "edit" and both.fallback.name == "dashscope"

@@ -36,7 +36,7 @@ class BackendError(RuntimeError):
 # features of the person in the input picture", "do not change the people in the photo").
 KEEP_PEOPLE = ("Keep every person from the photo: the same number of people, each with their own face, hairstyle, "
                "skin tone, glasses, beard, body shape and clothing colours, every face fully visible. "
-               "Do not add or remove anyone.")
+               "Do not add or remove anyone. Keep any banner or sign the people hold, with its text unchanged.")
 # For providers that take a negative prompt (Alibaba's qwen-image-2.0 series does).
 AVOID = "covered face, helmet on head, closed visor, mask, changed face, changed hairstyle, extra people, missing people"
 

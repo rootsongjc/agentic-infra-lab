@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 
 import httpx
 
@@ -145,39 +146,67 @@ class AzureBackend(_Http):
     support the 'input_fidelity' parameter") and is not sent.
     """
     name = "azure"
+    # A new connection from Beijing to the resource (East US 2) costs about a second before
+    # the first byte is sent, and the answer then comes down a cold connection. So one
+    # connection is kept, opened when a job starts (warm) and used by its edit some seconds later.
+    KEEP_ALIVE = 120.0
+
+    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        super().__init__(settings, transport)
+        self._kept: httpx.AsyncClient | None = None
+        self.timing: dict[str, int] = {}   # of the last edit, in ms: sent, first_byte, download
+
+    def _keep(self) -> httpx.AsyncClient:
+        if self._kept is None or self._kept.is_closed:
+            self._kept = httpx.AsyncClient(timeout=self.timeout, transport=self._transport, trust_env=False,
+                                           limits=httpx.Limits(max_keepalive_connections=2, keepalive_expiry=self.KEEP_ALIVE))
+        return self._kept
+
+    async def warm(self) -> None:
+        """Opens the connection with a request that is not billed (the list of models)."""
+        try:
+            await self._keep().get(self.settings.azure_endpoint + "/openai/v1/models",
+                                   headers={"api-key": self.settings.azure_key}, timeout=8.0)
+        except httpx.HTTPError:
+            pass   # the edit opens its own connection then
 
     async def edit(self, image: bytes, prompt: str) -> bytes:
+        import time
+
         conf = self.settings
         data = {"model": conf.azure_deployment, "prompt": prompt, "n": "1",
                 "size": azure_size(image, conf.image_pixels), "quality": conf.azure_quality, "output_format": "jpeg"}
         url = conf.azure_endpoint + "/openai/v1/images/edits"
-        async with self._client() as client:
-            response = None
-            for attempt in (1, 2):
-                try:
-                    response = await client.post(url, data=data, files={"image": ("photo.jpg", image, "image/jpeg")},
-                                                 headers={"api-key": conf.azure_key})
-                    break
-                except httpx.TransportError as exc:
-                    # Seen from this Mac: the connection dropped with no answer, 2 times in 13.
-                    # One more try; whether the dropped request was billed is not known.
-                    if attempt == 2:
-                        raise BackendError(f"no answer from the image provider, twice: {type(exc).__name__}") from exc
+        client, status, raw = self._keep(), 0, b""
+        for attempt in (1, 2):
+            started = time.monotonic()
             try:
-                body = response.json()
-            except ValueError as exc:
-                raise BackendError(f"image provider answered HTTP {response.status_code} without JSON") from exc
-            if response.status_code >= 400:
-                error = body.get("error") or {}
-                if error.get("code") == "moderation_blocked":
-                    stage = (error.get("moderation_details") or {}).get("moderation_stage", "?")
-                    raise BackendError(f"the picture was refused by the provider's safety system (stage: {stage})")
-                raise BackendError(f"image provider answered HTTP {response.status_code}: "
-                                   f"{error.get('code', '')} {str(error.get('message', ''))[:160]}")
-            try:
-                return base64.b64decode(body["data"][0]["b64_json"])
-            except (KeyError, IndexError, TypeError) as exc:
-                raise BackendError("image provider returned no image") from exc
+                async with client.stream("POST", url, data=data, files={"image": ("photo.jpg", image, "image/jpeg")},
+                                         headers={"api-key": conf.azure_key}) as response:
+                    first = time.monotonic()
+                    status, raw = response.status_code, await response.aread()
+                self.timing = {"first_byte": int((first - started) * 1000), "download": int((time.monotonic() - first) * 1000)}
+                break
+            except httpx.TransportError as exc:
+                # Seen from this Mac: the connection dropped with no answer, 2 times in 13.
+                # One more try; whether the dropped request was billed is not known.
+                if attempt == 2:
+                    raise BackendError(f"no answer from the image provider, twice: {type(exc).__name__}") from exc
+        try:
+            body = json.loads(raw)
+        except ValueError as exc:
+            raise BackendError(f"image provider answered HTTP {status} without JSON") from exc
+        if status >= 400:
+            error = body.get("error") or {}
+            if error.get("code") == "moderation_blocked":
+                stage = (error.get("moderation_details") or {}).get("moderation_stage", "?")
+                raise BackendError(f"the picture was refused by the provider's safety system (stage: {stage})")
+            raise BackendError(f"image provider answered HTTP {status}: "
+                               f"{error.get('code', '')} {str(error.get('message', ''))[:160]}")
+        try:
+            return base64.b64decode(body["data"][0]["b64_json"])
+        except (KeyError, IndexError, TypeError) as exc:
+            raise BackendError("image provider returned no image") from exc
 
 
 def dashscope_size(image: bytes, pixels: int) -> str:

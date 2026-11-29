@@ -207,6 +207,9 @@ class Worker:
             self.sandboxes[job.id] = box
             await self._prepare(job, box, ready)
 
+        if hasattr(self.backend, "warm"):
+            # The connection to the image provider is opened now; the edit uses it seconds later.
+            self._warming = asyncio.create_task(self.backend.warm())   # kept, so the task is not collected
         try:
             await self._stage(job, "sandbox", take_and_fill)
             watcher = asyncio.create_task(self._watch(job, box))
@@ -428,6 +431,14 @@ class Worker:
                     edited = await second.edit(source, full)
             job.timings["image_model"] = int((time.monotonic() - started) * 1000)
             span["end_ns"] = telemetry.now_ns()
+            phases = getattr(self.backend, "timing", None) if job.backend == self.backend.name else None
+            if phases:   # where the provider's time went: its own work, then the picture coming down
+                middle = span["end_ns"] - phases["download"] * 1_000_000
+                job.spans += [{"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": middle - phases["first_byte"] * 1_000_000,
+                               "end_ns": middle, "name": "image provider: upload and processing, to the first byte"},
+                              {"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": middle,
+                               "end_ns": span["end_ns"], "name": "image provider: download"}]
+                job.timings["image_first_byte"], job.timings["image_download"] = phases["first_byte"], phases["download"]
             if "describe_ms" in info:   # the two steps of a re-imagining, as spans of their own
                 middle = started_ns + info["describe_ms"] * 1_000_000
                 job.spans += [{"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": started_ns, "end_ns": middle,
