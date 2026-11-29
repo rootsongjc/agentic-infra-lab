@@ -99,6 +99,15 @@ forbidden:
   - '[a-z0-9._%+-]+@[a-z0-9-]+\.(com|cn|io|net|org|dev|me)\b'
   # The owner's group photo.
   - "group photo the owner|owner's group photo|45[- ](people|person)"
+  # The same kinds in Chinese. The Chinese pages are translations of the public text and
+  # hold none of this; these patterns are the net under that.
+  - '资源组'
+  - '负责人(所在)?的?公司|(他|其)(所在)?的?公司|公司的?(账号|账户|帐号|帐户|订阅|资源|名下)'
+  - '(价格|费用|花费)(无所谓|不重要|不是问题)|不(在乎|计较|考虑)(价格|费用|成本)'
+  - '(由|向)负责人(本人|自己|个人)?(付费|支付|承担|出钱|计费|收费)|负责人(本人|自己|个人)(付费|支付|承担|出钱)|花了他|自掏腰包'
+  - '尾网|家里|家中|在家|住处|住所|家用宽带|家庭(网络|宽带|路由)'
+  - '负责人(部署|发布)(时)?(所)?用的(检出|仓库|目录)'
+  - '(合影|合照).{0,12}负责人|负责人.{0,12}(合影|合照)|45 ?(人|位|个人)'
   # Markers that should be gone.
   - 'internal:(start|end)'
   # The shapes of provider keys, as in hack/local/selfcheck.sh.

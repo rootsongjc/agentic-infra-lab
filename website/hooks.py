@@ -1,6 +1,6 @@
 """MkDocs hooks of the documentation site.
 
-Three jobs:
+Four jobs:
 
 0. Files. Under docs_dir only Markdown pages and the stylesheet are published. The
    pinned Mermaid bundle (website/fetch-mermaid.sh) is added and loaded on the pages
@@ -11,6 +11,11 @@ Three jobs:
    pointed at the file on GitHub; a link to a directory that has a README page is pointed
    at that page. A link whose target does not exist in the repository is left alone, so
    that `mkdocs build --strict` reports it.
+
+3. Languages. English at the root, Chinese under /zh/ (the i18n plugin; page.zh.md is the
+   translation of page.md). A translation takes its H1 from the title in its front
+   matter. A page without a translation is shown in English under /zh/, with a note, and
+   is left out of the search index so that nothing is found twice.
 
 2. Audience. The build is "public" unless DOCS_AUDIENCE=internal. A public build applies
    website/public.yml: pages are left out; passages between `<!-- internal:start -->`
@@ -23,6 +28,7 @@ Three jobs:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import posixpath
@@ -32,6 +38,7 @@ from pathlib import Path
 
 import yaml
 from mkdocs.exceptions import PluginError
+from mkdocs.plugins import event_priority
 from mkdocs.structure.files import File
 
 log = logging.getLogger("mkdocs.hooks.ail")
@@ -75,33 +82,56 @@ def _prune(nav, excluded):
     return kept
 
 
+def _language(config) -> tuple[str, str]:
+    """(language being built, default language). The i18n plugin builds one after the other."""
+    plugin = config.plugins.get("i18n")
+    if not plugin:
+        return "en", "en"
+    default = next((l.locale for l in plugin.config.languages if l.default), "en")
+    return getattr(plugin, "current_language", None) or default, default
+
+
+def _source(src_uri: str) -> str:
+    """docs/page.zh.md is the translation of docs/page.md."""
+    return re.sub(r"\.[a-z]{2}(-[A-Za-z]+)?\.md$", ".md", src_uri)
+
+
 def on_config(config):
-    audience = _audience()
-    rules = yaml.safe_load(RULES_FILE.read_text(encoding="utf-8")) or {}
-    public = audience == "public"
-    _state.update(
-        public=public,
-        excluded=set(rules.get("exclude_pages") or []) if public else set(),
-        replacements=[
-            {"pattern": _flexible(r["match"]), "with": r["with"], "match": r["match"], "hits": 0}
-            for r in (rules.get("replace") or [])
-        ] if public else [],
-        forbidden=[re.compile(p, re.IGNORECASE) for p in (rules.get("forbidden") or [])] if public else [],
-        drop_rows=[{"text": t, "hits": 0} for t in (rules.get("drop_rows") or [])] if public else [],
-        internal_blocks=0,
-        repo_url=config.repo_url.rstrip("/"),
-        repo_links=(not public) or bool(rules.get("repository_links")),
-    )
+    # The i18n plugin runs one whole build per language, the second inside the first's
+    # post-build step, on this same config object. The rules and their counters are set
+    # up once; the checks at the end run once, after the last language (on_post_build).
+    _state["depth"] = _state.get("depth", 0) + 1
+    if _state["depth"] == 1:
+        audience = _audience()
+        rules = yaml.safe_load(RULES_FILE.read_text(encoding="utf-8")) or {}
+        public = audience == "public"
+        _state.update(
+            audience=audience,
+            public=public,
+            excluded=set(rules.get("exclude_pages") or []) if public else set(),
+            replacements=[
+                {"pattern": _flexible(r["match"]), "with": r["with"], "match": r["match"], "hits": 0}
+                for r in (rules.get("replace") or [])
+            ] if public else [],
+            forbidden=[re.compile(p, re.IGNORECASE) for p in (rules.get("forbidden") or [])] if public else [],
+            drop_rows=[{"text": t, "hits": 0} for t in (rules.get("drop_rows") or [])] if public else [],
+            internal_blocks=0,
+            fallbacks=set(),
+            repo_url=config.repo_url.rstrip("/"),
+            repo_links=(not public) or bool(rules.get("repository_links")),
+        )
+        if not _state["repo_links"]:
+            _state["forbidden"].append(re.compile(re.escape(_state["repo_url"].split("://", 1)[1])))
+        for page in _state["excluded"]:
+            if not (ROOT / page).is_file():
+                raise PluginError(f"{RULES_FILE.name}: exclude_pages names {page}, which does not exist")
     if not _state["repo_links"]:
         config.repo_url = None  # no link to the repository in the header either
-        _state["forbidden"].append(re.compile(re.escape(_state["repo_url"].split("://", 1)[1])))
-    for page in _state["excluded"]:
-        if not (ROOT / page).is_file():
-            raise PluginError(f"{RULES_FILE.name}: exclude_pages names {page}, which does not exist")
     if config.nav:
         config.nav = _prune(config.nav, _state["excluded"])
-    config.extra["audience"] = audience
-    log.info("audience: %s (%d pages left out)", audience, len(_state["excluded"]))
+    config.extra["audience"] = _state["audience"]
+    log.info("audience: %s, language: %s (%d pages left out)", _state["audience"],
+             _language(config)[0], len(_state["excluded"]))
     return config
 
 
@@ -113,7 +143,7 @@ def on_files(files, config):
         if not Path(file.abs_src_path or "").is_relative_to(docs_dir):
             continue  # the theme's and the plugins' own files
         keep = file.is_documentation_page() or file.src_uri.startswith("stylesheets/")
-        if not keep or file.src_uri in _state["excluded"]:
+        if not keep or _source(file.src_uri) in _state["excluded"]:
             files.remove(file)
     _state["pages"] = {f.src_uri for f in files.documentation_pages()}
     _state["mermaid"] = MERMAID_SRC.is_file()
@@ -200,7 +230,33 @@ def _public_markdown(markdown: str, page) -> str:
     return "\n".join(lines)
 
 
+FALLBACK_NOTE = {
+    "zh": '!!! note "此页尚未翻译"\n    下面是英文原文。\n',
+}
+
+
+def _fallback_note(markdown: str, page, config) -> str:
+    """A page shown in English in another language's edition says so, under its title."""
+    language, default = _language(config)
+    if language == default or _source(page.file.src_uri) != page.file.src_uri:
+        return markdown
+    _state["fallbacks"].add(page.file.dest_uri.removesuffix("index.html"))
+    note = "\n" + FALLBACK_NOTE.get(language, '!!! note "Not translated yet"\n') + "\n"
+    head, title, rest = markdown.partition("\n") if markdown.startswith("# ") else ("", "", markdown)
+    return head + title + note + rest
+
+
+def _title_heading(markdown: str, page) -> str:
+    """A translation has its title in the front matter and starts at H2; the page gets its H1 from there."""
+    title = page.meta.get("title")
+    if _source(page.file.src_uri) == page.file.src_uri or not title or re.search(r"^# ", markdown, re.MULTILINE):
+        return markdown
+    return f"# {title}\n\n{markdown}"
+
+
 def on_page_markdown(markdown, page, config, files):
+    markdown = _title_heading(markdown, page)
+    markdown = _fallback_note(markdown, page, config)
     if _state["public"]:
         markdown = _public_markdown(markdown, page)
     for rule in _state["replacements"]:
@@ -251,7 +307,19 @@ def on_post_page(output, page, config):
     return output
 
 
+@event_priority(-100)  # after the i18n plugin, whose post-build step builds the other languages
 def on_post_build(config):
+    _state["depth"] -= 1
+    if _state["depth"] > 0:
+        return  # an inner build, of one more language; the checks follow the last one
+    if _state["fallbacks"]:
+        # Those pages are copies of the English ones: the search would find everything twice.
+        index = Path(config.site_dir) / "search" / "search_index.json"
+        data = json.loads(index.read_text(encoding="utf-8"))
+        data["docs"] = [d for d in data["docs"] if d["location"].split("#")[0] not in _state["fallbacks"]]
+        index.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        log.info("%d page(s) of another language's edition are shown in English, with a note, "
+                 "and left out of the search", len(_state["fallbacks"]))
     if not _state["public"]:
         return
     stale = [r["match"] for r in _state["replacements"] if not r["hits"]]

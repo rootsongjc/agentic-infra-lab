@@ -82,10 +82,14 @@ def main() -> int:
     for path in files:
         rel = path.relative_to(args.site).as_posix()
         problems += search(rel, path.read_text(encoding="utf-8", errors="replace"), pats)
+    languages = [""] + sorted(
+        d.name + "/" for d in args.site.iterdir()
+        if d.is_dir() and re.fullmatch(r"[a-z]{2}(-[A-Za-z]+)?", d.name) and (d / "index.html").is_file())
+    excluded = [language + page for language in languages for page in excluded]
     for page in excluded:
         if (args.site / page).exists():
             problems.append(f"{page}: is excluded from a public build but was built")
-    print(f"{args.site}: {len(files)} text files, {len(pats)} patterns, "
+    print(f"{args.site}: {len(files)} text files in {len(languages)} language(s), {len(pats)} patterns, "
           f"{len(excluded)} excluded page(s) absent" if not problems else f"{args.site}: PROBLEMS")
 
     for base in args.live:

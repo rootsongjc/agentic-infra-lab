@@ -272,7 +272,7 @@ The demo application is in [`apps/demo/`](apps/demo/). The camera tool is not wr
 | Real validation (servers, GPU, a running cloud cluster) | Not started |
 | Infrastructure automation (`provision` to `destroy`), harness configuration | Local: implemented, without PowerContext. Cloud and the harness configuration: planned |
 | Demo application | A first version: Act 1 and Act 3 run end to end in the Local option, on localhost ([`apps/demo`](apps/demo/), [`docs/runbook.md`](docs/runbook.md)). The image step is on Azure (`gpt-image-2.5-flare`): each edit sends three identical requests at once and uses the first picture, and Alibaba Model Studio (Bailian) steps in when all three are refused or fail; without credentials a stub runs. A stage job took 17.5 to 21 s (eight jobs, median 18.4 s; 2026-11-29, an idle Mac, a synthetic test picture). Not done: a rehearsal with a photo of real people, any run from outside the Mac, memory |
-| Documentation site | The public edition of these documents, built by `make docs` and published by hand with `make docs-publish` ([`website/README.md`](website/README.md)) |
+| Documentation site | The public edition of these documents, in English and partly in Chinese, built by `make docs` and published by hand with `make docs-publish` ([`website/README.md`](website/README.md)) |
 | Camera tool, experiments, dashboards | Planned |
 
 The phases are described in [`docs/roadmap.md`](docs/roadmap.md).

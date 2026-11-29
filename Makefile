@@ -29,7 +29,7 @@ DOCS_ADDR ?= 127.0.0.1:8000
 DOCS_ENV := DOCS_AUDIENCE=$(DOCS_AUDIENCE) NO_MKDOCS_2_WARNING=1
 
 .DEFAULT_GOAL := help
-.PHONY: help virtual-test deploy-kagent docs docs-serve docs-publish $(STUB_TARGETS)
+.PHONY: help virtual-test deploy-kagent docs docs-serve docs-i18n docs-publish $(STUB_TARGETS)
 
 help:
 	@echo "Agentic Infra Lab (implemented: virtual-test; docs; PROFILE=local provision to destroy; deploy-kagent)"
@@ -46,6 +46,8 @@ help:
 	@echo "               fails). Public build by default; DOCS_AUDIENCE=internal builds"
 	@echo "               every document as it is. See website/README.md."
 	@echo "  docs-serve   Serve the site on http://$(DOCS_ADDR) and rebuild on change"
+	@echo "  docs-i18n    Which pages have a Chinese translation, and which translations are"
+	@echo "               behind their English source (a warning, not a failure)"
 	@echo "  docs-publish PUBLISHES. Builds the public site from main (not from the working"
 	@echo "               tree), searches it, uploads it to Cloudflare Pages with this"
 	@echo "               machine's wrangler login, and searches the live site."
@@ -84,6 +86,9 @@ docs: $(DOCS_VENV)/.installed
 docs-serve: $(DOCS_VENV)/.installed
 	@./website/fetch-mermaid.sh
 	@$(DOCS_ENV) $(DOCS_VENV)/bin/mkdocs serve --dev-addr $(DOCS_ADDR)
+
+docs-i18n:
+	@python3 website/i18n_status.py
 
 docs-publish:
 	@./website/publish.sh

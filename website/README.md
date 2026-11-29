@@ -9,6 +9,7 @@ hand: see "Publishing".
 make docs                          # strict build of the public site into .out/site
 make docs DOCS_AUDIENCE=internal   # every document as it is, for reading on this machine
 make docs-serve                    # http://127.0.0.1:8000, rebuilt on change
+make docs-i18n                     # which pages have a Chinese translation, which are stale
 make docs-publish                  # PUBLISHES the public build of main; see "Publishing"
 ```
 
@@ -25,6 +26,7 @@ system-wide.
 | [`public.yml`](public.yml) | What a public build leaves out, drops, rewords and refuses |
 | [`requirements.in`](requirements.in), [`requirements.txt`](requirements.txt) | The two packages asked for, and every package pinned with hashes |
 | [`fetch-mermaid.sh`](fetch-mermaid.sh) | Fetches the pinned Mermaid bundle, checked against its sha512 |
+| [`i18n_status.py`](i18n_status.py) | `make docs-i18n`: which pages are translated, and which translations are behind their source |
 | [`publish.sh`](publish.sh), [`check_site.py`](check_site.py) | `make docs-publish`, and the search of the built and of the live site that it runs |
 
 **One source of truth.** No document was moved or copied. MkDocs wants all pages under
@@ -60,6 +62,55 @@ uv pip compile website/requirements.in --universal --python-version 3.12 \
 
 The file must not name a package index: pip on a developer's machine may be set to a
 mirror, and the hashes make that safe.
+
+## Chinese and English
+
+English is at the root of the site and Chinese (Simplified) under `/zh/`, with a
+language switch in the header that stays on the same page
+([mkdocs-static-i18n](https://github.com/ultrabug/mkdocs-static-i18n), suffix layout).
+
+- **A translation is `page.zh.md` beside `page.md`.** One file per language, in the same
+  directory; the English file is untouched and renders on GitHub as before.
+- **A page without a translation is shown in English under `/zh/` too**, with a note at
+  its top ("此页尚未翻译"), so nothing is a 404. Those copies are left out of the search
+  index, so that nothing is found twice.
+- **Search** is one index for both languages; Chinese text is segmented with `jieba` at
+  build time. A Chinese query finds the Chinese pages, an English one the English pages
+  and any Chinese page that contains the term.
+- **Navigation titles** in Chinese are in `mkdocs.yml`, under `nav_translations`.
+- The header of a Chinese page:
+  ```yaml
+  ---
+  title: 路线图
+  source_hash: c879a86b12ce43ad
+  ---
+  ```
+  The body starts at `##`; the page's H1 is made from `title`. Paragraphs are not
+  wrapped: a line break inside a Chinese paragraph would show as a space.
+
+**The Chinese pages are translations of the public text.** Where the public build leaves
+a passage out or rewords it, the Chinese page has the public wording and nothing else,
+and the runbook is not translated. So a `page.zh.md` holds nothing that `public.yml`
+would have to remove, and the `forbidden` list has the Chinese equivalents as the net
+under that: the build fails if such a term appears.
+
+**Keeping them in step.** `source_hash` records which version of the English page the
+translation matches. `make docs-i18n` lists every page, whether it is translated, and
+which translations are behind; CI shows a stale translation as a warning on the run, not
+a failure. To update one: bring `page.zh.md` in line with `page.md`, then
+
+```sh
+python3 website/i18n_status.py --stamp docs/page.zh.md
+```
+
+A new translation: copy the header above with any `source_hash`, write the page, stamp
+it, and (for a file outside `docs/` and the other linked directories, such as
+`README.zh.md`) add its symbolic link in `website/content/`.
+
+Wording used throughout: 负责人 (the owner), 沙箱 (sandbox), 网关 (gateway), 链路追踪
+(tracing), 副本 (replica), 桩 (stub), 验证 (probe), 待定事项 (open decision); product,
+project, command and API names stay in English, as do code, file names, metric names
+and table data.
 
 ## The public build
 

@@ -35,6 +35,11 @@ jobs:
         with:
           python-version: "3.13"
 
+      # A Chinese page whose English source changed since it was translated is a warning
+      # on the run, not a failure; a translation without title or hash fails.
+      - name: Translations behind their source
+        run: python3 website/i18n_status.py --github
+
       # The internal build is only checked. The public build comes last, so that
       # .out/site holds it.
       - name: Strict build, internal (checked, not kept)
