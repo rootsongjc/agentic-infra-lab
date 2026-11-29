@@ -160,7 +160,15 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
             data.update(azure)
         if key and (fallback or backend not in ("stub", "gateway", "azure")):
             data["image-api-key"] = key
+        before = (json.loads(cluster.run("-n", "demo", "get", "secret", "demo-app", "-o", "json").stdout).get("data", {})
+                  if cluster.secret_exists("demo", "demo-app") else None)
         cluster.put_secret("demo", "demo-app", data, replace=True)
+        after = json.loads(cluster.run("-n", "demo", "get", "secret", "demo-app", "-o", "json").stdout).get("data", {})
+        if before is not None and before != after:
+            # The application reads these settings when it starts. Without a restart a changed
+            # provider or key would not take effect (found 2026-11-29: it did not).
+            if cluster.run("-n", "demo", "rollout", "restart", "deployment/demo-app", check=False).returncode == 0:
+                log("the demo application's settings changed: it is being restarted")
         if wanted and backend == "stub" and wanted != "stub":
             log(f"AIL_IMAGE_BACKEND={wanted} but its credentials are missing: the stub runs instead")
         note = {"stub": " (no paid API is called)",
