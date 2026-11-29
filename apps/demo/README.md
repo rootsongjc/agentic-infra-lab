@@ -141,7 +141,7 @@ tried.
 
 ### On the big screen
 
-With Azure the room waits about 21 s (20 to 26 s), and the screen shows that wait as it is.
+With Azure the room waits about 18 s (17.5 to 21 s), and the screen shows that wait as it is.
 
 A clock runs from "Start" and turns green at the picture ("25.4 s to the picture"); it
 follows the application's own count, so a page opened in the middle of a job is right.
@@ -193,7 +193,7 @@ the stub. When Azure refuses a picture or fails and a Bailian key is present, Ba
 edits that picture instead, and the screen says so. Whatever runs, the big screen shows
 the photo and the result side by side and says what the result is.
 
-**Azure costs the show its speed: a job takes 20 to 26 s with it, against 8 to 12 s with
+**Azure costs the show its speed: a job takes 17.5 to 21 s with it, against 8 to 12 s with
 Bailian.** See "Azure" below before choosing.
 
 | Backend | What the result is | What it is | Evidence |
@@ -239,7 +239,8 @@ sandbox and runtime standing ready; `make verify`'s job 26 s), against 8.2 to 12
 with Bailian. The 10-second aim cannot be met with this model from this Mac.
 
 **Where the seconds go, and what else was tried** (2026-11-29, later; 30 billed requests).
-A stage job now takes **20 to 26 s, median 21 s** (seven jobs and the two checks; five in
+A stage job took **20 to 26 s, median 21 s** then, with one request (17.5 to 21 s since, with
+three at once on an idle Mac: "Three requests at once" below) (seven jobs and the two checks; five in
 a row: 21.3, 20.4, 19.8, 22.5, 26.1 s), from the trace and the provider's own phases,
 which the job's trace now carries as two spans under "image backend: azure":
 
@@ -255,7 +256,7 @@ which the job's trace now carries as two spans under "image backend: azure":
 
 The earlier 25 to 28 s were the same job with Azure answering in 16 to 18 s; on this
 afternoon it answered in 13 to 15 s. That part is Azure's and moves with the hour: plan
-for 20 to 26 s and do not be surprised by 30. The resource is in East US 2 and a
+for about 20 s and do not be surprised by 30. The resource is in East US 2 and a
 resource's region cannot be changed; a deployment elsewhere would need a new
 resource in that region, which was not created. Nor would it help: the model is not
 offered in East Asia, Southeast Asia, Japan East, Korea Central, Australia East or South
@@ -287,13 +288,56 @@ capacity, enforced strictly (a second request 25 s later was refused at capacity
 
 So nothing beats `gpt-image-2.5-flare` for the show: FLUX.2-pro is 5 to 7 s quicker and
 keeps the people best, but it does not carry out the themes, and when pushed it damages
-faces. Also weighed, with the numbers above: **racing** flare against `gpt-image-2`
+faces. Also weighed, with the numbers above (racing the same model against itself was
+built afterwards, see below): **racing** flare against `gpt-image-2`
 would have saved 0.0, 1.2 and 0.0 s in three runs at twice the cost; a **quick preview
 from FLUX.2-pro followed by flare's picture** would put a picture up 5 to 7 s sooner,
 but a different one (few helmets, perhaps a blanked face) that is then swapped, at three
 times the cost; **lower quality, smaller output, a smaller input**: none exists or none
 helps (table above). What the comparison did give is the prompt: naming the banner
 keeps its text, and "every single person, in every row" gives everyone a helmet.
+
+**Three requests at once** (owner, 2026-11-29: price does not matter on Azure, and
+several requests at once are fine). One edit sends `AIL_AZURE_RACE` identical requests
+(default 3; 1 sends one) to the same deployment at the same moment. The first that
+comes back as a picture is used and the others are cancelled. A request that is refused
+or dropped does not matter while another is still under way; only when all have failed
+does Bailian step in, as before. Every request is billed, a cancelled one very probably
+too: it was cancelled after Azure had worked on it for the whole time.
+
+What it is for is the live show, not the clock. Azure refused 4 of 19 test pictures,
+some without a visible cause, and dropped 2 connections in 13: with one request each of
+those is a fallback to Bailian or a failed job, with three it is a line on the screen.
+In time it gives about a second: of three at once the first answered after 14.6, 13.5
+and 15.7 s while the middle one took 16.7, 16.4 and 15.9 s (direct calls); in stage
+jobs the first answer came after 12.4 to 14.1 s.
+
+Nothing is hidden: while the edit runs the screen says "3 identical requests at once,
+the first picture is used"; afterwards a line says what became of each ("request 2
+answered first and is used (13.3 s); request 1 cancelled, another had answered; ..."),
+and the trace has one span for each request under "image backend: azure", named with
+its outcome, the used one with its two phases. The job's state carries the same as
+`race`. Connections for all the requests are opened when the job starts.
+
+The deployment's capacity is its requests a minute: `ail-image-flare` was raised from 3
+to 9, which is three jobs a minute at three requests each.
+
+Measured with it (2026-11-29, the Mac otherwise idle): `make verify`'s job 19 and 20 s,
+`hack/preshow.sh --job` 19 and 21 s, eight stage jobs in **17.5 to 20.0 s, median
+18.4 s**. Before the edit starts the agent took 4.2 to 5.3 s this time (4.8 to 8.7 s
+on the loaded Mac earlier): the Mac being idle is worth more seconds than the race.
+Against a stand-in for Azure (no model, no bill): one request refused, one dropped and
+one answering gave the picture with the line above; all three failing went to the
+second provider (also a stand-in) with "all 3 requests failed (1 refused, 2 dropped)"
+on the screen.
+
+**The last step in the background.** Found on the way: about one time in six (2 of 5,
+then 1 of 9 jobs) the small model ran `finish` with `background: true`. Such a step
+returns at once and waits for nobody, the agent says "done", and the application then
+waited 10 s before labelling the picture itself: jobs of 27 to 29 s. Now the image
+tool's answer says "finish and background false (it waits for the picture)" (0 of 19
+jobs since), a step run in the background is shown as such on the screen, and when the
+agent has ended without the picture the application steps in after 1.5 s, not 10.
 
 **How the job copes with 20 s.** A tool call through the gateway is cut after 10 s. So
 the last sandbox step waits at most 7 s, answers that the image model is still working,
@@ -331,13 +375,13 @@ out: **about 0.016 USD a picture**, some 0.12 yuan. Bailian's price page: `qwen-
 how it keeps people).
 
 **Azure for the show** (owner decision, 2026-11-29, made with the figures below in
-front of him): the show itself runs on Azure, at about 26 s a job then (20 to 26 s since the connection is kept open), and the aim of a job
+front of him): the show itself runs on Azure, at about 26 s a job then (17.5 to 21 s since the connection is kept open and three requests are sent at once), and the aim of a job
 under 10 seconds is knowingly given up for it. The automatic fallback to Bailian when
 Azure refuses or fails stays on. What the choice costs either way:
 
 | | Azure `gpt-image-2.5-flare` | Bailian `qwen-image-2.0` |
 | --- | --- | --- |
-| A stage job | 25 to 28 s then; 20 to 26 s since | 8 to 12 s |
+| A stage job | 25 to 28 s then; 17.5 to 21 s since | 8 to 12 s |
 | People | 8 of 8, faces crisp, everyone with a helmet | 8 of 8 on this picture, faces softer, two helmets; on the earlier test picture it dropped people in one run of five |
 | Refusals | 4 of 19, some without a visible cause | none in about 110 |
 | Paid by | the owner's company, about 0.12 yuan a picture | the owner, 0.2 yuan a picture |
@@ -597,7 +641,7 @@ IMAGE_API_KEY=...               # optional: a Model Studio key of the Beijing re
 
 ```sh
 make deploy PROFILE=local       # puts them into the application's Secret
-make verify PROFILE=local       # its stage job goes through the provider: one billed call
+make verify PROFILE=local       # its stage job goes through the provider: billed (Azure: three requests)
 ```
 
 Other choices, each one line more: `AIL_IMAGE_BACKEND=dashscope` (Bailian, the fast

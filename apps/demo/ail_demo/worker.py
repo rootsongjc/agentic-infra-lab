@@ -52,6 +52,13 @@ class Prepared:
         return f"00-{self.trace_id}-{self.span_id}-01"
 
 
+# What the image tool answers. "background false": Qwen3-4B, told that the edit has started
+# and is not finished, ran the last step in the background about one time in six (2 of 5
+# and 1 of 9 jobs, 2026-11-29); such a step returns at once and waits for nobody.
+NEXT_FINISH = ("one step is left: call the sandbox tool with the command: finish and background false "
+               "(it waits for the picture)")
+
+
 class Worker:
     def __init__(self, settings: Settings, state: State, backend: ImageBackend, tele: telemetry.Telemetry) -> None:
         self.settings, self.state, self.backend, self.telemetry = settings, state, backend, tele
@@ -344,9 +351,13 @@ class Worker:
     async def _collect(self, job: Job, box: JobSandbox, watcher: asyncio.Task) -> None:
         if job.status == "done":
             return
-        if job.finish_called:   # the last step ran; the picture is a moment away
+        if job.finish_called:
+            # The agent has ended and the edit is done. A last step it ran in the foreground
+            # has written the picture by now, or is a moment away; one it started in the
+            # background gave up waiting or is about to write. A short grace, then the
+            # application runs the step and the screen says so.
             try:
-                await asyncio.wait_for(asyncio.shield(watcher), timeout=10)
+                await asyncio.wait_for(asyncio.shield(watcher), timeout=1.5)
             except asyncio.TimeoutError:
                 pass
             if job.status == "done":
@@ -373,7 +384,7 @@ class Worker:
                     else "several jobs are running: call again with the job_id from your instructions"}
         if job.edit_task and (not job.edit_task.done() or job.edited):
             return {"ok": True, "status": "the edit was started already",
-                    "next": "one step is left: call the sandbox tool with the command: finish"}
+                    "next": NEXT_FINISH}
         if prompt.strip().lower().startswith(("the instruction you were given", "one english sentence")):
             # The small model sometimes passes on the description of the parameter instead of a prompt.
             return {"ok": False, "error": "that is the description of the prompt, not a prompt",
@@ -401,7 +412,7 @@ class Worker:
         job.edit_task = asyncio.create_task(self._edit(job, box, source, prompt))
         self.state.publish()
         return {"ok": True, "status": "editing started, NOT finished yet",
-                "next": "one step is left: call the sandbox tool with the command: finish"}
+                "next": NEXT_FINISH}
 
     async def _edit(self, job: Job, box: JobSandbox, source: bytes, prompt: str) -> None:
         started, started_ns = time.monotonic(), telemetry.now_ns()
@@ -474,7 +485,7 @@ class Worker:
             return
         total, said = len(copies), []
         for copy in copies:
-            what = "used: answered first" if copy["won"] else {
+            what = "answered first and is used" if copy["won"] else {
                 "picture": "answered too, not used", "cancelled": "cancelled, another had answered",
                 "refused": "refused by the safety system", "dropped": "connection dropped"}.get(copy["outcome"], "failed")
             own = {"id": telemetry.new_span_id(), "parent": parent["id"], "start_ns": copy["start_ns"], "end_ns": copy["end_ns"],
@@ -492,7 +503,8 @@ class Worker:
         job.race = [{"n": c["n"], "outcome": "used" if c["won"] else c["outcome"], "ms": c["ms"]} for c in copies]
         if total > 1:
             self._record(job, {"tool": "application", "detail": f"{total} identical requests sent to {self.backend.name} at once, "
-                                                                 f"the first picture is used: " + "; ".join(said)})
+                                                                 + ("the first picture is used: " if any(c["won"] for c in copies)
+                                                                    else "none gave a picture: ") + "; ".join(said)})
 
     # -- Act 3 (b): the egress drill (docs/demo.md, section 10) --------------------------
     async def drill(self) -> None:

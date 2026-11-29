@@ -29,7 +29,7 @@ comes from the presenter's phone, which is the camera fallback the design alread
 his company's account. It edits the room photo itself, so the room sees itself, changed
 as the theme asks, and it kept every one of eight synthetic people recognisable in every
 test. **The aim of a job under 10 seconds is knowingly given up for it:** Azure answers
-in 13 to 18 s (27 s once), so Act 1 is a wait of about 21 s (20 to 26 s measured), shown as what it is. Alibaba Model
+in 13 to 18 s (27 s once), so Act 1 is a wait of about 18 s (17.5 to 21 s measured on an idle Mac, 20 to 26 s on a loaded one), shown as what it is. Each edit sends three identical requests at once and uses the first picture, so that one refusal or dropped connection does not show (`AIL_AZURE_RACE`; the screen says so). Alibaba Model
 Studio (Bailian) stays behind it: when Azure refuses the photo or fails, Bailian edits
 it instead and the screen says so (that stays on; it costs the owner 0.2 yuan a time).
 If the owner changes his mind, Bailian for the whole show is one line,
@@ -43,16 +43,16 @@ and so cannot edit a photo; its backend stays in the code as an option that is n
 
 ## The eight minutes
 
-A plan, not a measurement: only the job's 20 to 26 s and the check times were measured.
+A plan, not a measurement: only the job's 17.5 to 21 s and the check times were measured.
 Rehearse it with a stopwatch.
 
 | Minute | What happens | Note |
 | --- | --- | --- |
 | 0:00 | Screen key `2`. The room photo from the phone | Upload: a second or two on the Mac itself; over Tailscale not measured |
 | 0:30 | Name the theme, press "Start" | Leave a few seconds after the upload: `ready` must be true |
-| 0:30 to 1:00 | **The wait, about 21 s (20 to 26 s)** | See below |
+| 0:30 to 1:00 | **The wait, about 18 s (17.5 to 21 s)** | See below |
 | 1:00 | The edited photo beside the room photo; the clock turns green | Read out the prompt: the agent's short sentence, and what the application added to keep the people |
-| 1:30 | Optional second theme | 15 s for a sandbox to stand ready, then another 21 to 26 s: under a minute in all. Skip it if the first took long |
+| 1:30 | Optional second theme | 15 s for a sandbox to stand ready, then another 18 to 21 s: about 40 s in all. Skip it if the first took long |
 | 2:30 | Act 3 a: key `3`, "Send 200 taps at once" | Counters update with the next scrape, up to 5 s |
 | 3:30 | Act 3 b: "Start the egress drill" | About 5 s, then up to 10 s for the counter |
 | 4:30 | Act 3 c: key `4`, the trace of the job | `d` for the drill's trace |
@@ -212,7 +212,7 @@ out of the model server's cache, and the application puts it back within 40 s.
 | The venue's network blocks Tailscale | Not reachable from the venue Wi-Fi, reachable from a hotspot | Test on venue Wi-Fi on arrival | The MacBook and the phone on a hotspot |
 | Tailscale connects through a relay abroad | Reachable, but slow | Check the latency line of `preshow.sh` | Carry on if a job stays under about a minute |
 | The agent stops short | The screen says the agent was reminded of the last step, or that the application did it, or that the job failed | - | A reminder or the application's step needs nothing. A failed job: start it again once. Act 3 a and b do not need the agent |
-| Azure refuses the photo (it refused 4 of 19 test pictures, once without a visible cause) | With a Bailian key present: a line on the screen, "azure: refused ... Edited by dashscope instead", and the picture comes anyway. Without one: the job fails | Keep the Bailian key in `.env.local`; rehearse with a real group photo | Start again; or switch to Bailian for the show |
+| Azure refuses the photo (it refused 4 of 19 test pictures, once without a visible cause) | Three identical requests go out at once: if one or two are refused or dropped, a line on the screen says so and the picture comes from the one that answered. If all three fail, with a Bailian key present: a line on the screen, "azure: refused ... Edited by dashscope instead", and the picture comes anyway. Without one: the job fails | Keep the Bailian key in `.env.local`; rehearse with a real group photo | Start again; or switch to Bailian for the show |
 | The image provider is slow, or refuses a photo of people or a prompt | The job fails at "agent", or takes long | Rehearse with the real key and a real group photo; time it | Start again with another theme; then the recording of Act 1 |
 | The edit changes faces more than the room likes | - | Rehearse the themes with a real group photo and keep the ones that read well | Carry on; the point of the act is the path |
 | Tracing lost the trace | The trace view says "timings measured by the demo application" | - | Say so; it is on the screen |
@@ -306,7 +306,19 @@ billed that day for this, 22 of them outside the cluster. Details and what was d
 [`../apps/demo/README.md`](../apps/demo/README.md), "How fast a job is" and "The people
 stay themselves".
 
-Last on 2026-11-29, **why a job takes so long, and other models** (30 billed Azure
+After that on 2026-11-29, **three requests at once** (42 billed Azure requests, three for
+each job; synthetic test card; the Mac otherwise idle): `make verify` 12 passed, 2
+skipped, twice, its job 19 and 20 s; `hack/preshow.sh --job` GO twice, 19 and 21 s;
+ten stage jobs, eight in 17.5 to 20.0 s by the agent, and two in 27.3 and 28.9 s that
+the application finished because the agent ran the last step in the background (fixed
+after them; none in the 19 jobs since, 12 of those against a stand-in). Failure paths
+against a stand-in: one request refused and one dropped, the third's picture used; all
+three failing, the second provider's picture, each said on the screen and in the trace.
+`ail-image-flare` now has capacity 9. Not re-run: the 200 taps and the egress drill as
+stage acts (the egress checks of `make verify` passed). Details:
+[`../apps/demo/README.md`](../apps/demo/README.md), "Three requests at once".
+
+Before that on 2026-11-29, **why a job takes so long, and other models** (30 billed Azure
 requests; the owner's real group photo only directly against Azure, with the fallback
 off; stage jobs with the synthetic test card): `make verify` 12 passed, 2 skipped (its
 job 57 s, while another workspace on the Mac was rendering video and nothing stood

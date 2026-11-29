@@ -552,3 +552,12 @@ def test_zhipu_probe_is_one_request_with_the_photo(tmp_path):
     verdict, picture = asyncio.run(zhipu(tmp_path, handler).probe_image_input(jpeg()))
     assert len(seen) == 1 and picture is None and verdict.startswith("refused: HTTP 400")
     assert seen[0]["image"].startswith("data:image/jpeg;base64,") and seen[0]["image"] == seen[0]["image_url"]
+
+
+def test_a_last_step_run_in_the_background_is_shown_as_such():
+    from ail_demo import agent
+
+    call = lambda arguments: agent.tool_step({"type": "tool/call", "data": {"name": "sandbox_command_run", "arguments": json.dumps(arguments)}})
+    assert call({"command": "finish", "background": True})["detail"] == "finish (in the background)"
+    assert call({"command": "finish", "background": False})["detail"] == "finish"
+    assert agent.is_finish(call({"command": "finish", "background": True}))
