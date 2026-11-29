@@ -15,7 +15,7 @@ the owner has to do".
 | | What the room sees | What the presenter does | Observed on the Mac Mini |
 | --- | --- | --- | --- |
 | Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook, over Tailscale | Check: about 3 s; with `--job`, 25 s (on the Mac itself) |
-| Act 1 | A clock, the job's steps as they happen, then the room photo beside the edited one | His phone: take the room photo, then "Start:" with the theme he chooses | "Start" to picture: 8.2 to 12.3 s in 22 jobs with Alibaba Model Studio and a synthetic group picture (2026-11-29), 16 of them under 10 s, when a sandbox and a runtime stood ready; about 8 s more when they did not |
+| Act 1 | A clock, the job's steps as they happen, then the room photo beside the edited one | His phone: take the room photo, then "Start:" with the theme he chooses | "Start" to picture, with a sandbox and a runtime standing ready (2026-11-29, synthetic group pictures): **with Azure, the default, 25 to 28 s**; with Bailian 8 to 12 s (`AIL_IMAGE_BACKEND=dashscope`). About 8 s more when nothing stood ready |
 | Act 3 a | Passed and rejected counters | Screen key `3`; his phone: "Send 200 taps at once" | 200 requests at once: 40 passed, 160 answered 429 |
 | Act 3 b | The command, the gateway's `403`, its counter going up, a second attempt around the proxy that gets no connection, the receiver at 0 | Phone: "Start the egress drill" | Refused at once; the attempt around the proxy gives up after 4 s; counter on screen after the next scrape, at most about 5 s |
 | Act 3 c | A waterfall of the last job | Screen key `4` (`d` shows the drill's trace, `j` the job's) | 13 rows out of the trace's 41 spans |
@@ -25,8 +25,9 @@ taps (owner decision, 2026-11-29: no audience phones), GPU sharing, memory.
 The stage camera is dropped: the Mac with the cluster is not in the room. The room photo
 comes from the presenter's phone, which is the camera fallback the design already had.
 
-**What the picture is.** The owner chose Alibaba Model Studio (Bailian) for the image
-step (2026-11-29): it edits the room photo itself, so the room sees itself, changed as
+**What the picture is.** The image step is Azure's `gpt-image-2.5-flare` (owner,
+2026-11-29, replacing Alibaba Model Studio, which stays as the second provider): it
+edits the room photo itself, so the room sees itself, changed as
 the theme asks. The screen shows the photo beside the result and labels the result
 "AI-edited". **Without a key the image step is a stub**, and the screen and the picture
 both say that. The provider was run on 2026-11-29 with pictures without people: it
@@ -170,6 +171,7 @@ out of the model server's cache, and the application puts it back within 40 s.
 | The venue's network blocks Tailscale | Not reachable from the venue Wi-Fi, reachable from a hotspot | Test on venue Wi-Fi on arrival | The MacBook and the phone on a hotspot |
 | Tailscale connects through a relay abroad | Reachable, but slow | Check the latency line of `preshow.sh` | Carry on if a job stays under about a minute |
 | The agent stops short | The screen says the agent was reminded of the last step, or that the application did it, or that the job failed | - | A reminder or the application's step needs nothing. A failed job: start it again once. Act 3 a and b do not need the agent |
+| Azure refuses the photo (it refused 4 of 19 test pictures, once without a visible cause) | With a Bailian key present: a line on the screen, "azure: refused ... Edited by dashscope instead", and the picture comes anyway. Without one: the job fails | Keep the Bailian key in `.env.local`; rehearse with a real group photo | Start again; or switch to Bailian for the show |
 | The image provider is slow, or refuses a photo of people or a prompt | The job fails at "agent", or takes long | Rehearse with the real key and a real group photo; time it | Start again with another theme; then the recording of Act 1 |
 | The edit changes faces more than the room likes | - | Rehearse the themes with a real group photo and keep the ones that read well | Carry on; the point of the act is the path |
 | Tracing lost the trace | The trace view says "timings measured by the demo application" | - | Say so; it is on the screen |
@@ -182,7 +184,7 @@ Decide by the check, not by hope. Switch, and say that it is a recording, when:
 - 30 minutes before: `preshow.sh --job` ends with `NO-GO` twice, ten minutes apart, on
   both the venue network and a hotspot. There is no other path to fall back to.
 - 5 minutes before: `preshow.sh` (without `--job`) ends with `NO-GO`.
-- During Act 1: the job has not finished after 90 seconds (set this again once the
+- During Act 1: the job has not finished after 90 seconds (with Azure a normal job is 25 to 28 s) (set this again once the
   provider's real timing is known), or has failed twice.
 - At any time: the big screen stops updating and a reload does not bring it back.
 
@@ -262,6 +264,15 @@ The egress drill: refused, the direct attempt blocked, the counter up by one. A 
 billed that day for this, 22 of them outside the cluster. Details and what was dropped:
 [`../apps/demo/README.md`](../apps/demo/README.md), "How fast a job is" and "The people
 stay themselves".
+
+Later again on 2026-11-29, with **Azure** (`gpt-image-2.5-flare`, 21 billed requests in
+all, drawn and synthetic people only): `make verify` 12 passed, 2 skipped, its job 26 s
+and edited by Azure; five stage jobs, four of them in 25.0 to 28.1 s by the agent, one
+in 49.5 s (nothing stood ready, and the application ran the last step);
+`hack/preshow.sh --job`: Azure refused the drawn test card that it had passed minutes
+before, Bailian edited it, 27 s (the check now reports that as a warning); 200 taps: 40
+passed, 160 answered 429; the egress drill refused, the direct attempt blocked. While
+this ran, other work on the Mac stalled the cluster three times for some minutes.
 
 Not run: a photo of real people; any image provider other than Alibaba Model Studio; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
 provider; a photo of people; a full show from start to end in one go; the recorded run.

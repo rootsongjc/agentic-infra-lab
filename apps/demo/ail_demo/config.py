@@ -55,8 +55,18 @@ class Settings:
     sandbox_image: str = os.environ.get("AIL_SANDBOX_IMAGE", "docker.io/library/ail-demo:dev")
     # Host of the gateway's egress listener; resolved to an address, because sandboxes have no DNS.
     egress_host: str = os.environ.get("AIL_EGRESS_HOST", "inference-gateway.inference.svc.cluster.local")
-    # Empty: Alibaba Model Studio when a key is present, otherwise the stub (imaging.resolve_kind).
+    # Empty: Azure when its three settings are present, else Alibaba Model Studio when its
+    # key is, else the stub (imaging.resolve_kind).
     image_backend: str = os.environ.get("AIL_IMAGE_BACKEND", "")
+    # Azure (the provider since 2026-11-29): the resource's endpoint, the name of the image
+    # deployment on it, and the resource's key.
+    azure_endpoint: str = os.environ.get("AZURE_IMAGE_ENDPOINT", "").rstrip("/")
+    azure_deployment: str = os.environ.get("AZURE_IMAGE_DEPLOYMENT", "")
+    azure_key: str = field(default_factory=lambda: os.environ.get("AZURE_IMAGE_KEY", ""), repr=False)
+    azure_quality: str = os.environ.get("AIL_AZURE_IMAGE_QUALITY") or "low"
+    # on: when Azure refuses a picture or fails and a Model Studio key is present, Model
+    # Studio edits it instead (billed to that key), and the screen says so.
+    image_fallback: bool = (os.environ.get("AIL_IMAGE_FALLBACK") or "on") == "on"
     zhipu_vision_model: str = os.environ.get("AIL_ZHIPU_VISION_MODEL") or "glm-4.6v-flash"
     image_api_key: str = field(default_factory=lambda: os.environ.get("IMAGE_API_KEY", ""), repr=False)
     image_model: str = os.environ.get("AIL_IMAGE_MODEL", "")
@@ -83,6 +93,10 @@ class Settings:
     image_pixels: int = int(os.environ.get("AIL_IMAGE_PIXELS") or 400_000)
     agent_timeout_seconds: float = float(os.environ.get("AIL_AGENT_TIMEOUT_SECONDS", "180"))
     themes: tuple[Theme, ...] = THEMES
+
+    @property
+    def has_azure(self) -> bool:
+        return bool(self.azure_endpoint and self.azure_deployment and self.azure_key)
 
     def theme(self, theme_id: str) -> Theme | None:
         return next((t for t in self.themes if t.id == theme_id), None)

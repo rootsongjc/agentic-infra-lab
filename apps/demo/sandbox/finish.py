@@ -13,7 +13,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 # The edit runs beside the agent: this step waits until the edited picture is there
 # (the application writes it into the sandbox) or the edit is reported as failed.
-picture, deadline = None, time.monotonic() + 90
+# A tool call through the gateway is cut after 10 s, and an image provider can take 20 s:
+# so this step waits at most WAIT seconds and then says so; the agent calls it again.
+WAIT = 7.0
+picture, deadline = None, time.monotonic() + WAIT
 while picture is None:
     if os.path.exists("/work/edit-error.txt"):
         print(json.dumps({"ok": False, "error": "the edit failed: " + open("/work/edit-error.txt").read()[:200]}))
@@ -25,11 +28,14 @@ while picture is None:
     except Exception as exc:
         picture = None
         # label.txt is written when the image tool is called: without it, after a moment's
-        # grace, no edit is under way and waiting would be for nothing.
-        started = os.path.exists("/work/label.txt") or time.monotonic() < deadline - 87
-        if time.monotonic() > deadline or not started:
+        # grace, no edit is under way.
+        if not os.path.exists("/work/label.txt") and time.monotonic() > deadline - WAIT + 3:
             print(json.dumps({"ok": False, "error": f"no edited picture: {type(exc).__name__}; call the image tool first"}))
             sys.exit(1)
+        if time.monotonic() > deadline:
+            print(json.dumps({"ok": False, "status": "the image model is still working",
+                              "next": "call the sandbox tool again with the command: finish"}))
+            sys.exit(0)
         time.sleep(0.1)
 size = max(14, picture.width // 48)
 try:

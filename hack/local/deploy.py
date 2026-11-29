@@ -119,16 +119,29 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
         # Which backend runs (the same rule as the application's imaging.resolve_kind): with a
         # key and nothing configured, Alibaba Model Studio (`dashscope`), the provider the
         # owner chose; without a key, the stub.
-        if key:
-            # The key belongs in the git-ignored .env.local. If a tracked file holds it, stop
+        azure = {name: os.environ.get(env, "") for name, env in (
+            ("azure-endpoint", "AZURE_IMAGE_ENDPOINT"), ("azure-deployment", "AZURE_IMAGE_DEPLOYMENT"),
+            ("azure-key", "AZURE_IMAGE_KEY"))}
+        has_azure = all(azure.values())
+        for name, secret in (("IMAGE_API_KEY", key), ("AZURE_IMAGE_KEY", azure["azure-key"])):
+            if not secret:
+                continue
+            # The keys belong in the git-ignored .env.local. If a tracked file holds one, stop
             # before it travels any further; the file is named, the key is not printed.
-            held = subprocess.run(["git", "-C", str(ROOT), "grep", "-lIF", "-e", key, "--", "."],
+            held = subprocess.run(["git", "-C", str(ROOT), "grep", "-lIF", "-e", secret, "--", "."],
                                   capture_output=True, text=True).stdout.split()
             if held:
-                sys.exit("IMAGE_API_KEY is in a tracked file: " + ", ".join(held) + ". Take it out, and revoke the key "
+                sys.exit(f"{name} is in a tracked file: " + ", ".join(held) + ". Take it out, and revoke the key "
                          "if that file was ever committed.")
+        # Which backend runs (the same rule as the application's imaging.resolve_kind):
+        # nothing configured: Azure if its three settings are present, else Alibaba Model
+        # Studio if its key is, else the stub. A backend without its credentials: the stub.
         wanted = os.environ.get("AIL_IMAGE_BACKEND", "")
-        backend = (wanted or "dashscope") if key or wanted == "gateway" else "stub"
+        backend = wanted or ("azure" if has_azure else "dashscope" if key else "stub")
+        if backend == "azure":
+            backend = "azure" if has_azure else "stub"
+        elif backend not in ("stub", "gateway") and not key:
+            backend = "stub"
         data = {"mcp-agent": read("inference", "mcp-api-keys", "agent"),
                 "mcp-operator": read("inference", "mcp-api-keys", "operator"),
                 "opensandbox-api-key": read("opensandbox-system", "opensandbox-api-key", "api-key"),
@@ -138,14 +151,31 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
                 "warm": os.environ.get("AIL_WARM", ""),
                 "image-pixels": os.environ.get("AIL_IMAGE_PIXELS", ""),
                 "vision-model": os.environ.get("AIL_ZHIPU_VISION_MODEL", "")}
-        if key and backend not in ("stub", "gateway"):
-            # Deliberate and temporary (owner decision, 2026-11-29): the provider's key sits
-            # in the application's Secret, not at the gateway. docs/design.md, section 10.
+        fallback = backend == "azure" and bool(key) and os.environ.get("AIL_IMAGE_FALLBACK", "on") == "on"
+        data["image-fallback"] = os.environ.get("AIL_IMAGE_FALLBACK", "")
+        data["azure-quality"] = os.environ.get("AIL_AZURE_IMAGE_QUALITY", "")
+        # Deliberate and temporary (owner decision, 2026-11-29): the providers' keys sit in
+        # the application's Secret, not at the gateway. docs/design.md, section 10.
+        # Only what the chosen backend needs goes in.
+        if backend == "azure":
+            data.update(azure)
+        if key and (fallback or backend not in ("stub", "gateway", "azure")):
             data["image-api-key"] = key
+        before = (json.loads(cluster.run("-n", "demo", "get", "secret", "demo-app", "-o", "json").stdout).get("data", {})
+                  if cluster.secret_exists("demo", "demo-app") else None)
         cluster.put_secret("demo", "demo-app", data, replace=True)
-        if wanted not in ("", "stub", "gateway") and not key:
-            log(f"AIL_IMAGE_BACKEND={wanted} but no IMAGE_API_KEY: the stub runs instead")
+        after = json.loads(cluster.run("-n", "demo", "get", "secret", "demo-app", "-o", "json").stdout).get("data", {})
+        if before is not None and before != after:
+            # The application reads these settings when it starts. Without a restart a changed
+            # provider or key would not take effect (found 2026-11-29: it did not).
+            if cluster.run("-n", "demo", "rollout", "restart", "deployment/demo-app", check=False).returncode == 0:
+                log("the demo application's settings changed: it is being restarted")
+        if wanted and backend == "stub" and wanted != "stub":
+            log(f"AIL_IMAGE_BACKEND={wanted} but its credentials are missing: the stub runs instead")
         note = {"stub": " (no paid API is called)",
+                "azure": f" (Azure, deployment {azure['azure-deployment']}, a REAL provider: it edits the photo; every job "
+                         "is one billed call" + ("; if it refuses or fails, Alibaba Model Studio edits instead, billed "
+                                                 "to that key)" if fallback else "; no second provider)"),
                 "dashscope": " (Alibaba Model Studio, a REAL provider: it edits the photo; every job is one billed call)",
                 "zhipu": " (REAL provider, every job is billed. A RE-IMAGINING, not an edit: a new picture drawn "
                          "from a description of the photo)"}

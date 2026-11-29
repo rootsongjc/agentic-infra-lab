@@ -4,9 +4,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 for f in *.sh ../preshow.sh; do bash -n "$f"; done
-# No provider key in a tracked file. The key lives in the git-ignored .env.local; this is
-# the shape of an Alibaba Model Studio key. File names only are printed, never the match.
-if leaked="$(git -C ../.. grep -lIE 'sk-[0-9a-f]{32}' -- . 2>/dev/null)" && [ -n "$leaked" ]; then
+# No provider key in a tracked file. The keys live in the git-ignored .env.local; these
+# are the shapes of an Alibaba Model Studio key and of an Azure AI services key (84
+# letters and digits with a fixed marker inside). File names only are printed, never the match.
+if leaked="$(git -C ../.. grep -lIE 'sk-[0-9a-f]{32}|[A-Za-z0-9]{20,}JQQJ99[A-Za-z0-9]{20,}' -- . 2>/dev/null)" && [ -n "$leaked" ]; then
   echo "a tracked file holds what looks like an API key: $leaked" >&2; exit 1
 fi
 python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' deploy.py verify.py

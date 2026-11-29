@@ -239,6 +239,10 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
             if isinstance(photo, JSONResponse):
                 return photo
             state.stage_photo = photo
+        elif action == "testcard":
+            # For the checks: a drawn room with drawn figures becomes the stage photo.
+            from . import testcard
+            state.stage_photo = testcard.draw()
         elif action == "vote-open":
             state.votes.clear(); state.first_reached.clear()
             state.winner, state.vote_open, state.view = None, True, "vote"

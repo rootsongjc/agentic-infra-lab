@@ -260,6 +260,57 @@ def test_candidate_adapters_send_what_the_official_references_ask_for(tmp_path):
     assert ark_size(jpeg((1536, 864))) == "1536x864"             # already large enough: unchanged
 
 
+AZURE = dict(azure_endpoint="https://res.invalid", azure_deployment="my-image", azure_key="AZ-KEY-1")
+
+
+def test_azure_sends_the_documented_edit_request_and_reports_a_refusal(tmp_path):
+    """Held to what was read in the official reference and then seen in real calls on 2026-11-29."""
+    seen = []
+
+    def ok(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(b"EDITED").decode()}]})
+
+    conf = settings(tmp_path, **AZURE)
+    photo = jpeg((1536, 1024))
+    assert asyncio.run(adapters.AzureBackend(conf, transport=httpx.MockTransport(ok)).edit(photo, "fly")) == b"EDITED"
+    (request,) = seen
+    assert str(request.url) == "https://res.invalid/openai/v1/images/edits" and request.headers["api-key"] == "AZ-KEY-1"
+    assert request.headers["content-type"].startswith("multipart/form-data")
+    body = request.content
+    for name, value in (("model", "my-image"), ("prompt", "fly"), ("n", "1"), ("size", "1008x672"),
+                        ("quality", "low"), ("output_format", "jpeg")):
+        assert f'name="{name}"\r\n\r\n{value}\r\n'.encode() in body
+    assert b'name="image"; filename="photo.jpg"' in body and photo in body
+    assert b"input_fidelity" not in body and b"AZ-KEY-1" not in body   # the model refuses the parameter
+    assert adapters.azure_size(jpeg((64, 48)), 1) == "944x704"         # never below 655,360 pixels in total
+
+    def refused(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"code": "moderation_blocked", "message": "rejected by the safety system",
+                                                   "moderation_details": {"moderation_stage": "output"}}})
+
+    with pytest.raises(BackendError, match="refused by the provider's safety system .stage: output."):
+        asyncio.run(adapters.AzureBackend(conf, transport=httpx.MockTransport(refused)).edit(photo, "fly"))
+
+    calls = []
+
+    def dropped(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+    with pytest.raises(BackendError, match="no answer from the image provider, twice"):
+        asyncio.run(adapters.AzureBackend(conf, transport=httpx.MockTransport(dropped)).edit(photo, "fly"))
+    assert len(calls) == 2
+
+
+def test_azure_is_the_default_and_bailian_stands_behind_it(tmp_path):
+    both = make_backend(settings(tmp_path, image_api_key="k", **AZURE))
+    assert both.name == "azure" and both.mode == "edit" and both.fallback.name == "dashscope"
+    assert not hasattr(make_backend(settings(tmp_path, image_api_key="", **AZURE)), "fallback")
+    assert not hasattr(make_backend(settings(tmp_path, image_api_key="k", image_fallback=False, **AZURE)), "fallback")
+    assert make_backend(settings(tmp_path, image_backend="stub", image_api_key="k", **AZURE)).name == "stub"
+
+
 def test_provider_refusals_are_reported(tmp_path):
     conf = settings(tmp_path, image_backend="dashscope", image_api_key="KEY-123")
     refuse = httpx.MockTransport(lambda r: httpx.Response(200, json={"code": "DataInspectionFailed", "message": "no"}))
@@ -324,6 +375,18 @@ def test_the_edit_runs_beside_the_agent_and_says_what_the_application_added(tmp_
     # the agent's sentence, then the theme's detail and the rule about people, which the screen shows as added
     assert backend.prompts == [f"put everyone on the Moon. {job.prompt_added}"]
     assert "helmet under one arm" in job.prompt_added and job.prompt_added.endswith(KEEP_PEOPLE)
+    # the first provider refuses, a second stands behind it: the second edits, and the job says so
+    class Second:
+        name, real, mode = "dashscope", True, "edit"
+
+        async def edit(self, image, prompt):
+            return b"SECOND"
+
+    Backend.fallback = Second()
+    job, box, backend = asyncio.run(one(fail=True))
+    del Backend.fallback
+    assert job.edited and box.files["/work/edited.jpg"] == b"SECOND" and job.backend == "dashscope"
+    assert any("provider refused" in step["detail"] and "dashscope instead" in step["detail"] for step in job.steps)
     job, box, backend = asyncio.run(one(fail=True))
     assert not job.edited and job.edit_error == "provider refused"
     assert box.files["/work/edit-error.txt"] == b"provider refused" and "/work/edited.jpg" not in box.files
@@ -339,7 +402,10 @@ def zhipu(tmp_path, handler, **changes):
 def test_key_alone_selects_bailian_and_each_backend_says_what_it_is(tmp_path):
     from ail_demo.imaging import resolve_kind
 
-    assert resolve_kind("", has_key=True) == "dashscope"      # the owner's provider, when nothing else is configured
+    assert resolve_kind("", has_key=True, has_azure=True) == "azure"   # the owner's provider since 2026-11-29
+    assert resolve_kind("azure", has_key=True, has_azure=False) == "stub"   # no credentials: nothing is called
+    assert resolve_kind("stub", has_key=True, has_azure=True) == "stub"     # the stub can be asked for with keys present
+    assert resolve_kind("", has_key=True) == "dashscope"      # without Azure: Alibaba Model Studio
     assert resolve_kind("", has_key=False) == "stub"
     assert resolve_kind("dashscope", has_key=False) == "stub" # no key: nothing is called
     assert resolve_kind("ark", has_key=True) == "ark" and resolve_kind("zhipu", has_key=True) == "zhipu"

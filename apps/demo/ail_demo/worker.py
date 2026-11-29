@@ -396,7 +396,19 @@ class Worker:
             if hasattr(self.backend, "edit_detailed"):
                 edited, info = await self.backend.edit_detailed(source, full)
             else:
-                edited = await self.backend.edit(source, full)
+                try:
+                    edited = await self.backend.edit(source, full)
+                except Exception as exc:
+                    second = getattr(self.backend, "fallback", None)
+                    if second is None:
+                        raise
+                    # The first provider refused the picture or failed; the second edits it, and the screen says so.
+                    log.warning("job %s: %s failed (%s); %s edits instead", job.id, self.backend.name, str(exc)[:160], second.name)
+                    self._record(job, {"tool": "application", "detail": f"{self.backend.name}: {str(exc)[:120]}. "
+                                                                         f"Edited by {second.name} instead"})
+                    job.backend = second.name
+                    span["name"] = f"image backend: {second.name} (after {self.backend.name} failed)"
+                    edited = await second.edit(source, full)
             job.timings["image_model"] = int((time.monotonic() - started) * 1000)
             span["end_ns"] = telemetry.now_ns()
             if "describe_ms" in info:   # the two steps of a re-imagining, as spans of their own

@@ -172,23 +172,112 @@ Prometheus and Jaeger are read with a fixed list of queries
 ## The image step
 
 One interface, `edit(image, prompt) -> image` ([`ail_demo/imaging/`](ail_demo/imaging/)),
-selected by `AIL_IMAGE_BACKEND`. **The owner chose Alibaba Model Studio (Bailian), the
-`dashscope` backend, on 2026-11-29: it edits the photo itself. It has been run against
-the provider with pictures without people (below); a photo of people has not been
-tried.** No other backend has ever been run against its provider. With a key and nothing else configured, `dashscope` runs; without a key, the stub.
-Whatever runs, the big screen shows the photo and the result side by side and says what
-the result is.
+selected by `AIL_IMAGE_BACKEND`. **Since 2026-11-29 the provider is Azure, a
+`gpt-image-2.5-flare` deployment on the account of the owner's company** (Bailian is
+billed to the owner himself). With Azure's three settings present and nothing else
+configured, `azure` runs; without them, `dashscope` if its key is present; without any,
+the stub. When Azure refuses a picture or fails and a Bailian key is present, Bailian
+edits that picture instead, and the screen says so. Whatever runs, the big screen shows
+the photo and the result side by side and says what the result is.
+
+**Azure costs the show its speed: a job takes 25 to 28 s with it, against 8 to 12 s with
+Bailian.** See "Azure" below before choosing.
 
 | Backend | What the result is | What it is | Evidence |
 | --- | --- | --- | --- |
 | `stub` (no key) | **Not an image model** | A local recolouring with the banner "STUB: no image model was called". No network, no key | Runs |
+| `azure` (with its settings) | **An edit of the photo** | Azure, a GPT-image deployment (`gpt-image-2.5-flare`) | Read against the official [how-to](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/dall-e) and [reference](https://learn.microsoft.com/en-us/azure/foundry/openai/reference-preview-latest), held by unit tests, **run against the provider on 2026-11-29** (drawn and synthetic people only) |
 | `dashscope` (with a key) | **An edit of the photo** | Alibaba Model Studio, Qwen-Image-Edit. Default model `qwen-image-2.0` | Read twice against the [official API reference](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api), held by unit tests; **run against the provider on 2026-11-29** (13 pictures, none with people) |
 | `ark` | An edit of the photo | Volcengine Ark, Doubao Seedream 4.0. Default model `doubao-seedream-4-0-250828` | Read against the [official API reference](https://www.volcengine.com/docs/82379/1541523), held by a unit test. The model id comes from third-party copies of that page. Never called |
 | `zhipu` | **A re-imagining, not an edit** | Zhipu's vision model describes the photo; `glm-image` draws a new picture from the description | Request shapes read against the official documentation on 2026-11-29 and held by unit tests; run in the cluster against a stand-in server only. Never called |
 | `gateway` | An edit of the photo | OpenAI-shaped `/v1/images/edits` through Agentgateway (the `image-edit` route), which holds the key | Written from the API shape; not re-checked; never called |
 | `bfl` | An edit of the photo | Black Forest Labs, FLUX.2 | Same |
 
-### Alibaba Model Studio (Bailian): the provider
+### Azure: the provider
+
+One Azure AI resource of the owner's company holds one image deployment, `ail-image-flare`
+(model `gpt-image-2.5-flare`, version 2026-09-08, GlobalStandard, capacity 3, which is
+three requests a minute). The application needs its endpoint, the deployment's name and
+the resource's key (`AZURE_IMAGE_ENDPOINT`, `AZURE_IMAGE_DEPLOYMENT`, `AZURE_IMAGE_KEY`).
+
+What the official pages say (read 2026-11-29) and what the calls showed:
+
+| | The documentation says | The adapter, and what was seen |
+| --- | --- | --- |
+| Variants | `gpt-image-2.5-flare` and `gpt-image-2.5-sunburst` are listed side by side, both with image edits; **nothing says how they differ** | Both were deployed and tried once on the same picture: 23.2 s and 27.4 s, pictures alike, same price. `flare` was kept, `sunburst` deleted |
+| Endpoint | `POST {endpoint}/openai/v1/images/edits` (the how-to also gives the older `/openai/deployments/{name}/images/edits?api-version=...`) | The `v1` path. Works on the resource's `cognitiveservices.azure.com` address |
+| Authentication | An `api-key` header, or a bearer token from Entra ID (recommended) | The `api-key` header, with the key in the application's Secret |
+| Request | Multipart form data, not JSON: `image`, `prompt`, `model` (the deployment's name), `n`, `size`, `quality`, `output_format`, optional `mask`, `input_fidelity`, `output_compression` | Exactly those first seven |
+| The photo | PNG or JPEG, under 50 MB, up to 16 of them | The normalised JPEG, at most 1536 px a side |
+| Size | 1024x1024, 1536x1024, 1024x1536; for gpt-image-2: any size with both sides multiples of 16, 655,360 to 8,294,400 pixels, ratio up to 3:1 | The photo's shape at the smallest allowed total: 1008x672 for a 3:2 photo. Accepted |
+| Quality | `low`, `medium`, `high`; "lower quality images can be generated faster"; default `high` | `low` (`AIL_AZURE_IMAGE_QUALITY`) |
+| Keeping faces | `input_fidelity=high`: "faces are preserved more accurately" | **Refused by this model**: "The model 'gpt-image-2.5-flare' does not support the 'input_fidelity' parameter". Not sent. Faces are kept well without it |
+| Output | Always base64 in the answer; PNG by default, JPEG possible | JPEG. No second request, so no download to fail |
+| Moderation | A safety system on input and output | A refusal is HTTP 400 with code `moderation_blocked` and the stage. Seen four times; see below |
+| Background | `background` (transparent, opaque, auto) | Not sent; the answer reports `opaque` |
+
+**Latency, measured.** From this Mac, one call at a time, low quality: 15.3 to 27.4 s
+in eight direct calls, 16.2 to 18.1 s in the five stage jobs. Output size and input size
+made no difference worth having (1536x1024: 23.2 s; 1008x672: 20.6 s; input scaled to
+768 or 512 px: 20.3 and 19.4 s). `low` is already the fastest quality. The endpoint is
+in the eastern United States; an unauthenticated request alone takes 1.4 s from here,
+against 0.06 s for Bailian. So a stage job takes **25.0 to 28.1 s** (four jobs with a
+sandbox and runtime standing ready; `make verify`'s job 26 s), against 8.2 to 12.3 s
+with Bailian. The 10-second aim cannot be met with this model from this Mac.
+
+**How the job copes with 20 s.** A tool call through the gateway is cut after 10 s. So
+the last sandbox step waits at most 7 s, answers that the image model is still working,
+and the agent calls it again: three `finish` calls in a typical job, each the agent's
+own. In one job of six the agent did not call it again; the application then ran the
+step and the screen said so.
+
+**How well people survive.** Better than with Bailian. Test picture: eight different
+synthetic adults in a meeting room (made by the same Azure model from a text; nobody
+real). In every edit looked at (Moon five times, flying twice, ink twice) **all eight people were there, each plainly themselves**: face, hair,
+glasses, beard, build, clothes. On the Moon every one of them held a helmet. Flying
+lifted everyone clear of the floor. Bailian on the same picture and prompt: all eight
+there and recognisable, softer faces, two helmets among eight. Drawn figures: eight of
+eight unchanged, each with a helmet. Real faces remain the owner's rehearsal.
+
+**Refusals.** Four of the 19 edits asked of Azure were refused by its safety system,
+with no reason given beyond the stage: twice a synthetic group in which some figures
+looked like children (output stage; the adults-only picture was never refused), once a
+plain gradient with a prompt about "everyone" (input stage), and once the drawn test
+card with the flying theme (output stage), which the same card and theme had passed
+minutes before. So a refusal can come without a visible cause. Twice in 21 requests the
+connection also dropped with no answer; the adapter tries once more. When Azure refuses
+or fails, Bailian edits the picture if its key is present (`AIL_IMAGE_FALLBACK=off`
+stops that): seen working twice, the jobs taking 15 and 27 s. Bailian never refused
+anything in about 110 calls.
+
+**Price** (official Retail Prices API, eastus2, 2026-11-29; both variants the same):
+text input 5 USD, image input 8 USD, image output 30 USD per million tokens. One job
+as configured used 1536 image tokens and about 120 text tokens in, 118 image tokens
+out: **about 0.016 USD a picture**, some 0.12 yuan. Bailian's price page: `qwen-image-2.0`
+0.2 yuan a picture at any size, `qwen-image-2.0-pro` 0.5 yuan, `qwen-image-2.1-turbo`
+0.1 yuan with ten free pictures (it took 4.5 s in one call and was not looked at for
+how it keeps people).
+
+**Azure or Bailian for the show.** The code's default is Azure, as the owner decided.
+What the choice costs either way:
+
+| | Azure `gpt-image-2.5-flare` | Bailian `qwen-image-2.0` |
+| --- | --- | --- |
+| A stage job | 25 to 28 s | 8 to 12 s |
+| People | 8 of 8, faces crisp, everyone with a helmet | 8 of 8 on this picture, faces softer, two helmets; on the earlier test picture it dropped people in one run of five |
+| Refusals | 4 of 19, some without a visible cause | none in about 110 |
+| Paid by | the owner's company, about 0.12 yuan a picture | the owner, 0.2 yuan a picture |
+
+For Bailian on the day: `AIL_IMAGE_BACKEND=dashscope` in `.env.local` and `make deploy`.
+A show with rehearsal is a few dozen pictures, a few yuan; what cost over 20 yuan was
+the development of this demo, which from now on runs against the stub or Azure.
+
+Not tried: streaming partial pictures (`partial_images`), which would let the screen
+show the picture forming and is the one thing that could make 20 s feel shorter;
+`medium` and `high` quality in an edit; Entra ID instead of the key; the gateway holding
+the key.
+
+### Alibaba Model Studio (Bailian): the second provider
 
 The `dashscope` backend sends the photo, after the sandbox normalised it, and the prompt
 the agent wrote to Qwen-Image-Edit, and gets the edited photo back: the same room and the
@@ -315,7 +404,7 @@ the back.
 ### Zhipu: looked at, built, and set aside
 
 The owner chose Zhipu (bigmodel.cn) on 2026-11-29 and replaced it the same day with
-Alibaba Model Studio, because of what follows. The backend stays, selectable with
+Alibaba Model Studio (and that, later the same day, with Azure), because of what follows. The backend stays, selectable with
 `AIL_IMAGE_BACKEND=zhipu`, and is not the default.
 
 **Zhipu cannot edit a photo.** Read in its documentation on 2026-11-29
@@ -413,41 +502,43 @@ only a call can:
 
 ### Switching it on
 
-One line in `.env.local` at the repository root and one command; from then on every job
-is one billed call to Alibaba Model Studio:
+Lines in `.env.local` at the repository root and one command. On the owner's Mac they
+are there already, in the checkout he deploys from:
 
 ```sh
-IMAGE_API_KEY=...               # a Model Studio API key of the Beijing region; never committed, never printed
+AZURE_IMAGE_ENDPOINT=https://<resource>.cognitiveservices.azure.com
+AZURE_IMAGE_DEPLOYMENT=ail-image-flare
+AZURE_IMAGE_KEY=...             # never committed, never printed
+IMAGE_API_KEY=...               # optional: a Model Studio key of the Beijing region, the second provider
 ```
 
 ```sh
-make deploy PROFILE=local       # puts the key into the application's Secret and restarts it
-make verify PROFILE=local       # its stage job then goes through the provider: one billed call
+make deploy PROFILE=local       # puts them into the application's Secret
+make verify PROFILE=local       # its stage job goes through the provider: one billed call
 ```
 
-The key is read from that name only. A `DASHSCOPE_API_KEY` that is in the shell for
-other tools is not picked up: using a key for this demo is a decision, made by putting
-it in `.env.local`. On the owner's Mac that file holds the key since 2026-11-29, by his
-decision, in the checkout he deploys from; it is git-ignored and must stay out of git.
-Two guards: `make deploy` stops if a tracked file contains the key, and the self-check
-that CI runs fails on anything in a tracked file that has the shape of such a key.
+Other choices, each one line more: `AIL_IMAGE_BACKEND=dashscope` (Bailian, the fast
+one), `stub` (no image model, for work on everything else with the keys left in place),
+`ark`, `zhipu`; `AIL_IMAGE_FALLBACK=off` (Azure alone). The Bailian key is read from
+`IMAGE_API_KEY` only; a `DASHSCOPE_API_KEY` in the shell is not picked up.
 
-For another backend, add `AIL_IMAGE_BACKEND=ark` (or `zhipu`) and use that provider's
-key. To try a key once without the cluster (one billed call; without a key it runs the
-stub):
+The keys are git-ignored and must stay out of git. Two guards: `make deploy` stops if a
+tracked file contains either key, and the self-check that CI runs fails on anything in a
+tracked file that has the shape of a Model Studio key or of an Azure AI services key.
+
+To try a backend once without the cluster (one billed call; without credentials it runs
+the stub):
 
 ```sh
-IMAGE_API_KEY=... python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
+python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
 ```
-
-Without `IMAGE_API_KEY` the stub runs whatever is configured, and `make deploy` says so.
 
 ### The key's place
 
 **A deliberate, temporary deviation** (owner decision, 2026-11-29;
 [`../../docs/design.md`](../../docs/design.md), section 10). The design has the gateway
 hold the provider's key, so that neither the application nor the sandbox sees it and the
-image call is a gateway span. With `zhipu`, `dashscope`, `ark` and `bfl` the key is in the
+image call is a gateway span. With `azure`, `zhipu`, `dashscope`, `ark` and `bfl` the key is in the
 application's Secret (`demo-app`, key `image-api-key`) and the application calls the
 provider directly. The sandbox still never sees it. What is lost meanwhile: the image
 call does not pass the gateway, so it has no gateway span (the application sends its own
@@ -527,5 +618,8 @@ first attempt in 24 to 39 s (sandbox 5 to 14 s, agent 17 to 24 s, of which the i
 model 3.8 to 4.8 s), one failed on the download described under "What the calls
 showed", before the fix; at least one needed the reminder; one job is one
 trace (43 spans) with the application's "image backend: dashscope" span in it. Since the changes for speed (2026-11-29; "How fast a job is"): about 70 more
-jobs with the real provider; with the final configuration 11 in a row in 8.5 to 9.7 s. Not observed: a photo of real
-people, real phones on a network, more than one job waiting, anything over a longer time.
+jobs with the real provider; with the final configuration 11 in a row in 8.5 to 9.7 s. With Azure (2026-11-29, later): eight stage jobs, six
+edited by Azure and two by Bailian after Azure refused the test card; 25 to 28 s when a
+sandbox and runtime stood ready; details under "Azure". Not observed: a
+photo of real people, real phones on a network, more than one job waiting, anything over
+a longer time.
