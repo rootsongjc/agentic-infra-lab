@@ -2,7 +2,12 @@
 
 Status: no phase below has started on real infrastructure. What exists is the design,
 a paper check of the pinned versions, and a one-off feasibility probe of the Local option
-(next two sections). Phases are ordered by priority, not by date.
+(next two sections). Since then, on the Local option only: `make provision` to
+`make verify` bring the stack up on a Mac ([`local.md`](local.md)), and a first demo
+application runs Act 1 and Act 3 of the demo end to end, with the image edited by an
+external provider ([`apps/demo`](../apps/demo/README.md)). The stage camera tool was
+dropped on 2026-11-28; the room photo is uploaded from a phone. Phases are ordered by
+priority, not by date.
 
 By owner decision on 2026-11-27 there are two deployment options, Cloud and Local
 ([`deployment-options.md`](deployment-options.md)), and the representative workload is a
@@ -58,7 +63,7 @@ llm-d behind Agentgateway v1.7.0, Kata overhead metrics), on arm64 only.
   The egress listener is in every profile; Substrate is in `full`.
 
 Not validation: no model, no harness, no EPP, no gVisor and no PowerContext were in that
-probe, and the two pieces of code the demo needs are not written.
+probe, and the two pieces of code the demo needs were not written then.
 
 ## P0: Decisions the next steps wait for
 
@@ -82,6 +87,10 @@ and normalise an uploaded photo; label and thumbnail the result) in a gVisor san
 (`compatibility.md`, M12).
 
 ## P0: The demo application and the camera tool
+
+Partly done: a first version of the application exists and runs Act 1 and Act 3 in the
+Local option ([`apps/demo`](../apps/demo/README.md)), without PowerContext and so without
+memory; Act 2 is not built. The camera tool was dropped. The plan as it was written:
 
 The two pieces of new code (`demo.md`, section 6). Written against the Local option first.
 The camera tool is the smaller one and can be tried on its own: one MCP tool behind the

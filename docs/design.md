@@ -280,7 +280,7 @@ Agentgateway. The reasoning, the tools and the limits: [`demo.md`](demo.md), sec
 | Authorisation | `AgentgatewayPolicy` `tools-authz`: a CEL rule per tool. Key role `agent` may call `capture_frame`, `command_run` and `edit_image`; key role `operator` may call `command_run`. Everything else the three servers offer is hidden and refused [N5, N6] |
 | Network | `NetworkPolicy` `opensandbox-mcp-from-gateway`: the OpenSandbox MCP server accepts connections from the Gateway's proxy pods only. The sandbox `NetworkPolicy` is not touched by the MCP path [N14]; it has since gained one opening, for sandbox egress (3.5b) |
 | Public routes | [`components/demo/manifests/demo-entry.yaml`](../components/demo/manifests/demo-entry.yaml), namespace `demo`: `HTTPRoute`s on the `public` listener for the demo application; local rate limits of 20 requests a second on `/api/tap` and 30 a minute on `POST /api/jobs` [N17, N18]; a `NetworkPolicy` admitting the Gateway's proxy pods and Prometheus to the application |
-| Not there yet | The three MCP servers. The OpenSandbox MCP server has no upstream image [N7] and is to run from the demo application's image; the `image` target is the demo application; the `camera` target is the camera tool on a machine on stage, here a placeholder host to be replaced by a tunnel's name at deploy time [N11]. The profiles declare these Services as `unbuilt` so that the virtual test accepts the references |
+| Not there yet | Outside the `local` profile, the three MCP servers; in it, two of them are deployed from the demo application's image since 2026-11-28 and the camera target has no backend (the camera tool was dropped). The OpenSandbox MCP server has no upstream image [N7] and runs from the demo application's image; the `image` target is the demo application; the `camera` target is the camera tool on a machine on stage, here a placeholder host to be replaced by a tunnel's name at deploy time [N11]. The profiles declare these Services as `unbuilt` so that the virtual test accepts the references |
 | Probed | The local variant of the MCP manifest and the public routes were applied once on K3s v1.37.2 with stand-ins for the missing servers [N6, N8, N9, N18] |
 | Verified after install | `tools/list` on `/mcp` with the `agent` key returns three tools, and without a key the Gateway answers 401; `/v1/models` on the `public` listener answers 404 |
 
@@ -617,9 +617,9 @@ runs [`hack/deploy-kagent.sh`](../hack/deploy-kagent.sh), which installs those s
 releases with `kagent install`. The virtual test renders the same six charts with the
 same values and compares them with the CLI's own dry-run (section 7, item 13).
 
-Not yet in any profile: the two pieces of first-party code, the demo application (which
-also provides the image the OpenSandbox MCP server runs from) and the camera tool, which
-runs outside the cluster. The steps `mcp` and `demo-entry` already carry the Gateway's
+In the `local` profile only (step `demo-app`): the demo application, which also provides
+the image the OpenSandbox MCP server runs from. In no profile: the camera tool, which
+was to run outside the cluster and was dropped on 2026-11-28. The steps `mcp` and `demo-entry` already carry the Gateway's
 side of them. The image-editing model and speech to text were added to `minimal` and
 `full` with the GPU budget decision of 2026-11-27 (section 6); Jaeger, the MCP endpoint
 and the public routes with the second iteration of the demo the same day.
@@ -758,7 +758,7 @@ PowerContext.
 | Hop | Span from | In one trace with the hop before it |
 | --- | --- | --- |
 | Phone to demo application | Agentgateway (server span, `public` listener) | Starts the trace |
-| Demo application to speech or image model | Agentgateway; vLLM for speech; nothing from vLLM-Omni [N40] | Yes, if the application passes the context on (to be written) |
+| Demo application to speech or image model | Agentgateway; vLLM for speech; nothing from vLLM-Omni [N40] | Yes, if the application passes the context on. The first version of the application calls its image provider directly, not through the gateway, and sends its own span for it |
 | Harness to model | Agentgateway, the EPP, vLLM | **Yes.** The demo application starts each job's harness runtime with the job's `traceparent` as a static header; the gateway continues it [P1, P2]. Within the model call the three join (the EPP inferred [N37]) |
 | Harness to a tool | Agentgateway (`tools/call`, with the tool's name and duration [N34]) | **Yes**, the same way [P1]. Nothing from OpenSandbox [N41] |
 | Sandbox to the outside | Agentgateway (server span, `egress` listener, status 403) | Yes when the command's request carries the context, as the scripted drill does [P16]; otherwise a trace of its own |

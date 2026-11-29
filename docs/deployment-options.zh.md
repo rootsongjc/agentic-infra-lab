@@ -1,9 +1,9 @@
 ---
 title: 部署方案：Local 与 Cloud
-source_hash: d438b5024671337c
+source_hash: 121e072331a1b09f
 ---
 
-状态：**设计，外加对 Local 方案的一次性可行性验证**。这里的内容都没有部署。Cloud 方案仍然是纸面上的计划（[`design.md`](design.md)）。对 Local 方案，大部分集群内的步骤和原生模型服务在负责人的 Mac Mini 上、在一台事后已删除的一次性虚拟机里跑过一次（第 9 节）。在一台机器上跑一次不算验证，其中的数字也都不是基准测试结果。
+状态：**设计，外加对 Local 方案的一次性可行性验证**。这里的内容都没有部署。Cloud 方案仍然是纸面上的计划（[`design.md`](design.md)）。对 Local 方案，大部分集群内的步骤和原生模型服务在负责人的 Mac Mini 上、在一台事后已删除的一次性虚拟机里跑过一次（第 9 节）。在一台机器上跑一次不算验证，其中的数字也都不是基准测试结果。从 2026-11-28 起，Local 方案由 `make provision` 到 `make verify` 拉起（[`local.md`](local.md)），演示应用的第一版在其中运行第一幕和第三幕（[`apps/demo`](../apps/demo/README.md)）；舞台摄像头工具已取消，会场照片从手机上传。下面的预算和估计值写于此前，没有按之后的情况更新。
 
 方括号里的 ID，如 [K8] 或 [L6]，指向 [`compatibility.md`](compatibility.md) 里的行。下面每一条关于可行性的论断都有这样一行，附有依据和五种状态之一：Verified by source、Verified by dry-run、Verified by local probe、Inferred、Unknown。
 
@@ -119,7 +119,7 @@ Mac 上需要安装的东西：**只有 llama.cpp**（发布的 tarball，或 `b
 | OrbStack 虚拟机（K3s 节点） | 6.5 GiB | 下面的 request 合计 5.0 GiB。设为 OrbStack 的内存上限；**推断**，没有试过 [M23] |
 | 带 Qwen3-4B Q4_K_M 的 llama-server | 3.5 GiB | **由本地验证确认**：两个 slot、8192 token 上下文时常驻 3.42 GiB [K17] |
 | 原生语音转文字 | 0 | 默认不运行（第 6 节）。whisper.cpp 加量化的 turbo 模型大约会多用 1 GiB（估计） |
-| 摄像头工具（三幕演示） | 0.1 GiB，从 macOS 的份额里出 | **估计**。一个带采集库的原生 Python 进程；还没写 |
+| 摄像头工具（三幕演示） | 0.1 GiB，从 macOS 的份额里出 | **估计**。一个带采集库的原生 Python 进程；已在 2026-11-28 取消，没有写 |
 | **合计，默认（追踪关闭）** | **16 GiB 里用 15.5 GiB** | 0.5 GiB 未分配 |
 | **合计，`TRACING=on`** | **16 GiB 里用 15.75 GiB** | 虚拟机的上限提高到 6.75 GiB（见下文）；0.25 GiB 未分配。负责人正是因此决定这里默认关闭追踪 |
 
@@ -134,7 +134,7 @@ Mac 上需要安装的东西：**只有 llama.cpp**（发布的 tarball，或 `b
 | 其中 EPP | 256 Mi | 56 Mi | Lima 验证 |
 | 其中 OpenSandbox server | 256 Mi | 187 Mi | Lima 验证 |
 | PowerContext + 嵌入式 seekdb | 2048 Mi | **没有运行** | 未知 [K20] |
-| 演示应用（还没写），带**一个** harness 运行时 | 768 Mi | - | 给应用加一个运行时的占位值，运行时约 0.55 GiB，用替身模型测过一次 [P5]。此前是 256 Mi，当时运行时的内存未知 |
+| 演示应用（之后已有第一版；本行是此前定下的预算），带**一个** harness 运行时 | 768 Mi | - | 给应用加一个运行时的占位值，运行时约 0.55 GiB，用替身模型测过一次 [P5]。此前是 256 Mi，当时运行时的内存未知 |
 | 同一时刻**一个** gVisor 沙箱 | 512 Mi | 在工作负载之外，每个沙箱约 60 MiB 的 gVisor 进程 | 512 Mi 的 limit；gVisor 的 `RuntimeClass` 不声明 overhead。由本地验证确认，三个空闲 Pod [M4]。此前是两个沙箱，1024 Mi |
 | **request 合计，演示第一版** | **5084 Mi** | | 虚拟机里留给 K3s 的、request 之外的部分约 1.5 GiB |
 | OpenSandbox MCP server（三幕演示） | 128 Mi | 66 Mi | 占位的 request；观察值来自第三次验证，几次调用之后空闲时 [N52] |

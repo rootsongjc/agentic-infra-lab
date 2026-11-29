@@ -60,7 +60,9 @@ needs KVM, and to revisit it afterwards.
 
 Two small pieces are not upstream projects: the thin demo application (phone page,
 big-screen page, queue) and, since the three-act demo, the camera tool (one MCP tool that
-takes one frame). They are the only new code the lab writes; neither is written yet. See
+takes one frame). They are the only new code the design calls for. A first version of the demo application
+exists ([`apps/demo`](../apps/demo/README.md)); the camera tool was dropped on 2026-11-28
+and is not written. See
 [`demo.md`](demo.md), section 6. With Jaeger the stack also has one more component than
 before.
 

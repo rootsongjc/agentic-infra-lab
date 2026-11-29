@@ -1,6 +1,6 @@
 ---
 title: 架构
-source_hash: 55e955bf57d93928
+source_hash: acf0f0ad690c6324
 ---
 
 状态：计划中的设计。这里描述的内容都还没有部署。本页是概览；具体方案（哪台服务器跑什么、版本、端口、安装顺序）在[`design.md`](design.md)，已固定版本的依据在 [`compatibility.md`](compatibility.md)。
@@ -37,7 +37,7 @@ source_hash: 55e955bf57d93928
 | 链路追踪 | Jaeger | 随三幕演示新增。一个 Pod，trace 存在内存里；直接接收 OTLP，不用 collector。Local 方案默认关闭 |
 | 云 | Vultr | 服务器。Local 方案：Mac Mini 上的一台 OrbStack 虚拟机（选用 Kata 时用 Lima 虚拟机） |
 
-有两小块不是上游项目：很薄的演示应用（手机页面、大屏页面、队列），以及三幕演示带来的摄像头工具（一个 MCP 工具，取一帧画面）。本实验环境要写的新代码只有这两块，目前都还没有写。见 [`demo.md`](demo.md) 第 6 节。加上 Jaeger，整套栈也比原来多了一个组件。
+有两小块不是上游项目：很薄的演示应用（手机页面、大屏页面、队列），以及三幕演示带来的摄像头工具（一个 MCP 工具，取一帧画面）。设计里要写的新代码只有这两块。演示应用已有第一版（[`apps/demo`](../apps/demo/README.md)）；摄像头工具已在 2026-11-28 取消，没有写。见 [`demo.md`](demo.md) 第 6 节。加上 Jaeger，整套栈也比原来多了一个组件。
 
 ## 请求路径
 
