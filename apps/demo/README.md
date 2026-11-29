@@ -141,7 +141,7 @@ tried.
 
 ### On the big screen
 
-With Azure the room waits about 26 s, and the screen shows that wait as it is.
+With Azure the room waits about 21 s (20 to 26 s), and the screen shows that wait as it is.
 
 A clock runs from "Start" and turns green at the picture ("25.4 s to the picture"); it
 follows the application's own count, so a page opened in the middle of a job is right.
@@ -193,7 +193,7 @@ the stub. When Azure refuses a picture or fails and a Bailian key is present, Ba
 edits that picture instead, and the screen says so. Whatever runs, the big screen shows
 the photo and the result side by side and says what the result is.
 
-**Azure costs the show its speed: a job takes 25 to 28 s with it, against 8 to 12 s with
+**Azure costs the show its speed: a job takes 20 to 26 s with it, against 8 to 12 s with
 Bailian.** See "Azure" below before choosing.
 
 | Backend | What the result is | What it is | Evidence |
@@ -238,6 +238,63 @@ against 0.06 s for Bailian. So a stage job takes **25.0 to 28.1 s** (four jobs w
 sandbox and runtime standing ready; `make verify`'s job 26 s), against 8.2 to 12.3 s
 with Bailian. The 10-second aim cannot be met with this model from this Mac.
 
+**Where the seconds go, and what else was tried** (2026-11-29, later; 30 billed requests).
+A stage job now takes **20 to 26 s, median 21 s** (seven jobs and the two checks; five in
+a row: 21.3, 20.4, 19.8, 22.5, 26.1 s), from the trace and the provider's own phases,
+which the job's trace now carries as two spans under "image backend: azure":
+
+| Part | Seconds | Avoidable? |
+| --- | --- | --- |
+| Before the edit starts: the agent's first turn, `normalize` in the sandbox, the agent's second turn writing the prompt | 4.8 to 8.7 | Only by not letting the agent plan: it is the price of the real loop (decided) |
+| Azure, from the request to the first byte of the answer: its own work | 11.9 to 14.8 | No. Input size (720 to 1536 px, 160 to 470 kB), output size and JPEG compression made no difference; `low` is the lowest quality; 1008x672 is the smallest output the model takes |
+| Connection set-up to East US 2 (TCP and TLS) | 0.8 to 1.4 | **Yes, done:** the connection is opened when the job starts and kept |
+| Upload of the photo | 0.0 to 0.8 | No (0.3 s for a phone photo at 1008 px) |
+| Download of the picture (250 to 340 kB) | 1.1 to 1.6 on a new connection, 0.2 to 0.5 on the kept one | **Yes, done**, with the same change |
+| After the picture is there: label in the sandbox, fetch, show | 0.3 to 0.9, once 4 s on a loaded Mac | Hardly |
+| The agent asking `finish` again (the 10 s cut on tool calls) | 0 to 1.5: only when the picture arrives between two calls | Not worth a longer wait in the sandbox, which would sit against the cut |
+
+The earlier 25 to 28 s were the same job with Azure answering in 16 to 18 s; on this
+afternoon it answered in 13 to 15 s. That part is Azure's and moves with the hour: plan
+for 20 to 26 s and do not be surprised by 30. The resource is in East US 2 and a
+resource's region cannot be changed; a deployment elsewhere would need a new
+resource in that region, which was not created. Nor would it help: the model is not
+offered in East Asia, Southeast Asia, Japan East, Korea Central, Australia East or South
+India (asked of Azure for each on 2026-11-29); of the regions asked, it is in East US 2,
+West US 3, Sweden Central, Poland Central and UAE North, always as "Global Standard",
+where the work is done wherever Azure has capacity. Only the second of network time
+above would be in play.
+
+Other models on the same resource, each with the same photos and prompts at once
+(`hack/image_compare.py`; deployments made for the comparison and deleted after it).
+The photos: a real group photo the owner supplied (about 45 people in four rows with a
+banner, 720x480, faces tiny; never committed, nor anything made from it) and the
+synthetic test card. Times are whole requests on a new connection:
+
+| Model | Time | People on the 45-person photo | Banner text | Scene | Price a picture |
+| --- | --- | --- | --- | --- | --- |
+| **`gpt-image-2.5-flare`** (kept) | 15.1 to 17.0 s | all kept, faces plausible at that size | kept, once the prompt names it | Moon: everyone holds a helmet. Flying: mild | 0.010 to 0.017 USD (800 to 1,700 tokens in, 118 out) |
+| `gpt-image-2` | 15.8 to 19.3 s | all kept | kept | as good, darker | the same rates |
+| `gpt-image-1.5` | 16.3 s | kept, redrawn larger | lost | changed | not on the price list read |
+| `gpt-image-1-mini` | 14.4 s | **replaced by other people** | lost | changed | not on the price list read |
+| `FLUX.1-Kontext-pro` | 9.7 s | **about half of them gone** | lost | changed | 0.04 USD |
+| `FLUX.2-pro` | 9.0 to 10.7 s (14.5 s with a 1536 px input) | all kept, very close to the photo | kept | **weak**: 3 helmets for 45 people; asked harder, it blanked several faces; "Flying" came back as the photo, or with large invented people in the back row | about 0.04 USD (0.03 for the first megapixel out, 0.015 a megapixel in) |
+| `FLUX.2-flex` | 13.0 s | **several faces blanked** | kept | changed | not on the price list read |
+
+Not deployed: `gpt-image-2.5-sunburst` (compared before: slower), `gpt-image-1`
+(preview), `gpt-image-2-flare` (deprecated). No model asked for a marketplace
+subscription or terms. The FLUX deployments allow one request a minute for each unit of
+capacity, enforced strictly (a second request 25 s later was refused at capacity 6).
+
+So nothing beats `gpt-image-2.5-flare` for the show: FLUX.2-pro is 5 to 7 s quicker and
+keeps the people best, but it does not carry out the themes, and when pushed it damages
+faces. Also weighed, with the numbers above: **racing** flare against `gpt-image-2`
+would have saved 0.0, 1.2 and 0.0 s in three runs at twice the cost; a **quick preview
+from FLUX.2-pro followed by flare's picture** would put a picture up 5 to 7 s sooner,
+but a different one (few helmets, perhaps a blanked face) that is then swapped, at three
+times the cost; **lower quality, smaller output, a smaller input**: none exists or none
+helps (table above). What the comparison did give is the prompt: naming the banner
+keeps its text, and "every single person, in every row" gives everyone a helmet.
+
 **How the job copes with 20 s.** A tool call through the gateway is cut after 10 s. So
 the last sandbox step waits at most 7 s, answers that the image model is still working,
 and the agent calls it again: three `finish` calls in a typical job, each the agent's
@@ -274,13 +331,13 @@ out: **about 0.016 USD a picture**, some 0.12 yuan. Bailian's price page: `qwen-
 how it keeps people).
 
 **Azure for the show** (owner decision, 2026-11-29, made with the figures below in
-front of him): the show itself runs on Azure, at about 26 s a job, and the aim of a job
+front of him): the show itself runs on Azure, at about 26 s a job then (20 to 26 s since the connection is kept open), and the aim of a job
 under 10 seconds is knowingly given up for it. The automatic fallback to Bailian when
 Azure refuses or fails stays on. What the choice costs either way:
 
 | | Azure `gpt-image-2.5-flare` | Bailian `qwen-image-2.0` |
 | --- | --- | --- |
-| A stage job | 25 to 28 s | 8 to 12 s |
+| A stage job | 25 to 28 s then; 20 to 26 s since | 8 to 12 s |
 | People | 8 of 8, faces crisp, everyone with a helmet | 8 of 8 on this picture, faces softer, two helmets; on the earlier test picture it dropped people in one run of five |
 | Refusals | 4 of 19, some without a visible cause | none in about 110 |
 | Paid by | the owner's company, about 0.12 yuan a picture | the owner, 0.2 yuan a picture |
@@ -646,6 +703,8 @@ showed", before the fix; at least one needed the reminder; one job is one
 trace (43 spans) with the application's "image backend: dashscope" span in it. Since the changes for speed (2026-11-29; "How fast a job is"): about 70 more
 jobs with the real provider; with the final configuration 11 in a row in 8.5 to 9.7 s. With Azure (2026-11-29, later): eight stage jobs, six
 edited by Azure and two by Bailian after Azure refused the test card; 25 to 28 s when a
-sandbox and runtime stood ready; details under "Azure". Not observed: a
-photo of real people, real phones on a network, more than one job waiting, anything over
+sandbox and runtime stood ready; details under "Azure". Later still: seven stage jobs and the
+two checks' jobs in 20 to 26 s, all edited by Azure, and one real group photo (the owner's, about 45
+people) through the image models directly, not through a stage job. Not observed: a
+photo of real people on the stage path, real phones on a network, more than one job waiting, anything over
 a longer time.
