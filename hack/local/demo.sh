@@ -33,7 +33,7 @@ AIL_PRESENTER_TOKEN="$token" AIL_ENTRY_PORT="$PORT" AIL_TAILSCALE_PORT="$TS_PORT
 host="$BIND"; [ "$BIND" != 0.0.0.0 ] || host="<this Mac's address>"
 # What this Mac's `tailscale serve` does with that port now. Read only: nothing is served by this script.
 ts_state="$(python3 "$ROOT/hack/tailscale_port.py" "$TS_PORT" "http://127.0.0.1:$PORT" 2>/dev/null)" || true
-ts_name="$(python3 "$ROOT/hack/tailscale_port.py" --name 2>/dev/null)" || true
+ts_name="$(python3 "$ROOT/hack/tailscale_port.py" --name 2>/dev/null)" || ts_name=""   # a failed lookup prints why: not a name
 [ -n "$ts_name" ] || ts_name="<this Mac's tailnet name>"
 ts_url="https://$ts_name:$TS_PORT"
 case "$ts_state" in
