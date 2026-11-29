@@ -1,6 +1,6 @@
 """The agent loop: the DeepSeek Harness, through its SDK (docs/demo.md, section 2).
 
-One runtime process per job. It is started with a generated patch that
+One runtime process per job (class Runtime). It is started with a generated patch that
   - points the model provider and the one MCP server at Agentgateway, each with the job's
     `traceparent`, so that every model and tool call of the job lands in the job's trace;
   - removes the harness's own tools (shell, files, web, subagents, ...): the agent has
@@ -9,8 +9,10 @@ One runtime process per job. It is started with a generated patch that
 """
 from __future__ import annotations
 
+import asyncio
 import json
-from pathlib import Path
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
@@ -30,17 +32,19 @@ DISABLED = (
 
 # What the prompt for the image tool should be, by what the image step does with it.
 PROMPT_HINT = {
-    "edit": "one precise English sentence describing the edited picture, following the instruction and keeping the people recognisable",
+    "edit": "the Instruction you were given, in your own words or word for word, as one English sentence",
     "reimagine": "one precise English sentence saying how the new picture should look, following the instruction",
 }
 
+# Every token the model writes costs time on stage (about 30 ms each on the Mac), so the
+# prompt asks for short calls: the short command names, no text before a call, one word at the end.
 PERSONA = """You are a photo-editing agent on a live stage. You cannot see the photo; an image model does the looking.
-You have two tools and you use them in exactly this order, once each step:
-1. {sandbox} with the given sandbox_id and the command: python3 /opt/ail/normalize.py
-2. {image} with the given job_id and a prompt: {hint}.
-3. {sandbox} with the same sandbox_id and the command: python3 /opt/ail/finish.py
-Then answer with one short sentence. Run no other command. Never send the photo anywhere.
-If a tool result has a "next" field, do what it says."""
+Use your two tools in exactly this order. Make ONE tool call, wait for its result, then make the next. Write no text before a call.
+1. {sandbox} with the given sandbox_id and the command: normalize
+2. {image} with a prompt: {hint}.
+3. {sandbox} with the same sandbox_id and the command: finish
+Pass only the arguments named here. Then answer with the one word: done
+Run no other command. Never send the photo anywhere. If a tool result has a "next" field, do what it says."""
 
 
 def persona(settings: Settings) -> str:
@@ -58,7 +62,7 @@ def build_patch(settings: Settings, traceparent: str) -> list[dict]:
         {"id": "llm-pi-ai", "config": {"providers": {"gateway": {
             "api": "openai-completions", "baseURL": f"{gateway}/v1", "apiKeyEnv": "AIL_MODEL_API_KEY",
             "headers": {"traceparent": traceparent},
-            "models": [{"id": settings.model, "contextWindow": 8192, "maxTokens": 1024}]}}}},
+            "models": [{"id": settings.model, "contextWindow": 8192, "maxTokens": 256}]}}}},
         {"id": "system-prompt", "config": {"includeHarnessIdentity": False, "includeRuntimeContext": False,
                                            "personaPrefix": persona(settings)}},
         {"insert": [{"id": "mcp-tools", "name": "@deepseek-ai/dsh-mcp-client", "config": {
@@ -71,20 +75,29 @@ def build_patch(settings: Settings, traceparent: str) -> list[dict]:
     return patch
 
 
-def task(instruction: str, sandbox_id: str, job_id: str) -> str:
+def task(settings: Settings, instruction: str, sandbox_id: str, job_id: str) -> str:
     # /no_think: Qwen3 answers without its reasoning block, which keeps a turn short.
-    return (f"job_id: {job_id}\nsandbox_id: {sandbox_id}\nThe photo is at /work/in.jpg in that sandbox.\n"
-            f"Instruction: {instruction} /no_think")
+    lines = []
+    if settings.max_concurrent_jobs > 1:   # with one job at a time the image tool finds the job itself
+        lines.append(f"job_id: {job_id} (pass it to the image tool)")
+    lines.append(f"sandbox_id: {sandbox_id}")
+    return "\n".join(lines + [f"Instruction: {instruction} /no_think"])
 
+
+WARM_UP = "There is no job yet. Do not call any tool. Answer with the one word: ready /no_think"
 
 REMINDER = ("You are not finished. One step is left: call the sandbox tool with sandbox_id {sandbox_id} "
-            "and the command: python3 /opt/ail/finish.py /no_think")
+            "and the command: finish /no_think")
 
 
-def needs_reminder(seen: list[str]) -> bool:
+def is_finish(step: dict) -> bool:
+    return step.get("tool") == "sandbox_command_run" and "finish" in step.get("detail", "")
+
+
+def needs_reminder(seen: list[dict]) -> bool:
     """True when the agent made the edit and then stopped without running the last step."""
-    edited = any(step.startswith("image_edit_image") for step in seen)
-    return edited and not any("finish.py" in step for step in seen)
+    edited = any(step["tool"] == "image_edit_image" for step in seen)
+    return edited and not any(is_finish(step) for step in seen)
 
 
 def tool_step(event: dict) -> dict | None:
@@ -100,49 +113,92 @@ def tool_step(event: dict) -> dict | None:
             "detail": str(arguments.get("command") or arguments.get("prompt") or "")[:200]}
 
 
-def run(settings: Settings, job_id: str, traceparent: str, instruction: str, sandbox_id: str, on_step=None,
-        handle: dict | None = None) -> str:
-    """Blocking: start a runtime, run one instruction, close it. Returns the agent's last text.
+class Runtime:
+    """One harness runtime process, for one job.
 
-    `on_step` is called, from the SDK's thread, with each tool call as it happens.
-    `handle`, when given, receives the running harness under "harness", so that another
-    thread can close it: closing ends the runtime process and makes this call raise.
+    It can be started before its job exists, which takes its start (about 3 s: the
+    process, the MCP session, the tool list) off the job's clock. It is still one
+    runtime per job with the job's own `traceparent`: the trace id is chosen when the
+    runtime starts, and the job that takes the runtime takes that trace id.
+    Every call into the SDK is made from the runtime's one thread.
     """
-    from deepseek_harness import DeepSeekHarness
 
-    home = settings.data_dir / "dsh"
-    work = settings.data_dir / "work" / job_id
-    work.mkdir(parents=True, exist_ok=True)
-    patch_file = work / "patch.yml"
-    patch_file.write_text(yaml.safe_dump(build_patch(settings, traceparent)))
-    patch_file.chmod(0o600)  # it holds the agent's MCP key
+    def __init__(self, settings: Settings, name: str, traceparent: str) -> None:
+        self.settings, self.name, self.traceparent = settings, name, traceparent
+        self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="harness")
+        self._patch = settings.data_dir / "work" / name / "patch.yml"
+        self.harness = None
+        self.session = None
+        self.started_at = 0.0
+        self.start_ms = 0
 
-    seen: list[str] = []   # what the agent ran, in order: commands and tool names
+    def _start(self) -> None:
+        from deepseek_harness import DeepSeekHarness
 
-    def observe(notification) -> None:
-        if notification.method == "session.event":
-            step = tool_step(notification.payload.get("event") or {})
-            if step:
-                seen.append(f"{step['tool']} {step['detail']}")
-                if on_step:
-                    on_step(step)
-
-    try:
-        harness = DeepSeekHarness(
-            provider="gateway", model=settings.model, profile="sdk", patches=(str(patch_file),),
-            dsh_home=str(home), cwd=str(work), initialize_timeout_seconds=60,
+        began = time.monotonic()
+        work = self._patch.parent
+        work.mkdir(parents=True, exist_ok=True)
+        self._patch.write_text(yaml.safe_dump(build_patch(self.settings, self.traceparent)))
+        self._patch.chmod(0o600)  # it holds the agent's MCP key
+        self.harness = DeepSeekHarness(
+            provider="gateway", model=self.settings.model, profile="sdk", patches=(str(self._patch),),
+            dsh_home=str(self.settings.data_dir / "dsh"), cwd=str(work), initialize_timeout_seconds=60,
             env={"AIL_MODEL_API_KEY": "unused", "DSH_TELEMETRY_MODE": "OFF"})
-        if handle is not None:
-            handle["harness"] = harness
-        with harness:
-            session = harness.start_session()
-            reply = session.run(task(instruction, sandbox_id, job_id), on_notification=observe).final_response
-            # Qwen3-4B often stops after the edit and skips the last step. It is told once,
-            # in the same session, so that the step is still the agent's own tool call.
-            if needs_reminder(seen):
-                if on_step:
-                    on_step({"tool": "reminder", "detail": "the agent stopped before the last step and was reminded"})
-                reply = session.run(REMINDER.format(sandbox_id=sandbox_id), on_notification=observe).final_response
-            return reply
-    finally:
-        patch_file.unlink(missing_ok=True)
+        self.harness.__enter__()
+        # The first turn in a runtime costs the harness 1.5 to 3 s before its first model
+        # call, and the model server has to read the system prompt and the tool list once
+        # (about 1200 tokens, 3 s). One turn in a session of its own pays for both ahead
+        # of the job. The job gets a fresh session: nothing of this is in its context.
+        self.harness.start_session().run(WARM_UP)
+        self.session = self.harness.start_session()
+        self.started_at = time.monotonic()
+        self.start_ms = int((self.started_at - began) * 1000)
+
+    def _run(self, instruction: str, sandbox_id: str, job_id: str, on_step) -> str:
+        seen: list[dict] = []   # the tool calls the agent made, in order
+
+        def observe(notification) -> None:
+            if notification.method == "session.event":
+                step = tool_step(notification.payload.get("event") or {})
+                if step:
+                    seen.append(step)
+                    if on_step:
+                        on_step(step)
+
+        reply = self.session.run(task(self.settings, instruction, sandbox_id, job_id),
+                                 on_notification=observe).final_response
+        # Qwen3-4B sometimes stops after the edit and skips the last step. It is told once,
+        # in the same session, so that the step is still the agent's own tool call.
+        if needs_reminder(seen):
+            if on_step:
+                on_step({"tool": "reminder", "detail": "the agent stopped before the last step and was reminded"})
+            reply = self.session.run(REMINDER.format(sandbox_id=sandbox_id), on_notification=observe).final_response
+        return reply
+
+    async def start(self) -> "Runtime":
+        await asyncio.get_running_loop().run_in_executor(self._thread, self._start)
+        return self
+
+    async def keep_warm(self) -> None:
+        """One more turn in a session of its own, while the runtime waits for its job. After
+        some minutes without a request the model server answers slowly (measured after 12
+        idle minutes: 4 s to read 100 tokens instead of 0.3 s), and this keeps it awake
+        with the very prompt the job will start with."""
+        await asyncio.get_running_loop().run_in_executor(
+            self._thread, lambda: self.harness.start_session().run(WARM_UP))
+
+    async def run(self, instruction: str, sandbox_id: str, job_id: str, on_step=None) -> str:
+        """`on_step` is called, from the runtime's thread, with each tool call as it happens."""
+        return await asyncio.get_running_loop().run_in_executor(
+            self._thread, self._run, instruction, sandbox_id, job_id, on_step)
+
+    async def close(self) -> None:
+        """Ends the runtime process. Safe while a run is under way: that run then raises."""
+        harness, self.harness = self.harness, None
+        if harness is not None:
+            try:
+                await asyncio.to_thread(harness.close)
+            except Exception:
+                pass
+        self._thread.shutdown(wait=False)
+        self._patch.unlink(missing_ok=True)

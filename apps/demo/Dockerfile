@@ -11,6 +11,10 @@ RUN --mount=type=secret,id=pip_index \
     PIP_INDEX_URL="$(cat /run/secrets/pip_index 2>/dev/null || echo https://pypi.org/simple)" \
     pip install --root-user-action=ignore -r /tmp/requirements.txt
 COPY sandbox/ /opt/ail/
+# Short names for the two sandbox steps: the agent types them, and every token it types takes time.
+RUN printf '#!/bin/sh\nexec python3 /opt/ail/normalize.py\n' > /usr/local/bin/normalize && \
+    printf '#!/bin/sh\nexec python3 /opt/ail/finish.py\n' > /usr/local/bin/finish && \
+    chmod 755 /usr/local/bin/normalize /usr/local/bin/finish
 COPY ail_demo/ /app/ail_demo/
 RUN useradd --uid 10001 --create-home ail && mkdir -p /data /work && chown ail /data /work
 WORKDIR /app

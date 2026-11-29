@@ -10,6 +10,16 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PORT="${AIL_LLAMA_PORT:-8080}"
+# Extra arguments for llama-server; AIL_LLAMA_ARGS replaces them. The default switches on
+# speculative decoding from n-grams of the context: a tool call mostly repeats text the
+# model has just read (the tool's name, the sandbox id, the instruction), and guessing
+# those runs ahead and checking them in one batch gave about 45 tokens a second instead
+# of 29 on the Mac Mini, with the same output (a guess that the model would not have
+# made is thrown away).
+# --reasoning-budget 0: Qwen3 without its thinking block. With the block merely left empty
+# (/no_think), the model now and then wrote its tool call inside it, where it is not a
+# tool call, and the job failed.
+LLAMA_ARGS="--reasoning-budget 0 --spec-type ngram-mod --spec-ngram-mod-n-match 4 --spec-ngram-mod-n-min 4 --spec-ngram-mod-n-max 48"
 PIDFILE="$OUT/llama-server.pid"
 LOGFILE="$OUT/llama-server.log"
 
@@ -43,7 +53,7 @@ start() {
   # One slot: the Local option runs one job at a time. --jinja: the model's chat template,
   # which tool calling needs.
   nohup "$dir/llama-server" --model "$model" --alias qwen3-4b --host 127.0.0.1 --port "$PORT" \
-    --ctx-size 8192 --parallel 1 --n-gpu-layers 999 --jinja >"$LOGFILE" 2>&1 &
+    --ctx-size 8192 --parallel 1 --n-gpu-layers 999 --jinja ${AIL_LLAMA_ARGS:-$LLAMA_ARGS} >"$LOGFILE" 2>&1 &
   echo $! > "$PIDFILE"
   for _ in $(seq 90); do
     healthy && { log "llama-server ready (pid $(cat "$PIDFILE"), log $LOGFILE)"; return; }

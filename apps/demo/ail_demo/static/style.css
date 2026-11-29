@@ -27,3 +27,8 @@ pre { background: #010409; border: 1px solid var(--line); border-radius: .5rem; 
 .span .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } body .span .bar { height: 1.3rem; border-radius: .2rem; transition: none; } .span .ms { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; } figure { margin: 0; } figcaption { color: var(--dim); font-size: .7em; padding-top: .3rem; }
 body.screen .pair img.result { max-height: 62vh; width: 100%; }
+
+/* The stage job's clock: large, top right; green once the picture is there. */
+.screen #stage { position: relative; }
+.clock { position: absolute; top: 0; right: 0; font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--dim); }
+.clock.done { color: var(--ok, #3fb950); }

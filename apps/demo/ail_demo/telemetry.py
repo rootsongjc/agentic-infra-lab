@@ -62,7 +62,10 @@ class Telemetry:
                                  "status": str(attrs.get("http.response.status_code", ""))})
         if not rows:
             return []
-        origin = min(r["start"] for r in rows)
+        # The job's root span is the origin. The job's runtime was started ahead with this
+        # trace id, so its MCP session's set-up may lie minutes before the job: left out.
+        origin = next((r["start"] for r in rows if r["name"] == "demo app: job"), min(r["start"] for r in rows))
+        rows = [r for r in rows if r["start"] >= origin - 5]
         for row in rows:
             row["start"] -= origin
         return sorted(rows, key=lambda r: (r["start"], -r["ms"]))

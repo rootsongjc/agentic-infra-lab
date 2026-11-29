@@ -1,20 +1,30 @@
 """Runs jobs from the queue, `max_concurrent_jobs` at a time (1 in the Local option).
 
-A job: create a sandbox and put the photo in it; let the agent work; collect the result;
+A job: take a sandbox and put the photo in it; let the agent work; collect the result;
 delete the sandbox. The agent's own account of what it did is not trusted: the job is
-done only if the image tool really produced an edit. If the agent stopped short, it gets
-one more try (docs/demo.md, section 12, step 1).
+done only if the image tool really produced an edit and the labelled picture is in the
+sandbox. If the agent stopped short, it gets one more try (docs/demo.md, section 12).
+
+What keeps a job short (apps/demo/README.md, "How fast a job is"):
+  - the job's sandbox and its harness runtime are started ahead, one of each per job
+    slot (`Prepared`). Each still serves exactly one job and is then deleted;
+  - the image tool answers at once and the edit runs while the agent makes its next
+    call; the last sandbox step waits for the edited picture;
+  - the picture is collected and shown as soon as the last step has written it, while
+    the agent is still writing its closing word.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from . import agent, gateway, telemetry
 from .config import Settings
-from .imaging import ImageBackend
+from .imaging import KEEP_PEOPLE, ImageBackend
 from .state import Job, State
 
 if TYPE_CHECKING:   # imported where it is used, so this module loads without the OpenSandbox SDK
@@ -22,21 +32,135 @@ if TYPE_CHECKING:   # imported where it is used, so this module loads without th
 
 log = logging.getLogger("ail.worker")
 MAX_ATTEMPTS = 2
+MAX_PREPARED_AGE = 20 * 60   # seconds; an unused sandbox and runtime are replaced after this
+KEEP_WARM_EVERY = 40         # seconds between two walks of the path while something stands ready
+
+
+@dataclass
+class Prepared:
+    """What was started ahead for the next job: a sandbox, a harness runtime, and the
+    trace id the runtime was started with, which the job then takes as its own."""
+    trace_id: str
+    span_id: str
+    box: "JobSandbox | None" = None
+    sandbox_ms: int = 0
+    runtime: agent.Runtime | None = None
+    made: float = 0.0
+
+    @property
+    def traceparent(self) -> str:
+        return f"00-{self.trace_id}-{self.span_id}-01"
 
 
 class Worker:
     def __init__(self, settings: Settings, state: State, backend: ImageBackend, tele: telemetry.Telemetry) -> None:
         self.settings, self.state, self.backend, self.telemetry = settings, state, backend, tele
         self.sandboxes: dict[str, JobSandbox] = {}
+        self._prepared: asyncio.Task[Prepared] | None = None
+        self._busy = 0
+        self._extra: dict[str, agent.Runtime] = {}   # runtimes started inside a job, by job id
 
     async def run_forever(self) -> None:
         slots = asyncio.Semaphore(self.settings.max_concurrent_jobs)
+        try:
+            from .sandboxes import sweep
+            left = await sweep(self.settings)
+            if left:
+                log.info("deleted %d sandbox(es) left by an earlier instance", left)
+        except Exception as exc:
+            log.warning("could not look for sandboxes left by an earlier instance: %s", str(exc)[:160])
+        self._prepare_ahead()
+        asyncio.create_task(self._keep_fresh())
         while True:
             job = await self.state.queue.get()
             await slots.acquire()
             task = asyncio.create_task(self.run_job(job))
             task.add_done_callback(lambda _: slots.release())
 
+    # -- starting things ahead ------------------------------------------------------------
+    def _prepare_ahead(self) -> None:
+        if self.settings.warm and self._prepared is None:
+            self._prepared = asyncio.create_task(self._make_prepared())
+
+    async def _make_prepared(self) -> Prepared:
+        from .sandboxes import JobSandbox
+        ready = Prepared(trace_id=secrets.token_hex(16), span_id=telemetry.new_span_id())
+        box, started = JobSandbox(self.settings), time.monotonic()
+        try:
+            sandbox_id = await box.create()
+            await self._connect(sandbox_id, None)
+            ready.box, ready.sandbox_ms = box, int((time.monotonic() - started) * 1000)
+        except Exception as exc:
+            log.warning("preparing a sandbox ahead failed (%s); the next job creates its own", str(exc)[:120])
+            await box.destroy()
+        runtime = agent.Runtime(self.settings, f"runtime-{ready.span_id}", ready.traceparent)
+        try:
+            ready.runtime = await runtime.start()
+        except Exception as exc:
+            log.warning("starting a runtime ahead failed (%s); the next job starts its own", str(exc)[:120])
+            await runtime.close()
+        ready.made = time.monotonic()
+        self.state.prepared = bool(ready.box and ready.runtime)
+        self.state.publish()
+        return ready
+
+    async def _discard(self, ready: Prepared) -> None:
+        if ready.runtime:
+            await ready.runtime.close()
+        if ready.box:
+            await ready.box.destroy()
+
+    async def _take_prepared(self) -> Prepared | None:
+        task, self._prepared = self._prepared, None
+        self.state.prepared = False
+        if task is None:
+            return None
+        try:
+            return await task
+        except Exception:
+            return None
+
+    async def _keep_fresh(self) -> None:
+        """While no job runs: keeps what was prepared awake, and replaces it after
+        MAX_PREPARED_AGE (a sandbox lives half an hour) or when preparing failed in part."""
+        while True:
+            await asyncio.sleep(KEEP_WARM_EVERY)
+            task = self._prepared
+            if self._busy or not self.state.queue.empty() or (task is not None and not task.done()):
+                continue
+            ready = task.result() if task is not None and not task.exception() else None
+            whole = ready and ready.box and ready.runtime
+            if whole and time.monotonic() - ready.made <= MAX_PREPARED_AGE:
+                try:
+                    # After ten idle minutes on a Mac short of memory everything a job
+                    # touches answers slowly once. So the path is walked every 40 s: a
+                    # command in the waiting sandbox through the gateway, a file into
+                    # it, and a turn of the waiting runtime (the model server, its MCP session).
+                    await self._connect(ready.box.id, None)
+                    await ready.box.put("/work/.ready", b"", retries=1)
+                    await ready.runtime.keep_warm()
+                    continue
+                except Exception as exc:
+                    if self._prepared is not task:
+                        continue   # a job took it meanwhile; it is the job's now
+                    log.warning("what stood ready did not answer (%s); making it again", str(exc)[:120])
+            # Too old, or preparing failed in part (a busy node): make it again.
+            if self._prepared is not task or self._busy:
+                continue
+            self._prepared = None
+            if ready:
+                await self._discard(ready)
+            if not self._busy:
+                self._prepare_ahead()
+
+    async def _connect(self, sandbox_id: str, traceparent: str | None) -> None:
+        # The OpenSandbox MCP server learns of a sandbox on its first use. Do that here,
+        # through the gateway with the operator key, so the agent need not ask for it.
+        await gateway.call_tool(self.settings.gateway_url, self.settings.mcp_operator_key, "sandbox_command_run",
+                                {"sandbox_id": sandbox_id, "command": "true", "connect_if_missing": True},
+                                traceparent=traceparent)
+
+    # -- a job ----------------------------------------------------------------------------
     async def _stage(self, job: Job, name: str, work) -> None:
         job.stage = name
         self.state.publish()
@@ -49,22 +173,50 @@ class Worker:
                               "start_ns": started_ns, "end_ns": telemetry.now_ns()})
 
     async def run_job(self, job: Job) -> None:
-        job.status, job.started_ns = "running", telemetry.now_ns()
+        self._busy += 1
+        # The clock starts here: waiting for what is still being prepared is part of the job.
+        job.status, job.started_ns, job.started = "running", telemetry.now_ns(), time.monotonic()
         job.backend, job.backend_real, job.mode = self.backend.name, self.backend.real, self.backend.mode
         from .sandboxes import JobSandbox
-        box = JobSandbox(self.settings)
-        self.sandboxes[job.id] = box
+        box: JobSandbox | None = None
+        runtime: agent.Runtime | None = None
+        watcher: asyncio.Task | None = None
+
+        async def take_and_fill() -> None:
+            nonlocal box, runtime
+            ready = await self._take_prepared()
+            if ready and ready.runtime:
+                # The runtime was started with this trace id, so the job is that trace.
+                job.trace_id, job.span_id = ready.trace_id, ready.span_id
+                runtime = ready.runtime
+            box = ready.box if ready and ready.box else JobSandbox(self.settings)
+            self.sandboxes[job.id] = box
+            await self._prepare(job, box, ready)
+
         try:
-            await self._stage(job, "sandbox", lambda: self._prepare(job, box))
-            await self._stage(job, "agent", lambda: self._agent(job))
-            await self._stage(job, "collect", lambda: self._collect(job, box))
-            job.status = "done"
+            await self._stage(job, "sandbox", take_and_fill)
+            watcher = asyncio.create_task(self._watch(job, box))
+            async def work() -> None:
+                nonlocal runtime
+                runtime = await self._agent(job, box, runtime)
+            await self._stage(job, "agent", work)
+            await self._stage(job, "collect", lambda: self._collect(job, box, watcher))
         except Exception as exc:
-            log.exception("job %s failed in stage %s", job.id, job.stage)
-            job.status, job.error = "failed", f"{job.stage}: {str(exc)[:240]}"
+            if job.status != "done":   # a picture that is already on the screen stays there
+                log.exception("job %s failed in stage %s", job.id, job.stage)
+                job.status, job.error = "failed", f"{job.stage}: {str(exc)[:240]}"
+            else:
+                log.warning("job %s: after the picture was shown: %s", job.id, str(exc)[:200])
         finally:
+            if watcher:
+                watcher.cancel()
+            if job.edit_task and not job.edit_task.done():
+                job.edit_task.cancel()
             self.sandboxes.pop(job.id, None)
-            await box.destroy()
+            for open_runtime in {runtime, self._extra.pop(job.id, None)} - {None}:
+                await open_runtime.close()
+            if box:
+                await box.destroy()
             job.photo = b""
             # The job's root span has the id the harness sends as the parent of every model
             # and tool call, so the gateway's spans hang under it: one request, one trace.
@@ -73,8 +225,23 @@ class Worker:
                               "attributes": {"job.id": job.id, "job.status": job.status, "image.backend": job.backend}})
             await self.telemetry.export(job.trace_id, job.spans)
             self.state.publish()
+            self._busy -= 1
+            if not self._busy and self.state.queue.empty():
+                # Only now, so that a pod starting does not take the processor from a job.
+                self._prepare_ahead()
 
-    async def _prepare(self, job: Job, box: JobSandbox) -> None:
+    async def _prepare(self, job: Job, box: JobSandbox, ready: Prepared | None) -> None:
+        if ready and ready.box:
+            job.prepared = {"sandbox_ms": ready.sandbox_ms, "runtime_ms": ready.runtime.start_ms if ready.runtime else None,
+                            "age_s": int(time.monotonic() - ready.made)}
+            try:
+                await box.put("/work/in.jpg", job.photo, retries=1)
+                job.sandbox_id = box.id
+                return
+            except Exception as exc:
+                log.warning("job %s: the prepared sandbox was not usable (%s); creating one", job.id, str(exc)[:120])
+                job.prepared = None
+                await box.destroy()
         try:
             job.sandbox_id = await box.create()
         except Exception as exc:
@@ -84,30 +251,32 @@ class Worker:
             self.state.publish()
             job.sandbox_id = await box.create()
         await box.put("/work/in.jpg", job.photo)
-        # The OpenSandbox MCP server learns of the sandbox on its first use. Do that here,
-        # through the gateway with the operator key, so the agent need not ask for it.
-        await gateway.call_tool(self.settings.gateway_url, self.settings.mcp_operator_key, "sandbox_command_run",
-                                {"sandbox_id": job.sandbox_id, "command": "true", "connect_if_missing": True},
-                                traceparent=job.traceparent)
+        await self._connect(job.sandbox_id, job.traceparent)
 
-    async def _agent(self, job: Job) -> None:
+    async def _agent(self, job: Job, box: JobSandbox, runtime: agent.Runtime | None) -> agent.Runtime | None:
+        """Returns the runtime that is open at the end, for the caller to close."""
         loop = asyncio.get_running_loop()
 
-        def on_step(step: dict) -> None:  # called from the SDK's thread
+        def on_step(step: dict) -> None:  # called from the runtime's thread
             loop.call_soon_threadsafe(self._record, job, step)
 
-        while job.attempts < MAX_ATTEMPTS and not job.edited:
+        while job.attempts < MAX_ATTEMPTS and job.edit_task is None:
             job.attempts += 1
-            handle: dict = {}
-            running = asyncio.create_task(asyncio.to_thread(
-                agent.run, self.settings, job.id, job.traceparent, job.instruction, job.sandbox_id, on_step, handle))
+            if runtime is None:   # nothing was prepared, or this is the second attempt
+                runtime = agent.Runtime(self.settings, f"{job.id}-{job.attempts}", job.traceparent)
+                self._extra[job.id] = runtime   # closed by run_job whatever happens here
+                try:   # starting it includes a model turn: under the same limit as the agent's work
+                    await asyncio.wait_for(runtime.start(), timeout=self.settings.agent_timeout_seconds)
+                except asyncio.TimeoutError:
+                    await runtime.close()
+                    raise TimeoutError(f"the agent's runtime did not start in {self.settings.agent_timeout_seconds:.0f} s")
+            running = asyncio.create_task(runtime.run(job.instruction, job.sandbox_id, job.id, on_step))
             done, _ = await asyncio.wait({running}, timeout=self.settings.agent_timeout_seconds)
             if not done:
                 # Cancelling the task would leave the thread and the runtime alive, still
                 # calling tools while the next job runs. Close the runtime, which ends its
                 # process, and wait for the thread to come back before the job lets go.
-                if "harness" in handle:
-                    await asyncio.to_thread(handle["harness"].close)
+                await runtime.close()
                 await asyncio.wait({running}, timeout=30)
                 if not running.done():
                     log.error("job %s: the harness thread did not end after its runtime was closed", job.id)
@@ -115,28 +284,63 @@ class Worker:
                     running.exception()   # retrieved, so it is not reported as never read
                 raise TimeoutError(f"the agent did not finish in {self.settings.agent_timeout_seconds:.0f} s")
             running.result()
-        if not job.edited:
+            if job.edit_task is None:
+                await runtime.close()
+                runtime = None
+                self._extra.pop(job.id, None)
+        if job.edit_task is None:
             raise RuntimeError("the agent finished without calling the image tool")
+        await asyncio.wait({job.edit_task})
+        if not job.edited:
+            raise RuntimeError(f"the image step failed: {job.edit_error or 'no picture'}")
+        return runtime
 
     def _record(self, job: Job, step: dict) -> None:
-        job.steps.append({**step, "attempt": job.attempts})
+        job.steps.append({**step, "attempt": job.attempts, "at": int((time.monotonic() - job.started) * 1000)})
+        if agent.is_finish(step):
+            job.finish_called = True
         self.state.publish()
 
-    async def _collect(self, job: Job, box: JobSandbox) -> None:
-        final = await box.get("/work/final.jpg")
-        job.finished_by = "agent"
-        if final is None:
-            # The agent skipped the last step. The application runs it, and says so.
-            code, output = await box.run("python3 /opt/ail/finish.py")
-            if code != 0:
-                raise RuntimeError(f"finishing the picture failed: {output[-160:]}")
+    async def _watch(self, job: Job, box: JobSandbox) -> None:
+        """Shows the picture as soon as the last sandbox step has written it, without
+        waiting for the agent's closing word."""
+        while not job.finish_called:
+            await asyncio.sleep(0.05)
+        while True:
             final = await box.get("/work/final.jpg")
-            job.finished_by = "application"
-        if final is None:
-            raise RuntimeError("no final picture in the sandbox")
+            if final:
+                self._publish_picture(job, final, "agent")
+                return
+            await asyncio.sleep(0.15)
+
+    def _publish_picture(self, job: Job, final: bytes, by: str) -> None:
         images = self.settings.data_dir / "images"
         images.mkdir(parents=True, exist_ok=True)
         (images / f"{job.id}.jpg").write_bytes(final)
+        job.finished_by = by
+        job.timings["picture"] = int((time.monotonic() - job.started) * 1000)
+        job.status = "done"
+        self.state.publish()
+
+    async def _collect(self, job: Job, box: JobSandbox, watcher: asyncio.Task) -> None:
+        if job.status == "done":
+            return
+        if job.finish_called:   # the last step ran; the picture is a moment away
+            try:
+                await asyncio.wait_for(asyncio.shield(watcher), timeout=10)
+            except asyncio.TimeoutError:
+                pass
+            if job.status == "done":
+                return
+        watcher.cancel()
+        # The agent skipped the last step. The application runs it, and says so.
+        code, output = await box.run("finish")
+        if code != 0:
+            raise RuntimeError(f"finishing the picture failed: {output[-160:]}")
+        final = await box.get("/work/final.jpg")
+        if final is None:
+            raise RuntimeError("no final picture in the sandbox")
+        self._publish_picture(job, final, "application")
 
     # -- the image tool, called by the agent through the gateway -------------------------
     async def edit_image(self, prompt: str, job_id: str | None = None) -> dict:
@@ -148,45 +352,78 @@ class Worker:
         if job is None:
             return {"ok": False, "error": "no job is running" if not running
                     else "several jobs are running: call again with the job_id from your instructions"}
+        if job.edit_task and (not job.edit_task.done() or job.edited):
+            return {"ok": True, "status": "the edit was started already",
+                    "next": "one step is left: call the sandbox tool with the command: finish"}
+        if prompt.strip().lower().startswith(("the instruction you were given", "one english sentence")):
+            # The small model sometimes passes on the description of the parameter instead of a prompt.
+            return {"ok": False, "error": "that is the description of the prompt, not a prompt",
+                    "next": f"call the image tool again with this prompt: {job.instruction}"}
         box = self.sandboxes.get(job.id)
         source = await box.get("/work/normalized.jpg") if box else None
         if source is None:
             return {"ok": False, "error": "the photo has not been checked yet",
-                    "next": "first run in the sandbox: python3 /opt/ail/normalize.py"}
+                    "next": "first run in the sandbox: normalize"}
         job.normalized = True
         # The normalised photo is kept, to be shown beside the result.
         images = self.settings.data_dir / "images"
         images.mkdir(parents=True, exist_ok=True)
         (images / f"{job.id}-source.jpg").write_bytes(source)
         job.has_source = True
-        started, started_ns = time.monotonic(), telemetry.now_ns()
-        info: dict = {}
-        if hasattr(self.backend, "edit_detailed"):
-            edited, info = await self.backend.edit_detailed(source, prompt)
-        else:
-            edited = await self.backend.edit(source, prompt)
-        job.timings["image_model"] = int((time.monotonic() - started) * 1000)
-        what = {"stub": " (STUB, no image model)", "reimagine": " (re-imagined from a description, not an edit)"}
-        span = {"id": telemetry.new_span_id(), "parent": job.span_id, "start_ns": started_ns, "end_ns": telemetry.now_ns(),
-                "name": f"image backend: {self.backend.name}" + what.get(self.backend.mode, "")}
-        job.spans.append(span)
-        if "describe_ms" in info:   # the two steps of a re-imagining, as spans of their own
-            middle = started_ns + info["describe_ms"] * 1_000_000
-            job.spans += [{"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": started_ns, "end_ns": middle,
-                           "name": "vision model: describe the photo"},
-                          {"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": middle,
-                           "end_ns": span["end_ns"], "name": "image model: draw from the description"}]
-            job.timings["describe"], job.timings["generate"] = info["describe_ms"], info["generate_ms"]
-        job.description, job.image_prompt = info.get("description"), info.get("image_prompt")
-        job.description_cut = bool(info.get("description_cut"))
-        await box.put("/work/edited.jpg", edited)
-        # What the label on the picture will say; finish.py reads it inside the sandbox.
-        label = {"reimagine": "AI-generated from a description of the photo", "stub": "STUB, not an image model"}
-        await box.put("/work/label.txt", label.get(self.backend.mode, "AI-edited").encode())
-        job.edited, job.prompt = True, prompt
+        job.prompt, job.edit_error = prompt, None
+        # Added to every prompt for a backend that edits, and shown as added: the people stay themselves.
+        theme = self.settings.theme(job.theme or "")
+        added = " ".join(part for part in (theme.detail if theme else "", KEEP_PEOPLE) if part)
+        job.prompt_added = added if self.backend.mode == "edit" and self.backend.real else None
+        # The edit runs on while the agent makes its next call. The last sandbox step
+        # (finish) waits for the edited picture, so the order of the three steps holds.
+        job.edit_task = asyncio.create_task(self._edit(job, box, source, prompt))
         self.state.publish()
-        return {"ok": True, "status": "edited, NOT finished yet",
-                "next": "one step is left: call the sandbox tool with the command: python3 /opt/ail/finish.py"}
+        return {"ok": True, "status": "editing started, NOT finished yet",
+                "next": "one step is left: call the sandbox tool with the command: finish"}
+
+    async def _edit(self, job: Job, box: JobSandbox, source: bytes, prompt: str) -> None:
+        started, started_ns = time.monotonic(), telemetry.now_ns()
+        what = {"stub": " (STUB, no image model)", "reimagine": " (re-imagined from a description, not an edit)"}
+        span = {"id": telemetry.new_span_id(), "parent": job.span_id, "start_ns": started_ns,
+                "name": f"image backend: {self.backend.name}" + what.get(self.backend.mode, "")}
+        # What the label on the picture will say; finish reads it inside the sandbox.
+        label = {"reimagine": "AI-generated from a description of the photo", "stub": "STUB, not an image model"}
+        labelled = asyncio.create_task(box.put("/work/label.txt", label.get(self.backend.mode, "AI-edited").encode()))
+        try:
+            info: dict = {}
+            full = f"{prompt.rstrip('. ')}. {job.prompt_added}" if job.prompt_added else prompt
+            if hasattr(self.backend, "edit_detailed"):
+                edited, info = await self.backend.edit_detailed(source, full)
+            else:
+                edited = await self.backend.edit(source, full)
+            job.timings["image_model"] = int((time.monotonic() - started) * 1000)
+            span["end_ns"] = telemetry.now_ns()
+            if "describe_ms" in info:   # the two steps of a re-imagining, as spans of their own
+                middle = started_ns + info["describe_ms"] * 1_000_000
+                job.spans += [{"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": started_ns, "end_ns": middle,
+                               "name": "vision model: describe the photo"},
+                              {"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": middle,
+                               "end_ns": span["end_ns"], "name": "image model: draw from the description"}]
+                job.timings["describe"], job.timings["generate"] = info["describe_ms"], info["generate_ms"]
+            job.description, job.image_prompt = info.get("description"), info.get("image_prompt")
+            job.description_cut = bool(info.get("description_cut"))
+            await labelled
+            await box.put("/work/edited.jpg", edited)
+            job.edited = True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.exception("job %s: the image step failed", job.id)
+            job.edit_error = str(exc)[:200]
+            try:   # finish, waiting in the sandbox, reads this and stops waiting
+                await box.put("/work/edit-error.txt", job.edit_error.encode(), retries=2)
+            except Exception:
+                pass
+        finally:
+            span.setdefault("end_ns", telemetry.now_ns())
+            job.spans.append(span)
+            self.state.publish()
 
     # -- Act 3 (b): the egress drill (docs/demo.md, section 10) --------------------------
     async def drill(self) -> None:
