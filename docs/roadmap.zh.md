@@ -1,9 +1,9 @@
 ---
 title: 路线图
-source_hash: c879a86b12ce43ad
+source_hash: 1263c11ba6b479f2
 ---
 
-状态：下面的阶段都还没有在真实的基础设施上开始。现有的是设计、对已固定版本的纸面检查，以及对 Local 方案的一次性可行性验证（见下面两节）。各阶段按优先级排列，不按日期。
+状态：下面的阶段都还没有在真实的基础设施上开始。现有的是设计、对已固定版本的纸面检查，以及对 Local 方案的一次性可行性验证（见下面两节）。在那之后，仅就 Local 方案而言：`make provision` 到 `make verify` 可以在一台 Mac 上拉起整套栈（[`local.md`](local.md)），演示应用的第一版可以端到端运行演示的第一幕和第三幕，图像由外部提供方编辑（[`apps/demo`](../apps/demo/README.md)）。舞台摄像头工具已在 2026-11-28 取消，会场照片从手机上传。各阶段按优先级排列，不按日期。
 
 按负责人 2026-11-27 的决定，有两种部署方案：Cloud 和 Local（[`deployment-options.md`](deployment-options.md)）；有代表性的工作负载是现场照片编辑演示（[`demo.md`](demo.md)），它取代了早先的编码 agent 任务。同一天起，这个演示改为三幕，所有工具调用都经过 Agentgateway，增加了舞台摄像头和分布式链路追踪。下面的阶段除非另有说明，都指 Cloud 路径。
 
@@ -31,7 +31,7 @@ source_hash: c879a86b12ce43ad
 - 在 Mac Mini 上做的第三次验证（2026-11-27），在一次性虚拟机里：应用了这些清单，尚不存在的代码用替身代替。经网关的工具调用、限流、以工具结果形式出现的出口拦截，以及 Jaeger 里网关的 trace，都看到了实际效果（`compatibility.md` N 节）。只跑了一次；虚拟机已删除。
 - 负责人对可观测性方案 V1 的决定（2026-11-27），以及为它做的第四次验证：harness SDK 把每个任务的 trace上下文带过网关，以及 gVisor 沙箱的 HTTP 出口被网关的一个监听器拒绝，两者都看到了实际效果；Agent Substrate 和 kagent 装在了这套栈旁边（`compatibility.md` P 节）。egress 监听器在每个 profile 里都有；Substrate 在 `full` 里。
 
-这不是验证：那次验证里没有模型、没有 harness、没有 EPP、没有 gVisor，也没有 PowerContext，演示需要的两段代码也还没有写。
+这不是验证：那次验证里没有模型、没有 harness、没有 EPP、没有 gVisor，也没有 PowerContext，演示需要的两段代码当时也还没有写。
 
 ## P0：后续步骤等待的决定
 
@@ -42,6 +42,8 @@ source_hash: c879a86b12ce43ad
 不需要云上花费，所以可以先做。在 Mac Mini 上安装 llama.cpp，创建一台带 K3s 和 gVisor 二进制的 OrbStack 虚拟机（只有选用 Kata 时才用 Lima），拉起 `local` profile，在 arm64 上构建 PowerContext 镜像（未试过），然后用一个演示应用的替身，手动让一个任务走完 `demo.md` 第 3 节里的每一跳。凡是模拟的东西，都继续标注为模拟。gVisor 作为默认运行时还有一个未决点，也最先在 Local 里解决：在 gVisor 沙箱里运行演示的两个沙箱脚本（解码并规范化上传的照片；给结果加标签并生成缩略图）（`compatibility.md`，M12）。
 
 ## P0：演示应用和摄像头工具
+
+已完成一部分：应用已有第一版，能在 Local 方案里运行第一幕和第三幕（[`apps/demo`](../apps/demo/README.md)），没有 PowerContext，因此没有记忆；第二幕没有构建。摄像头工具已取消。下面是当初写下的计划：
 
 两段新代码（`demo.md` 第 6 节）。先针对 Local 方案来写。摄像头工具较小，可以单独尝试：网关之后的一个 MCP 工具，运行在 Mac 上，取一帧并上传（`compatibility.md`，N9、N50、N51）。有了应用的镜像，也就有了 OpenSandbox MCP server 的镜像，harness 也就可以第一次对着网关的工具端点运行（N16）。它的第一个里程碑是单独的 agent 循环：DeepSeek Harness 通过固定版本（`0.2.2rc2`）的 SDK 启动，带上 PowerContext 插件，对一条指令给出预期的工具调用。这个插件在上游只针对 CLI `0.2.2-rc.1` 验收过，所以这是第一次尝试这个组合。这样就能在其上构建任何东西之前，先了结随这个决定记下的几条注意事项（SDK 版本与固定的 CLI 版本、插件在 SDK 下的表现、启动时间和内存、profile 自带的 shell 工具；`design.md` R18 到 R21）。
 

@@ -18,7 +18,7 @@ for that component and nothing else, using official charts and integrations.
 | [agent-substrate/](agent-substrate/) | None of the demo path: kagent's dependency (`full` only) | Agent Substrate (kagent's fork) |
 | [monitoring/](monitoring/) | Metrics | Prometheus, Grafana |
 | [jaeger/](jaeger/) | Tracing | Jaeger |
-| [demo/](demo/) | - | Not a component: the Gateway routes, rate limits and NetworkPolicy of the demo application, which is not written yet |
+| [demo/](demo/) | - | Not a component: the Gateway routes, rate limits and NetworkPolicy of the demo application, and the manifest that deploys it (a first version, in the `local` profile only) |
 | [namespaces/](namespaces/) | - | Not a component: the namespaces every profile creates first |
 
 Status: configuration on paper. Each component has a values file or manifest that `make virtual-test` renders and schema-checks. All of it is **unvalidated on real hardware**; nothing has been deployed.

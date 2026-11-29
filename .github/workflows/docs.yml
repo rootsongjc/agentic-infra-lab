@@ -50,6 +50,11 @@ jobs:
           DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL }}
         run: make docs DOCS_AUDIENCE=public
 
+      # What the search of the live site allows for (make docs-publish runs that search).
+      - name: Unit tests of check_site.py
+        working-directory: website
+        run: ../.out/docs-venv/bin/python -m unittest -v
+
       - uses: actions/upload-artifact@v4
         with:
           name: site-public

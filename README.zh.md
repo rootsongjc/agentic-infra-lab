@@ -1,6 +1,6 @@
 ---
 title: Agentic Infra Lab
-source_hash: a98cba237098437d
+source_hash: 99e1022aa5edda7a
 ---
 
 Agentic AI 基础设施的参考实现：小、可复现、模块化。思路和 "Kubernetes The Hard Way" 一样，只是对象换成了 agentic 基础设施。
@@ -164,7 +164,7 @@ mkdocs.yml        The documentation site: configuration and navigation
 website/          The documentation site: how it is built from these files, and how it would be published
 ```
 
-演示应用在 [`apps/demo/`](apps/demo/)。摄像头工具还没有写；建议放在 `apps/camera/`（[`docs/demo.md`](docs/demo.md) 第 6 节）。
+演示应用在 [`apps/demo/`](apps/demo/)。摄像头工具已取消（2026-11-28），没有写；会场照片从手机上传。
 
 ## 状态
 
@@ -178,8 +178,9 @@ website/          The documentation site: how it is built from these files, and 
 | 真实验证（服务器、GPU、运行中的云上集群） | 未开始 |
 | 基础设施自动化（`provision` 到 `destroy`）、harness 配置 | Local：已实现，不含 PowerContext。Cloud 和 harness 配置：计划中 |
 | 演示应用 | 第一版：第一幕和第三幕可以在 Local 方案里、在 localhost 上端到端跑通（[`apps/demo`](apps/demo/)，`docs/runbook.md`）。图像这一步用 Azure（`gpt-image-2.5-flare`）：每次编辑同时发三个相同的请求，取最先返回的图片；三个都被拒绝或失败时，由阿里云百炼（Bailian）接手；没有凭证时运行的是桩。一个舞台任务耗时 17.5 到 21 秒（八个任务，中位数 18.4 秒；2026-11-29，空闲的 Mac，合成测试图片）。还没做的：用真人照片的彩排，从这台 Mac 之外发起的运行，记忆 |
-| 文档站点 | 这些文档的公开版，有英文版和部分中文版，由 `make docs` 构建，用 `make docs-publish` 手动发布（[`website/README.md`](website/README.md)） |
-| 摄像头工具、实验、仪表盘 | 计划中 |
+| 文档站点 | 这些文档的公开版，有英文版和中文版（兼容性矩阵只翻译了标题和各节说明，表格各行保留英文），由 `make docs` 构建，用 `make docs-publish` 手动发布（[`website/README.md`](website/README.md)） |
+| 实验、仪表盘 | 计划中 |
+| 摄像头工具 | 已取消（2026-11-28）：会场照片从手机上传 |
 
 各阶段见 [`docs/roadmap.md`](docs/roadmap.md)。
 

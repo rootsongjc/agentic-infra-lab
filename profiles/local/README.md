@@ -40,6 +40,8 @@ observed is in [`../../docs/local.md`](../../docs/local.md). They were run on th
 on 2026-11-28, the steps of [`profile.yaml`](profile.yaml) in one machine for the first
 time, with gVisor and with tracing on. **PowerContext is not deployed**: it has no
 published image and the build was not tried, so the step is skipped. The demo
-application, the OpenSandbox MCP server and the camera tool are not written, and the
-image-editing backend is a placeholder. The Kata opt-in is not automated.
+application and the OpenSandbox MCP server are deployed from the image built from
+[`../../apps/demo`](../../apps/demo/README.md); the camera tool was dropped and is not
+written. The image-editing step is an external provider when its credentials are set,
+and a stub without them. The Kata opt-in is not automated.
 Optional settings: [`env.example`](env.example).

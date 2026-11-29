@@ -4,7 +4,12 @@ Status: **design, with a one-off feasibility probe for the Local option.** Nothi
 deployed. The Cloud option is still a plan on paper ([`design.md`](design.md)). For the
 Local option, most in-cluster steps and the native model server were run once on the
 owner's Mac Mini in a throwaway VM that was deleted afterwards (section 9). A single run
-on one machine is not validation, and none of its numbers is a benchmark.
+on one machine is not validation, and none of its numbers is a benchmark. Since
+2026-11-28 the Local option is brought up by `make provision` to `make verify`
+([`local.md`](local.md)), and a first demo application runs Act 1 and Act 3 there
+([`apps/demo`](../apps/demo/README.md)); the stage camera tool was dropped, and the room
+photo is uploaded from a phone. The budgets and estimates below were written before
+that and are not updated from it.
 
 Bracketed IDs such as [K8] or [L6] point to rows in [`compatibility.md`](compatibility.md).
 Every feasibility claim below has such a row with its evidence and one of five statuses:
@@ -155,7 +160,7 @@ probe [M4].
 | OrbStack machine (K3s node) | 6.5 GiB | Requests below: 5.0 GiB. Set as OrbStack's memory ceiling; **inferred**, not tried [M23] |
 | llama-server with Qwen3-4B Q4_K_M | 3.5 GiB | **Verified by local probe**: 3.42 GiB resident with an 8192-token context in two slots [K17] |
 | Native speech to text | 0 | Not run by default (section 6). whisper.cpp with the quantized turbo model would add roughly 1 GiB (estimate) |
-| Camera tool (three-act demo) | 0.1 GiB, from the macOS share | **Estimate.** A native Python process with a capture library; not written |
+| Camera tool (three-act demo) | 0.1 GiB, from the macOS share | **Estimate.** A native Python process with a capture library; dropped on 2026-11-28, not written |
 | **Total, default (tracing off)** | **15.5 GiB of 16** | 0.5 GiB unassigned |
 | **Total with `TRACING=on`** | **15.75 GiB of 16** | The machine's ceiling raised to 6.75 GiB (see below); 0.25 GiB unassigned. This is why the owner decided that tracing is off by default here |
 
@@ -170,7 +175,7 @@ Inside the machine, by Kubernetes memory request:
 | of which EPP | 256 Mi | 56 Mi | Lima probe |
 | of which OpenSandbox server | 256 Mi | 187 Mi | Lima probe |
 | PowerContext + embedded seekdb | 2048 Mi | **not run** | Unknown [K20] |
-| Demo app (not written yet), with **one** harness runtime | 768 Mi | - | A placeholder for the application plus one runtime at about 0.55 GiB, measured once with a stand-in model [P5]. It was 256 Mi, with the runtime's memory unknown |
+| Demo app (a first version exists since; this row is the budget set before it), with **one** harness runtime | 768 Mi | - | A placeholder for the application plus one runtime at about 0.55 GiB, measured once with a stand-in model [P5]. It was 256 Mi, with the runtime's memory unknown |
 | **One** gVisor sandbox at a time | 512 Mi | About 60 MiB of gVisor processes per sandbox on top of the workload | 512 Mi limit; the gVisor `RuntimeClass` declares no overhead. Verified by local probe, three idle pods [M4]. It was two sandboxes, 1024 Mi |
 | **Total requests, first iteration of the demo** | **5084 Mi** | | Left about 1.5 GiB of the machine for K3s beyond what requests cover |
 | OpenSandbox MCP server (three-act demo) | 128 Mi | 66 Mi | A placeholder request; the observation is from the third probe, idle after a few calls [N52] |

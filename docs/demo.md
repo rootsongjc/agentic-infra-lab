@@ -1,9 +1,20 @@
 # Demo: a three-act live show with a photo-editing agent
 
-Status: **design only. Nothing here is built or run as a whole.** The demo application and
-the camera tool do not exist yet. Latencies are estimates unless a row in
+Status: **a design, of which a reduced version is built and runs.** A first demo
+application exists ([`apps/demo`](../apps/demo/README.md)): Act 1 and Act 3 run end to end
+in the Local option. The image step is a real edit on Azure (`gpt-image-2.5-flare`): each
+edit sends three identical requests at once and uses the first picture, and Alibaba Model
+Studio (Bailian) steps in when all three are refused or fail. A stage job took 17.5 to
+21 s, measured on an idle Mac with a synthetic test card. **The stage camera tool was
+dropped** (2026-11-28): the room photo is uploaded from a phone, so what this document
+says about the camera tool (sections 6 and 11, and the camera step elsewhere) is the
+design as it stood and is not being built. **Not built or not run:** Act 2, the memory
+close-out with PowerContext, the Cloud option, anything on a real GPU. **Not done yet:**
+the owner's rehearsal with a photo of real people, and a run over the path from the
+venue. The rest of this document is the design of 2026-11-27, unchanged. Latencies are
+estimates unless a row in
 [`compatibility.md`](compatibility.md) says otherwise; bracketed IDs such as [L1], [K9] or
-[N22] point to those rows. The gateway side of this design (tool calls through
+[N22] point to those rows; what was measured with the application is in its README. The gateway side of this design (tool calls through
 Agentgateway, the rate limit, the public listener, tracing, sandbox egress through the
 gateway) exists as manifests and was applied in throwaway local VMs with stand-ins for
 the missing code (sections N and P of `compatibility.md`). Where it runs is described in
@@ -538,7 +549,9 @@ session), concurrency (many phones at once).
 **The project composes existing projects and writes as little as it can. After this
 iteration that is two small pieces, not one, and the stack has one more component
 (Jaeger).** Both pieces exist because no upstream project provides them; both must stay
-thin enough to read in one sitting. Neither is written yet.
+thin enough to read in one sitting. The demo application is written, as a first version
+for Act 1 and Act 3 in the Local option ([`apps/demo`](../apps/demo/README.md)). The
+camera tool was dropped on 2026-11-28 and is not written.
 
 ### The demo app
 
@@ -594,6 +607,9 @@ as a Python package without an image [N7]: a second Deployment, in `opensandbox-
 with another command.
 
 ### The camera tool
+
+**Dropped on 2026-11-28: the room photo is uploaded from a phone. Nothing of this tool
+was written; what follows is the design as it stood.**
 
 It exists because the camera is on stage and the agent's tools are MCP servers. Design in
 section 11.
@@ -850,8 +866,8 @@ equivalent has not been run with the EPP or vLLM [N31].
 | PowerContext 1.6.0 | **Yes** [N42]; untried here [N43] | An optional ConfigMap of environment variables, present when tracing is on | Yes, on HTTP requests | Not through the harness plugin (not claimed upstream) |
 | DeepSeek Harness SDK 0.2.2rc2 | **No** [N44] | - | Not itself. It sends the static `traceparent` header its runtime was started with [P1] | That header, on every model and tool call |
 | llama.cpp (Local model) | Unknown [N46] | - | - | - |
-| Demo app (to be written) | To do: a span per job and per stage | The same optional ConfigMap | Yes: the gateway hands it the request's trace | Yes, on its own calls (speech, image edit), and to the harness: it starts each job's runtime with the job's `traceparent` |
-| Camera tool (to be written) | No spans of its own planned | - | - | - |
+| Demo app (a first version exists) | **Yes**: its own spans of a job (the job, its stages, the image requests) | The same optional ConfigMap | Yes: the gateway hands it the request's trace | Yes, on its own calls (speech, image edit), and to the harness: it starts each job's runtime with the job's `traceparent` |
+| Camera tool (dropped, not written) | No spans of its own planned | - | - | - |
 
 **One request is one trace** (owner decision, 2026-11-27). The harness cannot continue a
 trace, but it sends the headers it is configured with, and the gateway continues any
@@ -929,6 +945,10 @@ trace, and the trace view shows the application's own stage timings.
 virtual test renders both ways [N47].
 
 ## 11. The stage camera and the vote
+
+**The stage camera was dropped on 2026-11-28: the presenter uploads the room photo from a
+phone, which this section had as the fallback. The camera parts below are the design as
+it stood. The vote is built.**
 
 ### Where the camera is
 

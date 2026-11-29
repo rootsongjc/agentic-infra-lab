@@ -386,7 +386,7 @@ Agentgateway v1.7.0 with this repository's values, Jaeger with this repository's
 its `local` overlay, OpenSandbox 1.2.1 with the `runc` runtime file, and these manifests as
 they are in the repository: the Gateway, `profiles/local/manifests/mcp.yaml`,
 `components/demo/manifests/demo-entry.yaml`, `components/jaeger/manifests/tracing-wiring.yaml`
-and the sandbox `NetworkPolicy`. Three things stood in for code that does not exist: a
+and the sandbox `NetworkPolicy`. Three things stood in for code that did not exist then: a
 40-line MCP server with two tools playing the demo application, the same server run as a
 native process on the Mac playing the camera tool, and `opensandbox-mcp==1.2.1` started in
 a `python:3.12-slim` pod. The machine was deleted afterwards. No model, no llm-d EPP, no
@@ -578,7 +578,7 @@ Added on 2026-11-28 for the owner's three decisions of that day. The probe rows 
 | Q6 | `kagent install` works when the three namespaces already exist, created by this repository's `namespaces` step with the label `ate.dev/api-access=true` on `kagent` | Probe: Q5 ran that way. In the earlier probe [P23] the CLI created them | Verified by local probe |
 | Q7 | With the `otel` block of `components/agent-substrate/values.yaml`, Substrate sends traces to the lab's Jaeger and exports no metrics or logs of its own: Jaeger listed the services `atelet` and `ateworker-gvisor`; the API server's environment had `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` set to the lab's Jaeger and `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` set to `none` | Probe: Jaeger's `/api/v3/services`; the Deployment's environment. Names as the chart rendered them. Settles the part of P29 about these values | Verified by local probe |
 | Q8 | What `kagent install` would apply in the `full` profile is what the profile's steps render: the same six releases in the same order, the same charts, versions and namespaces, and merged values equal to the repository's values files (the API key placeholder aside). The CLI gives each CRD chart its main chart's values files and the node agent's chart the Substrate values files before its own | virtual test `kagent-install`: `kagent install --dry-run` of the CLI 1.0.1, fetched at the pinned checksum, run without a cluster | Verified by dry-run |
-| Q9 | The number of jobs the demo application may run at once is 1 in the `local` profile and 4 in the others, in the ConfigMap `demo-limits` the application is to read | virtual test `demo-limits`, all 13 profile variants. The application that reads it is not written | Verified by dry-run |
+| Q9 | The number of jobs the demo application may run at once is 1 in the `local` profile and 4 in the others, in the ConfigMap `demo-limits` the application is to read | virtual test `demo-limits`, all 13 profile variants. The application reads it since 2026-11-28, in the `local` profile ([`apps/demo`](../apps/demo/README.md)) | Verified by dry-run |
 | Q10 | The kagent chart creates the model API key Secret itself when both `providers.openAI.apiKey` and `apiKeySecretRef` are set, so the placeholder key the CLI passes becomes the Secret `kagent-openai` | `templates/modelconfig-secret.yaml` of the chart `kagent` 1.0.1; in the probe the Secret held the placeholder | Verified by local probe |
 | Q11 | On the real two-node cluster the taint keeps the node agent off `gpu-0` while HAMi's scheduler, its device plugin and the GPU workloads go on working with it | Not run: no GPU node and no HAMi in any probe. Q3 is one node | Unknown |
 

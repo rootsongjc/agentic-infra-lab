@@ -1,6 +1,6 @@
 ---
 title: profiles/local
-source_hash: 52f2e33ba1004edc
+source_hash: edb459dccfdadc1e
 ---
 
 **Local** 部署方案：把整套栈放在负责人的 Mac Mini 上（Apple M4，16 GB，没有 NVIDIA GPU），作为低成本的入门方式。一台 OrbStack 虚拟机里跑单节点 K3s；沙箱 Pod 运行在默认的沙箱运行时 gVisor 上，不需要嵌套虚拟化。选用 `SANDBOX_RUNTIME=kata` 时，沙箱 Pod 改为 Kata 虚拟机，节点就必须是带嵌套虚拟化的 Lima 虚拟机（[`../../docs/sandbox-options.md`](../../docs/sandbox-options.md)）。
@@ -20,4 +20,4 @@ source_hash: 52f2e33ba1004edc
 
 ## 状态
 
-`PROFILE=local` 下的 `make provision`、`bootstrap`、`deploy`、`verify` 和 `destroy` 可用（[`../../hack/local/`](../../hack/local/)）；如何运行、观察到了什么，见 [`../../docs/local.md`](../../docs/local.md)。它们于 2026-11-28 在 Mac Mini 上运行过，这是 [`profile.yaml`](profile.yaml) 里的步骤第一次在同一台虚拟机里跑完，用的是 gVisor，并开启了链路追踪。**PowerContext 没有部署**：它没有公开发布的镜像，构建也没有试过，所以这一步被跳过。演示应用、OpenSandbox MCP server 和摄像头工具还没有写，图像编辑后端是占位实现。可选的 Kata 没有自动化。可选设置：[`env.example`](env.example)。
+`PROFILE=local` 下的 `make provision`、`bootstrap`、`deploy`、`verify` 和 `destroy` 可用（[`../../hack/local/`](../../hack/local/)）；如何运行、观察到了什么，见 [`../../docs/local.md`](../../docs/local.md)。它们于 2026-11-28 在 Mac Mini 上运行过，这是 [`profile.yaml`](profile.yaml) 里的步骤第一次在同一台虚拟机里跑完，用的是 gVisor，并开启了链路追踪。**PowerContext 没有部署**：它没有公开发布的镜像，构建也没有试过，所以这一步被跳过。演示应用和 OpenSandbox MCP server 由 [`../../apps/demo`](../../apps/demo/README.md) 构建出的镜像部署；摄像头工具已取消，没有写。配置了凭据时，图像编辑这一步由外部提供方完成；没有凭据时运行的是桩。可选的 Kata 没有自动化。可选设置：[`env.example`](env.example)。
