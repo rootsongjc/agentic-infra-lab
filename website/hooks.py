@@ -267,6 +267,10 @@ def on_page_markdown(markdown, page, config, files):
 
 def on_page_content(html, page, config, files):
     """Without repository links, a link into the repository keeps its text and loses its target."""
+    # Behind Cloudflare's proxy, "e-mail address obfuscation" takes `name@1.2.3`, a package
+    # and its version, for an address and replaces it. The site has no addresses (the
+    # public build refuses them), so the pages opt out, in Cloudflare's documented way.
+    html = f"<!--email_off-->{html}<!--/email_off-->"
     if _state["repo_links"]:
         return html
     link = re.compile(r'<a href="' + re.escape(_state["repo_url"]) + r'(?:/[^"]*)?"[^>]*>(.*?)</a>', re.DOTALL)

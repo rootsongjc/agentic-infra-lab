@@ -7,7 +7,8 @@
 Without --live: every text file under SITE_DIR is searched with the `forbidden` patterns
 of the rules file and for the repository's address, and the pages under `exclude_pages`
 must be absent. With --live: the same pages are fetched from the address and searched as
-served, each must be byte for byte what was built, and the excluded pages must answer
+served, each must be byte for byte what was built (Cloudflare's analytics script apart),
+and the excluded pages must answer
 404. Exit status 1 on any finding. Matches are printed; they are not secrets, a pattern
 for a key's shape excepted, whose match is not printed.
 """
@@ -16,6 +17,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -25,6 +27,10 @@ import yaml
 TEXT = {".html", ".json", ".xml", ".txt", ".js", ".css"}
 AGENT = "agentic-infra-lab-docs-check/1.0"
 SECRET_SHAPES = ("sk-", "JQQJ99")
+# Cloudflare Web Analytics, when it is on for the zone of a custom domain, adds this one
+# script to every HTML page it serves. It is taken out before a page is compared with
+# what was built, and counted.
+BEACON = re.compile(rb'<script\b[^>]*\bsrc="https://static\.cloudflareinsights\.com/beacon\.min\.js[^"]*"[^>]*></script>\n?')
 
 
 def patterns(rules: dict, root: Path) -> list[re.Pattern]:
@@ -49,14 +55,17 @@ def search(name: str, text: str, pats: list[re.Pattern]) -> list[str]:
 
 def fetch(url: str) -> tuple[int, bytes]:
     request = urllib.request.Request(url, headers={"User-Agent": AGENT})
-    for attempt in range(3):
+    last: Exception | None = None
+    for _attempt in range(4):
         try:
-            with urllib.request.urlopen(request, timeout=40) as answer:
-                return answer.status, answer.read()
-        except urllib.error.HTTPError as error:
-            return error.code, error.read()
-        except OSError as error:
+            try:
+                with urllib.request.urlopen(request, timeout=40) as answer:
+                    return answer.status, answer.read()
+            except urllib.error.HTTPError as error:
+                return error.code, error.read()
+        except OSError as error:  # a dropped or stalled connection: once more
             last = error
+            time.sleep(2)
     raise SystemExit(f"error: {url}: {last}")
 
 
@@ -94,7 +103,7 @@ def main() -> int:
 
     for base in args.live:
         base = base.rstrip("/") + "/"
-        before = len(problems)
+        before, beacons = len(problems), 0
         for path in files:
             rel = path.relative_to(args.site).as_posix()
             # The error page is what a path that does not exist answers with.
@@ -105,7 +114,10 @@ def main() -> int:
                 problems.append(f"{url}: HTTP {status}")
                 continue
             problems += search(url, body.decode("utf-8", errors="replace"), pats)
-            if body != path.read_bytes():
+            body, added = BEACON.subn(b"", body)
+            beacons += added
+            built = path.read_bytes()
+            if body != built and body != BEACON.sub(b"", built):
                 problems.append(f"{url}: is not what was built")
         for page in excluded:
             for url in (base + page, base + page.rstrip("/") + ".md"):
@@ -115,7 +127,8 @@ def main() -> int:
                 problems += search(url, body.decode("utf-8", errors="replace"), pats)
         if len(problems) == before:
             print(f"{base}: {len(files)} pages fetched, each as built, no forbidden string; "
-                  f"{len(excluded)} excluded page(s) answer 404")
+                  f"{len(excluded)} excluded page(s) answer 404"
+                  + (f"; Cloudflare's analytics script added to {beacons} page(s)" if beacons else ""))
 
     for line in problems:
         print("  " + line, file=sys.stderr)

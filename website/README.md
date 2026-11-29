@@ -157,8 +157,8 @@ Pages project `agentic-infra-lab` of the owner's account.
 
 | | |
 | --- | --- |
-| Address | <https://agentic-infra-lab.pages.dev/> |
-| Custom domain | `agentic-infra-lab.jimmysong.io`: attached to the project, **waiting for its DNS record** ("To finish the domain" below) |
+| Address | <https://agentic-infra-lab.jimmysong.io/> (the custom domain, active since 2026-11-29) |
+| Also | <https://agentic-infra-lab.pages.dev/>, the project's own address, with the same content |
 | How it is updated | **By hand**, with `make docs-publish` on a machine that has the `wrangler` login. Merging to `main` does not update the site |
 | Automatic deploys from CI | **Off**: the workflow's `deploy` job is skipped until the owner sets it up ("To switch automatic deploys on") |
 
@@ -183,35 +183,35 @@ make docs-publish
 
 `DOCS_PUBLISH_DRY_RUN=yes make docs-publish` stops after step 3 and uploads nothing.
 
-Until the custom domain is active, step 5 has to leave it out:
-`DOCS_CHECK_SITE_URL=no make docs-publish`. The same search can be run at any time
+`DOCS_CHECK_SITE_URL=no` leaves the custom domain out of step 5. The same search can be run at any time
 without publishing:
 
 ```sh
 .out/publish-src/.out/docs-venv/bin/python website/check_site.py .out/publish-src/.out/site \
-  --rules .out/publish-src/website/public.yml --live https://agentic-infra-lab.pages.dev/
+  --rules .out/publish-src/website/public.yml --live https://agentic-infra-lab.jimmysong.io/
 ```
 
-### To finish the domain
+### The domain
 
 jimmysong.io is on Cloudflare, in the same account, and the owner's other sites under it
-are custom domains of Pages projects, served through Cloudflare's proxy. The domain was
-attached to the project through the API with the `wrangler` login; Cloudflare then
-reports "CNAME record not set", because that login may not write DNS records, and only
-the dashboard adds the record by itself. One record is missing, the owner's to add:
-
-Cloudflare dashboard, the zone **jimmysong.io**, **DNS**, **Records**, **Add record**:
+are custom domains of Pages projects, served through Cloudflare's proxy. This one is set
+up the same way: the domain is attached to the project (through the API, with the
+`wrangler` login), and the zone has one record for it:
 
 | Type | Name | Target | Proxy status |
 | --- | --- | --- | --- |
 | CNAME | `agentic-infra-lab` | `agentic-infra-lab.pages.dev` | Proxied |
 
-**Save.** Within minutes the project's **Custom domains** tab (Workers & Pages,
-`agentic-infra-lab`) shows the domain as **Active**, with its certificate. Then check:
-`make docs-publish`, or the search above with `--live https://agentic-infra-lab.jimmysong.io/`.
+Two settings of the jimmysong.io zone change the pages on their way through the proxy;
+the `pages.dev` address serves them exactly as built:
 
-The pages already name the custom domain as their canonical address, so until the
-record exists that address, in the page source and in `sitemap.xml`, does not resolve.
+- **Web Analytics** adds one script (`static.cloudflareinsights.com/beacon.min.js`) at
+  the end of every page. The search of the live site takes it out before comparing, and
+  says on how many pages it found it.
+- **E-mail address obfuscation** took `@deepseek-ai/dsh@0.2.2-rc.1` on the design page
+  for an address and replaced it. The pages now opt out with Cloudflare's
+  `<!--email_off-->` markers (`hooks.py`); should it happen again, the search of the
+  live site reports the page as "not what was built".
 
 ### To switch automatic deploys on
 
