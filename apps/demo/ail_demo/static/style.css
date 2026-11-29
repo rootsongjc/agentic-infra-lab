@@ -32,3 +32,4 @@ body.screen .pair img.result { max-height: 62vh; width: 100%; }
 .screen #stage { position: relative; }
 .clock { position: absolute; top: 0; right: 0; font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--dim); }
 .clock.done { color: var(--ok, #3fb950); }
+.steps .live { color: var(--text); }

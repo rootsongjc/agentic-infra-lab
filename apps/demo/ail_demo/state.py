@@ -52,6 +52,9 @@ class Job:
     edit_task: object | None = field(default=None, repr=False)   # the edit, running beside the agent
     edit_error: str | None = None
     finish_called: bool = False       # the last sandbox step was started
+    edit_at: int | None = None        # ms into the job at which the image model was started
+    edit_started_ns: int = 0
+    spans_sent: int = 0               # how many of `spans` have been sent to the trace store
 
     @property
     def traceparent(self) -> str:
@@ -64,7 +67,7 @@ class Job:
                 "backend_real": self.backend_real, "finished_by": self.finished_by, "attempts": self.attempts,
                 "mode": self.mode, "description": self.description, "image_prompt": self.image_prompt,
                 "description_cut": self.description_cut, "prepared": self.prepared,
-                "prompt_added": self.prompt_added,
+                "prompt_added": self.prompt_added, "edit_at": self.edit_at,
                 "source": f"/api/images/{self.id}-source.jpg" if self.has_source else None,
                 "trace_id": self.trace_id, "image": f"/api/images/{self.id}.jpg" if self.status == "done" else None}
 

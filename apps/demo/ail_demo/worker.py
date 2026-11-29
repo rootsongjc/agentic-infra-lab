@@ -171,6 +171,14 @@ class Worker:
             job.timings[name] = int((time.monotonic() - started) * 1000)
             job.spans.append({"id": telemetry.new_span_id(), "parent": job.span_id, "name": f"demo app: {name}",
                               "start_ns": started_ns, "end_ns": telemetry.now_ns()})
+            await self._send_spans(job)
+
+    async def _send_spans(self, job: Job) -> None:
+        """Sends the job's spans that are finished and not sent yet, so that the trace of a
+        running job fills in while it runs."""
+        fresh, job.spans_sent = job.spans[job.spans_sent:], len(job.spans)
+        if fresh:
+            await self.telemetry.export(job.trace_id, fresh)
 
     async def run_job(self, job: Job) -> None:
         self._busy += 1
@@ -223,7 +231,7 @@ class Worker:
             job.spans.append({"id": job.span_id, "name": "demo app: job", "start_ns": job.started_ns,
                               "end_ns": telemetry.now_ns(),
                               "attributes": {"job.id": job.id, "job.status": job.status, "image.backend": job.backend}})
-            await self.telemetry.export(job.trace_id, job.spans)
+            await self._send_spans(job)
             self.state.publish()
             self._busy -= 1
             if not self._busy and self.state.queue.empty():
@@ -377,6 +385,7 @@ class Worker:
         job.prompt_added = added if self.backend.mode == "edit" and self.backend.real else None
         # The edit runs on while the agent makes its next call. The last sandbox step
         # (finish) waits for the edited picture, so the order of the three steps holds.
+        job.edit_at, job.edit_started_ns = int((time.monotonic() - job.started) * 1000), telemetry.now_ns()
         job.edit_task = asyncio.create_task(self._edit(job, box, source, prompt))
         self.state.publish()
         return {"ok": True, "status": "editing started, NOT finished yet",
@@ -435,6 +444,7 @@ class Worker:
         finally:
             span.setdefault("end_ns", telemetry.now_ns())
             job.spans.append(span)
+            await self._send_spans(job)
             self.state.publish()
 
     # -- Act 3 (b): the egress drill (docs/demo.md, section 10) --------------------------
