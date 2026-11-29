@@ -46,6 +46,14 @@ class Job:
     description_cut: bool = False     # reimagine only: the description did not fit the prompt limit
     has_source: bool = False          # the normalised photo was kept, to show beside the result
     attempts: int = 0
+    started: float = 0.0              # monotonic clock, when the job began to run
+    agent_mode: str = "loop"          # loop, decide or script: how much of the job the agent did (config.py)
+    prepared: dict | None = None      # what was started ahead of the job, and how long that took
+    prompt_added: str | None = None   # what the application added to the agent's prompt
+    edit_task: object | None = field(default=None, repr=False)   # the edit, running beside the agent
+    edit_error: str | None = None
+    finish_called: bool = False       # the last sandbox step was started
+    normalising: object | None = field(default=None, repr=False)   # decide mode: the application's first step, under way
 
     @property
     def traceparent(self) -> str:
@@ -57,7 +65,8 @@ class Job:
                 "steps": self.steps, "prompt": self.prompt, "backend": self.backend,
                 "backend_real": self.backend_real, "finished_by": self.finished_by, "attempts": self.attempts,
                 "mode": self.mode, "description": self.description, "image_prompt": self.image_prompt,
-                "description_cut": self.description_cut,
+                "description_cut": self.description_cut, "agent_mode": self.agent_mode, "prepared": self.prepared,
+                "prompt_added": self.prompt_added,
                 "source": f"/api/images/{self.id}-source.jpg" if self.has_source else None,
                 "trace_id": self.trace_id, "image": f"/api/images/{self.id}.jpg" if self.status == "done" else None}
 
@@ -83,6 +92,7 @@ class State:
         self.drop_hits = 0                               # requests that reached the drill's receiving end
         self.drill: dict | None = None
         self.backend_name, self.backend_real, self.backend_mode = "stub", False, "stub"
+        self.prepared = False   # a sandbox and a runtime stand ready for the next job
 
     # -- the vote (docs/demo.md, section 11) ---------------------------------------------
     def tally(self) -> dict[str, int]:
@@ -133,7 +143,8 @@ class State:
                 "themes": [{"id": t.id, "label": t.label} for t in self.settings.themes],
                 "job": latest.public() if latest else None,
                 "queued": sum(1 for j in self.jobs.values() if j.status == "queued"),
-                "max_concurrent_jobs": self.settings.max_concurrent_jobs}
+                "max_concurrent_jobs": self.settings.max_concurrent_jobs, "prepared": self.prepared,
+                "agent_mode": self.settings.agent_mode}
 
     def publish(self) -> None:
         message = json.dumps(self.snapshot())

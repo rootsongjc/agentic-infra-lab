@@ -119,6 +119,14 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
         # Which backend runs (the same rule as the application's imaging.resolve_kind): with a
         # key and nothing configured, Alibaba Model Studio (`dashscope`), the provider the
         # owner chose; without a key, the stub.
+        if key:
+            # The key belongs in the git-ignored .env.local. If a tracked file holds it, stop
+            # before it travels any further; the file is named, the key is not printed.
+            held = subprocess.run(["git", "-C", str(ROOT), "grep", "-lIF", "-e", key, "--", "."],
+                                  capture_output=True, text=True).stdout.split()
+            if held:
+                sys.exit("IMAGE_API_KEY is in a tracked file: " + ", ".join(held) + ". Take it out, and revoke the key "
+                         "if that file was ever committed.")
         wanted = os.environ.get("AIL_IMAGE_BACKEND", "")
         backend = (wanted or "dashscope") if key or wanted == "gateway" else "stub"
         data = {"mcp-agent": read("inference", "mcp-api-keys", "agent"),
@@ -127,6 +135,8 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
                 "presenter-token": presenter, "image-backend": backend,
                 "image-model": os.environ.get("AIL_IMAGE_MODEL", ""),
                 "image-base-url": os.environ.get("AIL_IMAGE_BASE_URL", ""),
+                "agent-mode": os.environ.get("AIL_AGENT_MODE", ""), "warm": os.environ.get("AIL_WARM", ""),
+                "image-pixels": os.environ.get("AIL_IMAGE_PIXELS", ""),
                 "vision-model": os.environ.get("AIL_ZHIPU_VISION_MODEL", "")}
         if key and backend not in ("stub", "gateway"):
             # Deliberate and temporary (owner decision, 2026-11-29): the provider's key sits

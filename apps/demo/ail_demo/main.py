@@ -18,15 +18,25 @@ from .worker import Worker
 def tool_app(worker: Worker):
     server = MCPServer("image", instructions="Edits the current job's photo with the image model.")
 
-    @server.tool()
-    async def edit_image(prompt: str, job_id: str = "") -> dict:
-        """Edit the photo of a job with the image model.
+    if worker.settings.max_concurrent_jobs > 1:
+        @server.tool()
+        async def edit_image(prompt: str, job_id: str) -> dict:
+            """Start the edit of a job's photo by the image model. Returns at once; the edit runs on.
 
-        prompt: one precise English sentence describing the edited picture.
-        job_id: the job_id from your instructions.
-        The photo must have been checked in the sandbox first.
-        """
-        return await worker.edit_image(prompt, job_id or None)
+            prompt: one English sentence saying what to change.
+            job_id: the job_id from your instructions.
+            """
+            return await worker.edit_image(prompt, job_id or None)
+    else:
+        # One job at a time: the tool finds the job itself. A job_id parameter that the
+        # model has no value for it fills with something else (the sandbox id, 34 tokens).
+        @server.tool()
+        async def edit_image(prompt: str) -> dict:
+            """Start the edit of the photo by the image model. Returns at once; the edit runs on.
+
+            prompt: one English sentence saying what to change.
+            """
+            return await worker.edit_image(prompt, None)
 
     return server.streamable_http_app(stateless_http=True, json_response=True, host="0.0.0.0")
 
@@ -35,6 +45,8 @@ async def serve() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     # httpx logs every request's URL at INFO; the image provider's result URLs are signed.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # The application asks the sandbox for files that may not be there yet; the SDK logs each miss with a traceback.
+    logging.getLogger("opensandbox").setLevel(logging.CRITICAL)
     settings = Settings()
     backend = make_backend(settings)
     state = State(settings)

@@ -70,3 +70,28 @@ def tool_text(result: dict) -> str:
 
     walk(result.get("structuredContent") or result.get("content") or result)
     return "\n".join(dict.fromkeys(found))
+
+
+def exit_code(result: dict) -> int | None:
+    """The exit code of the command an MCP tool result reports, or None when it reports none."""
+    def walk(node):
+        if isinstance(node, dict):
+            if isinstance(node.get("exit_code"), int):
+                return node["exit_code"]
+            for key, value in node.items():
+                if key == "text" and isinstance(value, str):
+                    try:
+                        value = json.loads(value)
+                    except ValueError:
+                        continue
+                found = walk(value)
+                if found is not None:
+                    return found
+        elif isinstance(node, list):
+            for item in node:
+                found = walk(item)
+                if found is not None:
+                    return found
+        return None
+
+    return walk(result.get("structuredContent") or result.get("content") or result)

@@ -63,6 +63,16 @@ if r.get("audience_uploads"):
     print(f"WARN  {'uploads':22} audience uploads are ON; the plan is presenter only")
 else:
     print(f"PASS  {'uploads':22} presenter only")
+mode = r.get("agent_mode", "loop")
+print({"loop": f"PASS  {'agent':22} the agent makes all three tool calls",
+       "decide": f"WARN  {'agent':22} HYBRID mode: the agent only writes the prompt; the application runs the sandbox steps. Say so",
+       "script": f"WARN  {'agent':22} SCRIPT mode: no agent and no model take part in a job. Do not present it as an agent"}[mode])
+if not r.get("warm", True):
+    print(f"WARN  {'ready':22} starting ahead is off: a job takes about 8 s longer")
+elif r.get("prepared"):
+    print(f"PASS  {'ready':22} a sandbox and an agent runtime stand ready for the next job")
+else:
+    print(f"WARN  {'ready':22} nothing stands ready yet; a job started now takes about 8 s longer. Wait a few seconds")
 if r["busy"]:
     print(f"WARN  {'queue':22} a job is running right now")
 sys.exit(1 if bad else 0)

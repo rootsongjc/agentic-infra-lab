@@ -21,4 +21,4 @@ except Exception as exc:  # anything Pillow cannot read is refused
 picture.thumbnail((MAX_SIDE, MAX_SIDE))
 picture.save("/work/normalized.jpg", "JPEG", quality=90)
 print(json.dumps({"ok": True, "width": picture.width, "height": picture.height,
-                  "next": "now call the image tool with a precise editing prompt"}))
+                  "next": "now call the image tool"}))

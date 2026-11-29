@@ -51,7 +51,7 @@ import base64
 import httpx
 
 from ..config import Settings
-from . import BackendError
+from . import AVOID, BackendError
 
 
 def _data_url(image: bytes) -> str:
@@ -116,6 +116,20 @@ class GatewayBackend(_Http):
             return await self._fetch(client, body["data"][0])
 
 
+def dashscope_size(image: bytes, pixels: int) -> str:
+    """`size` for qwen-image-2.0: about `pixels` in total (the documented range is 512*512
+    to 2048*2048), in the photo's own shape, both sides multiples of 16."""
+    import io
+    import math
+
+    from PIL import Image
+
+    width, height = Image.open(io.BytesIO(image)).size
+    pixels = min(max(pixels, 512 * 512), 2048 * 2048)
+    scale = math.sqrt(pixels / (width * height))
+    return f"{max(16, round(width * scale / 16) * 16)}*{max(16, round(height * scale / 16) * 16)}"
+
+
 class DashScopeBackend(_Http):
     name = "dashscope"
 
@@ -124,7 +138,10 @@ class DashScopeBackend(_Http):
         payload = {"model": self.settings.image_model or "qwen-image-2.0",
                    "input": {"messages": [{"role": "user", "content": [{"image": _data_url(image)}, {"text": prompt}]}]},
                    # One picture, no provider watermark, and the prompt as the agent wrote it.
-                   "parameters": {"n": 1, "watermark": False, "prompt_extend": False}}
+                   # A smaller output than the default megapixel is quicker (measured: about
+                   # 2.8 s at 0.4 megapixels, 3.1 s at 0.6, 3.7 s at the default); the photo's shape is kept.
+                   "parameters": {"n": 1, "watermark": False, "prompt_extend": False, "negative_prompt": AVOID,
+                                  "size": dashscope_size(image, self.settings.image_pixels)}}
         async with self._client() as client:
             body = self._check(await client.post(
                 base.rstrip("/") + "/services/aigc/multimodal-generation/generation", json=payload,

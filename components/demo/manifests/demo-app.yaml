@@ -73,6 +73,10 @@ spec:
             - {name: IMAGE_API_KEY, valueFrom: {secretKeyRef: {name: demo-app, key: image-api-key, optional: true}}}
             - {name: AIL_IMAGE_MODEL, valueFrom: {secretKeyRef: {name: demo-app, key: image-model, optional: true}}}
             - {name: AIL_IMAGE_BASE_URL, valueFrom: {secretKeyRef: {name: demo-app, key: image-base-url, optional: true}}}
+            # How a job runs (apps/demo/README.md, "How fast a job is"); all optional.
+            - {name: AIL_AGENT_MODE, valueFrom: {secretKeyRef: {name: demo-app, key: agent-mode, optional: true}}}
+            - {name: AIL_WARM, valueFrom: {secretKeyRef: {name: demo-app, key: warm, optional: true}}}
+            - {name: AIL_IMAGE_PIXELS, valueFrom: {secretKeyRef: {name: demo-app, key: image-pixels, optional: true}}}
             - {name: AIL_ZHIPU_VISION_MODEL, valueFrom: {secretKeyRef: {name: demo-app, key: vision-model, optional: true}}}
           readinessProbe:
             httpGet: {path: /healthz, port: http}

@@ -6,7 +6,7 @@
 <body class="screen">
 <main>
   <section id="vote"><h1>Vote for a theme</h1><div id="bars"></div><p class="note" id="vote-note"></p></section>
-  <section id="stage" hidden><h1 id="stage-title">Stage job</h1>
+  <section id="stage" hidden><h1 id="stage-title">Stage job</h1><div id="clock" class="clock"></div>
     <div id="stub" class="banner" hidden>STUB image backend: no image model was called. The picture is a local placeholder transformation.</div>
     <div id="reimagine" class="banner" hidden>Re-imagined, not edited. A vision model described the photo in words, without identifying anyone, and an image model drew a NEW picture from that description. The people in it are invented: they do not look like the people in the photo.</div>
     <div class="grid"><div><div class="pair"><figure><img id="photo" class="result" hidden alt="The photo"><figcaption id="photo-caption" hidden>The photo, after the sandbox normalised it</figcaption></figure>
@@ -28,10 +28,11 @@
 </main>
 <div class="keys">1 vote · 2 stage · 3 guardrails · 4 trace (d drill, j job)</div>
 <script type="module">
-import { connect, post, STAGES, TOOLS, el } from "/static/common.js";
+import { connect, post, STAGES, TOOLS, MODES, seconds, el } from "/static/common.js";
 const $ = (id) => document.getElementById(id);
 const VIEWS = ["vote", "stage", "guardrails", "trace"];
 document.addEventListener("keydown", (event) => { const view = VIEWS[Number(event.key) - 1]; if (view) post("/api/control/view", { view }); });
+let clock = { id: null, from: 0 };
 function paint(state) {
   for (const view of VIEWS) $(view).hidden = state.view !== view;
   const most = Math.max(1, ...Object.values(state.tally));
@@ -47,18 +48,26 @@ function paint(state) {
   $("steps").replaceChildren();
   for (const [stage, label] of Object.entries(STAGES)) {
     if (!(stage in job.timings) && job.stage !== stage) continue;
-    const item = el("li", label); item.append(el("span", stage in job.timings ? `${job.timings[stage]} ms` : "...", "ms")); $("steps").append(item);
+    // A sandbox and a runtime started ahead of the job are said to be so, with what starting them took.
+    const ahead = stage === "sandbox" && job.prepared;
+    const item = el("li", ahead ? `Sandbox (gVisor) was ready (started ahead in ${seconds(job.prepared.sandbox_ms)}${job.prepared.runtime_ms ? `, agent runtime in ${seconds(job.prepared.runtime_ms)}` : ""}); photo placed in it` : label);
+    item.append(el("span", stage in job.timings ? `${job.timings[stage]} ms` : "...", "ms")); $("steps").append(item);
     if (stage === "agent") {
-      for (const step of job.steps) $("steps").append(el("li", `${TOOLS[step.tool] ?? step.tool}: ${step.detail}`, "sub"));
+      for (const step of job.steps) { const sub = el("li", `${TOOLS[step.tool] ?? step.tool}: ${step.detail}`, "sub"); if (step.at != null) sub.append(el("span", `at ${seconds(step.at)}`, "ms")); $("steps").append(sub); }
       const part = (label, key) => { if (key in job.timings) { const sub = el("li", label, "sub"); sub.append(el("span", `${job.timings[key]} ms`, "ms")); $("steps").append(sub); } };
       if (job.mode === "reimagine") { part("of which vision model: describing the photo", "describe"); part("of which image model: drawing a new picture", "generate"); }
-      else part(`of which image ${job.mode === "stub" ? "STUB" : "model"}`, "image_model");
+      else part(`image ${job.mode === "stub" ? "STUB" : "model"}, running beside the agent`, "image_model");
     }
   }
+  if (MODES[job.agent_mode]) $("steps").append(el("li", MODES[job.agent_mode], "warn"));
   if (job.status === "failed") $("steps").append(el("li", `Failed at ${job.error}`, "bad"));
   if (job.attempts > 1) $("steps").append(el("li", `The agent needed ${job.attempts} attempts.`, "warn"));
   if (job.finished_by === "application") $("steps").append(el("li", "The agent skipped the last step; the application labelled the picture.", "warn"));
-  $("prompt").textContent = job.prompt ? `Prompt the agent wrote: "${job.prompt}"` : "";
+  $("prompt").textContent = job.prompt ? `${job.agent_mode === "script" ? "Prompt (the theme's own text, no agent)" : "Prompt the agent wrote"}: "${job.prompt}"${job.prompt_added ? ` The application added: "${job.prompt_added}"` : ""}` : "";
+  // The clock: runs from the moment this page sees the job running, stops at the picture.
+  if (job.status === "running" && clock.id !== job.id) clock = { id: job.id, from: performance.now() };
+  $("clock").textContent = job.timings.picture != null ? `${seconds(job.timings.picture)} to the picture` : job.status === "running" && clock.id === job.id ? seconds(performance.now() - clock.from) : "";
+  $("clock").className = job.timings.picture != null ? "clock done" : "clock";
   $("description").textContent = job.description ? `What the vision model said about the photo${job.description_cut ? " (cut to fit the image model's 1000-character prompt limit)" : ""}: "${job.description}"` : "";
   $("source").textContent = `Timings measured by the demo application, not a trace. Jobs at once: ${state.max_concurrent_jobs}. Waiting: ${state.queued}.`;
   $("result").hidden = !job.image; $("waiting").hidden = !!job.image; $("result-caption").hidden = !job.image;
@@ -69,6 +78,7 @@ function paint(state) {
 }
 const number = (value) => value == null ? "no data" : Math.round(value);
 let state = null, tracePainted = null, traceSettled = 0;
+setInterval(() => { if (state?.job?.status === "running" && state.view === "stage") paint(state); }, 100);
 async function pollGuardrails() {
   if (state?.view !== "guardrails") return;
   const response = await fetch("/api/guardrails"); if (!response.ok) return;

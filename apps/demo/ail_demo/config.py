@@ -22,12 +22,25 @@ class Theme:
     id: str
     label: str
     instruction: str
+    detail: str = ""
 
 
+# One rule for every theme: the people stay themselves, the world around them changes.
+# `instruction` is what the agent is given and writes its prompt from: short, because
+# every word it writes takes time on stage. `detail` is what the application adds to the
+# agent's prompt for this theme, and imaging.KEEP_PEOPLE is added to every prompt: what
+# must not change does not depend on the small model's wording. The screen shows both parts.
 THEMES = (
-    Theme("fly", "Flying", "make everyone in the photo fly above their seats"),
-    Theme("space", "Astronauts", "turn everyone into astronauts on the moon"),
-    Theme("ink", "Ink painting", "repaint the room as a Chinese ink-wash painting"),
+    Theme("fly", "Flying", "make everyone float in the air above their seats",
+          "Every person hovers in mid-air with both feet clearly off the floor, at different heights, in the same room."),
+    # In their own clothes, a helmet under the arm: asking for spacesuits made the image
+    # model redraw the people, and fewer of them came out as themselves (apps/demo/README.md).
+    Theme("space", "On the Moon", "put everyone on the Moon, helmets off",
+          "Leave every person exactly where they stand and change only what is around them: the floor becomes grey "
+          "lunar ground and the walls become black sky with the Earth above the horizon. Each person holds a white "
+          "space helmet under one arm; every head is bare."),
+    Theme("ink", "Ink painting", "repaint the whole scene as a Chinese ink-wash painting",
+          "Every person stays in place."),
 )
 
 
@@ -64,6 +77,14 @@ class Settings:
     max_queue_length: int = int(os.environ.get("AIL_MAX_QUEUE_LENGTH", "30"))
     max_jobs_per_session: int = int(os.environ.get("AIL_MAX_JOBS_PER_SESSION", "5"))
     max_upload_bytes: int = int(os.environ.get("AIL_MAX_UPLOAD_BYTES", str(8 * 1024 * 1024)))
+    # How much of a job the agent does (apps/demo/README.md, "How fast a job is"):
+    # loop: it makes all three tool calls; decide: it writes the prompt and makes the image
+    # call, the application runs the two sandbox steps; script: no agent at all.
+    agent_mode: str = os.environ.get("AIL_AGENT_MODE") or "loop"
+    # on: the next job's sandbox and harness runtime are started ahead, one of each per job slot.
+    warm: bool = (os.environ.get("AIL_WARM") or "on") == "on"
+    # Output size asked of the image provider, in pixels in total (the photo's shape is kept).
+    image_pixels: int = int(os.environ.get("AIL_IMAGE_PIXELS") or 400_000)
     agent_timeout_seconds: float = float(os.environ.get("AIL_AGENT_TIMEOUT_SECONDS", "180"))
     themes: tuple[Theme, ...] = THEMES
 

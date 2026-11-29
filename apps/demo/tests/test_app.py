@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 
 from ail_demo import agent, web
 from ail_demo.config import Settings
-from ail_demo.imaging import BackendError, adapters, make_backend
+from ail_demo.imaging import AVOID, KEEP_PEOPLE, BackendError, adapters, make_backend
 from ail_demo.state import QueueFull, State
 
 
@@ -247,7 +247,10 @@ def test_candidate_adapters_send_what_the_official_references_ask_for(tmp_path):
     (message,) = body["input"]["messages"]                       # exactly one message, role user
     assert message["role"] == "user" and [list(c) for c in message["content"]] == [["image"], ["text"]]
     assert message["content"][0]["image"].startswith("data:image/jpeg;base64,")
-    assert body["parameters"] == {"n": 1, "watermark": False, "prompt_extend": False}
+    assert body["parameters"] == {"n": 1, "watermark": False, "prompt_extend": False, "negative_prompt": AVOID,
+                                  "size": "736*544"}   # about 0.4 megapixels in the photo's 4:3 shape, multiples of 16
+    assert adapters.dashscope_size(jpeg((64, 48)), 1) == "592*448"            # never below the documented 512*512 in total
+    assert adapters.dashscope_size(jpeg((3000, 1000)), 10**9) == "3552*1184"  # never above 2048*2048 in total
 
     url, body, auth = sent["ark.cn-beijing.volces.com"]
     assert url == "https://ark.cn-beijing.volces.com/api/v3/images/generations" and auth == "Bearer KEY-123"
@@ -268,10 +271,68 @@ def test_provider_refusals_are_reported(tmp_path):
 
 
 def test_agent_is_reminded_only_when_it_stopped_after_the_edit():
-    assert agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py", "image_edit_image fly"])
-    assert not agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py", "image_edit_image fly",
-                                     "sandbox_command_run python3 /opt/ail/finish.py"])
-    assert not agent.needs_reminder(["sandbox_command_run python3 /opt/ail/normalize.py"])   # no edit: the retry handles it
+    normalize = {"tool": "sandbox_command_run", "detail": "normalize"}
+    edit = {"tool": "image_edit_image", "detail": "fly"}
+    assert agent.needs_reminder([normalize, edit])
+    assert not agent.needs_reminder([normalize, edit, {"tool": "sandbox_command_run", "detail": "finish"}])
+    assert not agent.needs_reminder([normalize])   # no edit: the retry handles it
+
+
+def test_the_edit_runs_beside_the_agent_and_says_what_the_application_added(tmp_path):
+    """The image tool answers at once; the edit lands in the sandbox later, where the last step waits for it."""
+    from ail_demo.worker import Worker
+
+    class Box:
+        def __init__(self):
+            self.files = {"/work/normalized.jpg": jpeg()}
+
+        async def get(self, path):
+            return self.files.get(path)
+
+        async def put(self, path, data, retries=8):
+            self.files[path] = data
+
+    class Backend:
+        name, real, mode = "dashscope", True, "edit"
+
+        def __init__(self, fail=False):
+            self.fail, self.prompts, self.release = fail, [], asyncio.Event()
+
+        async def edit(self, image, prompt):
+            self.prompts.append(prompt)
+            await self.release.wait()
+            if self.fail:
+                raise RuntimeError("provider refused")
+            return b"EDITED"
+
+    async def one(fail):
+        conf = settings(tmp_path)
+        state, box, backend = State(conf), Box(), Backend(fail)
+        worker = Worker.__new__(Worker)
+        worker.settings, worker.state, worker.backend = conf, state, backend
+        job = state.submit("a", conf.theme("space").instruction, "space", b"p", presenter=True)
+        job.status, worker.sandboxes = "running", {job.id: box}
+        answer = await worker.edit_image("put everyone on the Moon.")
+        assert answer["ok"] and "finish" in answer["next"] and not job.edited      # answered before the edit is done
+        assert (await worker.edit_image("again"))["status"] == "the edit was started already"
+        backend.release.set()
+        await job.edit_task
+        return job, box, backend
+
+    job, box, backend = asyncio.run(one(fail=False))
+    assert job.edited and box.files["/work/edited.jpg"] == b"EDITED" and box.files["/work/label.txt"] == b"AI-edited"
+    # the agent's sentence, then the theme's detail and the rule about people, which the screen shows as added
+    assert backend.prompts == [f"put everyone on the Moon. {job.prompt_added}"]
+    assert "helmet under one arm" in job.prompt_added and job.prompt_added.endswith(KEEP_PEOPLE)
+    job, box, backend = asyncio.run(one(fail=True))
+    assert not job.edited and job.edit_error == "provider refused"
+    assert box.files["/work/edit-error.txt"] == b"provider refused" and "/work/edited.jpg" not in box.files
+
+
+def test_exit_code_is_read_from_a_tool_result():
+    from ail_demo import gateway
+    result = {"content": [{"type": "text", "text": json.dumps({"exit_code": 1, "logs": {"stdout": [{"text": "{\"ok\": false}"}]}})}]}
+    assert gateway.exit_code(result) == 1 and gateway.exit_code({"content": [{"type": "text", "text": "plain"}]}) is None
 
 
 # -- Zhipu: a re-imagining in two steps. Never run against Zhipu; this holds the request shapes
@@ -294,8 +355,8 @@ def test_key_alone_selects_bailian_and_each_backend_says_what_it_is(tmp_path):
     assert (zhipu_backend.name, zhipu_backend.mode) == ("zhipu", "reimagine")   # selectable, and never called an edit
     assert make_backend(settings(tmp_path, image_backend="", image_api_key="")).mode == "stub"
     # the agent is told to keep people recognisable only where the photo itself is edited
-    assert "keeping the people recognisable" in agent.persona(settings(tmp_path, image_backend="", image_api_key="k"))
-    assert "keeping the people recognisable" not in agent.persona(settings(tmp_path, image_backend="zhipu", image_api_key="k"))
+    # what the agent is told depends on how much of the job is its own
+    assert "normalize" in agent.persona(settings(tmp_path)) and "normalize" not in agent.persona(settings(tmp_path, agent_mode="decide"))
 
 
 def test_zhipu_describes_then_draws(tmp_path):

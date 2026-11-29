@@ -29,6 +29,17 @@ class BackendError(RuntimeError):
     """The provider refused or failed. The message is safe to show; it never holds a key."""
 
 
+# One rule for every theme (owner, 2026-11-29): the people stay themselves, the world
+# changes. This sentence is added by the application to every prompt for a backend that
+# edits, so that it does not hang on how the small model words its prompt; the screen
+# shows it as added. The wording follows the provider's own examples ("keep the facial
+# features of the person in the input picture", "do not change the people in the photo").
+KEEP_PEOPLE = ("Keep every person from the photo: the same number of people, each with their own face, hairstyle, "
+               "skin tone, glasses, beard, body shape and clothing colours, every face fully visible. "
+               "Do not add or remove anyone.")
+# For providers that take a negative prompt (Alibaba's qwen-image-2.0 series does).
+AVOID = "covered face, helmet on head, closed visor, mask, changed face, changed hairstyle, extra people, missing people"
+
 # Owner decision, 2026-11-29: Alibaba Model Studio (Bailian), which edits the photo itself,
 # is the provider used when a key is present. (Zhipu was chosen for a few hours before
 # that and set aside: its image API takes no input image. It stays selectable.)
