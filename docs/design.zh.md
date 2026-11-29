@@ -1,6 +1,6 @@
 ---
 title: 设计
-source_hash: c3bec38367ab25bf
+source_hash: b23a536186563c11
 ---
 
 状态：**纸面上的计划**。这里描述的内容都没有部署，其中任何部分都没有在 GPU 上、在 KVM 下或在真实集群里运行过。已固定的版本对照上游来源检查过，也用离线渲染（`make virtual-test`）检查过；每一条版本结论背后的依据，以及仍然未知的事项，见 [`compatibility.md`](compatibility.md)。本文陈述上游项目的某个事实时，方括号里的行 ID（例如 [B3]）指向那条依据。
@@ -391,6 +391,10 @@ Kubernetes 1.37 超出了 OpenSandbox 1.2.1 声明的范围（最高 v1.34）[A1
 
 ## 4. 安装顺序
 
+![安装步骤 1 到 26，按 make 目标分组：provision、bootstrap、deploy，然后是 verify、demo、benchmark 和 destroy](assets/diagrams/install-order.svg)
+
+*步骤按下表的顺序排列，按 `make` 目标分组。精确的依赖关系在后面的图里。（图中文字为英文。）*
+
 箭头表示 "必须先存在"。这个顺序由 virtual test 强制保证：如果某个步骤渲染出的自定义资源，其 CRD 要到后面的步骤才安装，这个步骤就失败；使用了此前没有任何步骤创建的命名空间的步骤也会失败。
 
 **命名空间最先创建，任何步骤都不依赖 `helm --create-namespace`**。一份清单（[`components/namespaces/manifests/namespaces.yaml`](../components/namespaces/manifests/namespaces.yaml)）创建 `monitoring`、`agentgateway-system`、`inference`、`opensandbox-system`、`opensandbox` 和 `powercontext`；`full` 再加上 `kagent`。有两个原因，都是在本地验证里发现的 [K11]：
@@ -627,6 +631,10 @@ span 是推送的，不是拉取的，通过 OTLP 发到 `jaeger.tracing.svc.clu
 所以，观众的一个请求就是一条 trace，harness 的各轮平铺在演示应用的一个 span 之下（[`demo.md`](demo.md) 第 10 节）。代价是每个任务一个 harness 运行时（风险 R26）。在负责人 2026-11-27 的决定之前，每一轮模型调用和每一次工具调用都是一条单独的 trace，按时间对齐。
 
 ## 6. GPU 显存预算
+
+![L40S 按 HAMi 配额切分：两个 11 GiB 的副本、图像模型 18 GiB、语音 3 GiB；以及一个副本在它的 11 GiB 里装了什么](assets/diagrams/gpu-budget.svg)
+
+*显卡的切分和一个副本的内部，按比例绘制。纸面预算。（图中文字为英文。）*
 
 **这是纸面预算，不是测量结果**。下面没有一个数字是在 GPU 上观察到的。这个划分由负责人在 2026-11-27 决定（第 10 节），取代了早先的计划：两个副本各 20 GiB，卡上其余部分不分配；理由和备选方案见 [`deployment-options.md`](deployment-options.md) 第 7 节。
 

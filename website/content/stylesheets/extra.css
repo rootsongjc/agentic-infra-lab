@@ -56,3 +56,30 @@
   overflow-x: auto;
   text-align: center;
 }
+
+/* The draw.io diagrams (docs/assets/diagrams). Each has its own light background, so it
+   reads the same in the light and in the dark theme. On a narrow screen a diagram is not
+   shrunk below a readable size: it scrolls sideways inside its paragraph. */
+.md-typeset p:has(> img[src*="assets/diagrams/"]) {
+  overflow-x: auto;
+  text-align: center;
+}
+.md-typeset img[src*="assets/diagrams/"] {
+  min-width: min(100%, 44rem);
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+@media screen and (max-width: 44.9375em) {
+  .md-typeset img[src*="assets/diagrams/"] {
+    width: 38rem;
+    min-width: 0;
+    max-width: none;
+  }
+}
+.md-typeset p:has(> img[src*="assets/diagrams/"]) + p > em:only-child {
+  display: block;
+  text-align: center;
+  font-size: 0.68rem;
+  color: var(--md-default-fg-color--light);
+}

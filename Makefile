@@ -27,9 +27,10 @@ DOCS_VENV := .out/docs-venv
 DOCS_AUDIENCE ?= public
 DOCS_ADDR ?= 127.0.0.1:8000
 DOCS_ENV := DOCS_AUDIENCE=$(DOCS_AUDIENCE) NO_MKDOCS_2_WARNING=1
+DIAGRAMS_ARGS ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help virtual-test deploy-kagent docs docs-serve docs-i18n docs-publish $(STUB_TARGETS)
+.PHONY: help virtual-test deploy-kagent docs docs-serve docs-i18n docs-publish diagrams diagrams-check $(STUB_TARGETS)
 
 help:
 	@echo "Agentic Infra Lab (implemented: virtual-test; docs; PROFILE=local provision to destroy; deploy-kagent)"
@@ -51,6 +52,9 @@ help:
 	@echo "  docs-publish PUBLISHES. Builds the public site from main (not from the working"
 	@echo "               tree), searches it, uploads it to Cloudflare Pages with this"
 	@echo "               machine's wrangler login, and searches the live site."
+	@echo "  diagrams     Re-export the draw.io diagrams that changed (docs/assets/diagrams/*.drawio"
+	@echo "               to .svg). Needs draw.io desktop; DIAGRAMS_ARGS=--force re-exports all."
+	@echo "  diagrams-check  Every diagram has an up-to-date export. Needs no draw.io; CI runs it."
 	@echo "  provision    Create the Vultr servers (local: the OrbStack machine) [local only]"
 	@echo "  bootstrap    Install Kubernetes, the sandbox runtime and HAMi (local: K3s, gVisor, the model server) [local only]"
 	@echo "  deploy       Deploy the components of the profile         [local only]"
@@ -92,6 +96,14 @@ docs-i18n:
 
 docs-publish:
 	@./website/publish.sh
+
+# The diagrams of the documents: draw.io sources and their committed SVG exports
+# (docs/assets/diagrams, hack/diagrams.py, website/README.md "Diagrams").
+diagrams:
+	@python3 hack/diagrams.py export $(DIAGRAMS_ARGS)
+
+diagrams-check:
+	@python3 hack/diagrams.py check
 
 # The only implemented part of `deploy`: its last step for the full profile. It installs
 # into whatever cluster the current kubeconfig context points at.

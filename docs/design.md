@@ -485,6 +485,10 @@ PowerContext plugin [G8].
 
 ## 4. Install order
 
+![The install steps 1 to 26 grouped by make target: provision, bootstrap, deploy, then verify, demo, benchmark and destroy](assets/diagrams/install-order.svg)
+
+*The steps in the order of the table below, by `make` target. The exact dependencies are in the graph that follows.*
+
 An arrow means "must exist before". The order is enforced by the virtual test: a step
 that renders a custom resource before the step that installs its CRD fails, and so does a
 step that uses a namespace no earlier step created.
@@ -770,6 +774,10 @@ job (risk R26). Before the owner's decision of 2026-11-27 each model turn and to
 was a trace of its own, lined up by time.
 
 ## 6. GPU memory budget
+
+![The L40S split by HAMi quota into two 11 GiB replicas, 18 GiB for the image model and 3 GiB for speech; and what one replica holds inside its 11 GiB](assets/diagrams/gpu-budget.svg)
+
+*The split of the card and the inside of one replica, to scale. A paper budget.*
 
 **A paper budget, not a measurement.** No number below has been observed on a GPU. The
 split was decided by the owner on 2026-11-27 (section 10) and replaces the earlier plan

@@ -33,6 +33,10 @@ It is **not** an enterprise agent platform, and it does not build a new infrastr
 product. It is a lab: small enough to read end to end, and meant to be created and
 destroyed repeatedly.
 
+![The stack layer by layer: the project that fills each layer, in the Cloud option and in the Local option](docs/assets/diagrams/overview.svg)
+
+*The stack by layer. Solid boxes run in the Local option today; dashed ones are planned or optional and not deployed. Logos are trademarks of their owners ([sources and terms](docs/assets/logos/README.md)).*
+
 ### Two ways to run it
 
 | | **Local** | **Cloud** |
@@ -282,4 +286,7 @@ The phases are described in [`docs/roadmap.md`](docs/roadmap.md).
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
 
-The upstream projects this lab composes are distributed under their own licenses.
+The upstream projects this lab composes are distributed under their own licenses. Their
+names and logos, as shown in the diagrams, are trademarks of their respective owners and
+are used only to refer to the projects; this lab is not affiliated with or endorsed by
+them. Sources and terms: [`docs/assets/logos/README.md`](docs/assets/logos/README.md).

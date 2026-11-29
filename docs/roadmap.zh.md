@@ -1,11 +1,15 @@
 ---
 title: 路线图
-source_hash: 1263c11ba6b479f2
+source_hash: 8b9c055ce7049fb4
 ---
 
 状态：下面的阶段都还没有在真实的基础设施上开始。现有的是设计、对已固定版本的纸面检查，以及对 Local 方案的一次性可行性验证（见下面两节）。在那之后，仅就 Local 方案而言：`make provision` 到 `make verify` 可以在一台 Mac 上拉起整套栈（[`local.md`](local.md)），演示应用的第一版可以端到端运行演示的第一幕和第三幕，图像由外部提供方编辑（[`apps/demo`](../apps/demo/README.md)）。舞台摄像头工具已在 2026-11-28 取消，会场照片从手机上传。各阶段按优先级排列，不按日期。
 
 按负责人 2026-11-27 的决定，有两种部署方案：Cloud 和 Local（[`deployment-options.md`](deployment-options.md)）；有代表性的工作负载是现场照片编辑演示（[`demo.md`](demo.md)），它取代了早先的编码 agent 任务。同一天起，这个演示改为三幕，所有工具调用都经过 Agentgateway，增加了舞台摄像头和分布式链路追踪。下面的阶段除非另有说明，都指 Cloud 路径。
+
+![路线图的各个阶段：已完成的部分、P0 各阶段、P1 和 P2](assets/diagrams/roadmap.svg)
+
+*各阶段一览。实线：已完成，或在有标记处部分完成；虚线：尚未开始。（图中文字为英文。）*
 
 ## 已完成：设计与纸面兼容性检查
 

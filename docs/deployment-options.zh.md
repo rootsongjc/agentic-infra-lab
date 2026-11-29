@@ -1,6 +1,6 @@
 ---
 title: 部署方案：Local 与 Cloud
-source_hash: 121e072331a1b09f
+source_hash: ae74fe0baa333f5d
 ---
 
 状态：**设计，外加对 Local 方案的一次性可行性验证**。这里的内容都没有部署。Cloud 方案仍然是纸面上的计划（[`design.md`](design.md)）。对 Local 方案，大部分集群内的步骤和原生模型服务在负责人的 Mac Mini 上、在一台事后已删除的一次性虚拟机里跑过一次（第 9 节）。在一台机器上跑一次不算验证，其中的数字也都不是基准测试结果。从 2026-11-28 起，Local 方案由 `make provision` 到 `make verify` 拉起（[`local.md`](local.md)），演示应用的第一版在其中运行第一幕和第三幕（[`apps/demo`](../apps/demo/README.md)）；舞台摄像头工具已取消，会场照片从手机上传。下面的预算和估计值写于此前，没有按之后的情况更新。
@@ -10,6 +10,10 @@ source_hash: 121e072331a1b09f
 本文讲的是这套栈运行在哪里。运行在它上面的，是 [`demo.md`](demo.md) 里的现场照片编辑演示，自 2026-11-27 起是一场三幕的演示。第二版演示给本文带来的变化：一个 Local 可以关闭的链路追踪组件（第 2、3、8 节），台上的摄像头（第 2 节），哪几幕在 Mac Mini 上跑、怎么跑（第 2 节），内存预算（第 3 节），以及第三次本地验证（第 9 节）。
 
 ## 1. 两种方案
+
+![各部分运行在哪里：Local 是一台 Mac Mini，上面有 llama.cpp 和 OrbStack 虚拟机里的一个 K3s 节点；Cloud 是同一 VPC 中的两台 Vultr 服务器 cp-0 和 gpu-0](assets/diagrams/topology-zh.svg)
+
+*Local 与 Cloud 并排对比。Local 是今天 `make provision` 到 `make deploy` 拉起来的样子；Cloud 是设计，尚未部署。*
 
 已记录的负责人决定（2026-11-27，[`design.md`](design.md) 第 10 节）：
 

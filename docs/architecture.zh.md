@@ -1,6 +1,6 @@
 ---
 title: 架构
-source_hash: acf0f0ad690c6324
+source_hash: e48e366233d1463c
 ---
 
 状态：计划中的设计。这里描述的内容都还没有部署。本页是概览；具体方案（哪台服务器跑什么、版本、端口、安装顺序）在[`design.md`](design.md)，已固定版本的依据在 [`compatibility.md`](compatibility.md)。
@@ -40,6 +40,10 @@ source_hash: acf0f0ad690c6324
 有两小块不是上游项目：很薄的演示应用（手机页面、大屏页面、队列），以及三幕演示带来的摄像头工具（一个 MCP 工具，取一帧画面）。设计里要写的新代码只有这两块。演示应用已有第一版（[`apps/demo`](../apps/demo/README.md)）；摄像头工具已在 2026-11-28 取消，没有写。见 [`demo.md`](demo.md) 第 6 节。加上 Jaeger，整套栈也比原来多了一个组件。
 
 ## 请求路径
+
+![Cloud 设计的请求路径：手机、网关的三个监听器、演示应用与 harness、推理、执行、上下文，以及路径之外的组件](assets/diagrams/architecture-zh.svg)
+
+*Cloud 方案设计中的请求路径；其中没有任何部分已经部署。agent 的每一次模型调用和工具调用都经过 Agentgateway；记忆不经过。*
 
 ### 演示的入口
 

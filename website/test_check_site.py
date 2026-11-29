@@ -4,7 +4,9 @@
 """
 import unittest
 
-from check_site import compare
+import re
+
+from check_site import compare, search
 
 BUILT = (b"<html><body><!--email_off--><p>npm i @deepseek-ai/dsh@0.2.2-rc.1</p>"
          b"<!--/email_off--></body></html>\n")
@@ -34,6 +36,29 @@ class Compare(unittest.TestCase):
     def test_only_one_marker_removed_is_reported(self):
         served = BUILT.replace(b"<!--/email_off-->", b"")
         self.assertIn("is not what was built", compare(served, BUILT)[0])
+
+
+
+class Diagrams(unittest.TestCase):
+    """The text inside a published diagram is searched; the logos embedded in it are not."""
+
+    PATTERNS = [re.compile(p, re.IGNORECASE) for p in ("tailnet", "sk-[0-9a-f]{4}", "资源组")]
+
+    def test_a_label_is_found(self):
+        svg = '<svg><text x="1" y="2">over the tailnet</text></svg>'
+        self.assertEqual(len(search("docs/assets/diagrams/a.svg", svg, self.PATTERNS)), 1)
+
+    def test_a_label_behind_character_references_is_found(self):
+        svg = "<svg><text>&#36164;&#28304;&#32452;</text><text>tail&#110;et</text></svg>"
+        self.assertEqual(len(search("a.svg", svg, self.PATTERNS)), 2)
+
+    def test_an_embedded_logo_is_not_text(self):
+        svg = '<svg><image xlink:href="data:image/svg+xml;base64,AAtailnetAAsk-0123BB=="/><text>K3s</text></svg>'
+        self.assertEqual(search("a.svg", svg, self.PATTERNS), [])
+
+    def test_a_page_is_searched_as_it_is(self):
+        page = '<p>src="data:image/png;base64,tailnet"</p>'
+        self.assertEqual(len(search("index.html", page, self.PATTERNS)), 1)
 
 
 if __name__ == "__main__":

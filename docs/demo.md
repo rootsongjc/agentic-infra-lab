@@ -48,6 +48,16 @@ a Kubernetes GPU workload config checker from a terminal in five steps. The five
 capabilities it exercised (inference, sandboxed execution, memory, session handoff,
 concurrency) are all still exercised; section 5 maps them.
 
+**The reduced demo as built**, before the design. Act 1 and Act 3 run in the Local option:
+
+![Act 1 as built: the presenter's phone, Agentgateway, the demo application and the harness, the model on the Mac, the sandbox, the image provider with three requests at once and its fallback, the big screen](assets/diagrams/demo-act1.svg)
+
+*Act 1 as built in the Local option, in the order of a job (1 to 5). The dashed boxes at the bottom are in the design below and are not built.*
+
+![Act 3 as built: the rate limit at the gateway, the blocked egress of a sandbox, and the trace of one job](assets/diagrams/demo-act3.svg)
+
+*Act 3 as built: the gateway rejects taps over its limit, refuses a sandbox's upload, and a job is one trace. What each view of the big screen reads is on the right.*
+
 ## 1. What the audience sees
 
 **Act 1, the group photo (about 1 min 45 s).** The presenter asks the agent to look at the

@@ -1,9 +1,13 @@
 ---
 title: 运行 Local 方案
-source_hash: d0cc431cb1f97a09
+source_hash: b543dca24e96bcef
 ---
 
 本页说明如何在装有 OrbStack 的 Mac 上把 Local 方案拉起来和拆掉，各个目标做了什么，以及实际运行时观察到了什么。设计和内存预算在 [`deployment-options.md`](deployment-options.md)；本页是操作手册。
+
+![各部分运行在哪里：Local 是一台 Mac Mini，上面有 llama.cpp 和 OrbStack 虚拟机里的一个 K3s 节点；Cloud 是同一 VPC 中的两台 Vultr 服务器](assets/diagrams/topology-zh.svg)
+
+*左半边是下面这些目标拉起来的东西：模型服务是 Mac 上的一个进程，其余都在 OrbStack 虚拟机里的一个 K3s 节点上，图像由外部服务商编辑。右半边是 Cloud 的设计，用于对照。*
 
 ## 命令
 

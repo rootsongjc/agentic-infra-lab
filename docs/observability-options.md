@@ -19,6 +19,16 @@ there. Throwaway local probes were run for it and deleted afterwards; section 7 
 section 9 say exactly what ran. Nothing here has run on a GPU, on x86_64 or on the Vultr
 target.
 
+**The decided state (V1), in two pictures.** The comparison that led to it starts below.
+
+![Which components send spans to Jaeger and which are scraped by Prometheus, and who reads the two](assets/diagrams/telemetry.svg)
+
+*Where traces and metrics come from. Dashed: designed for Cloud and not deployed.*
+
+![What one job's trace contains: the job, the sandbox, the agent run with its model turns and tool calls, the image edit, and a refused egress request](assets/diagrams/one-trace.svg)
+
+*One job is one trace. Bars are not to scale.*
+
 ## 1. The problem, in four findings
 
 The stack as pull request 4 has it leaves four gaps:

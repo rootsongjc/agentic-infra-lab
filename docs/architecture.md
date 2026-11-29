@@ -68,6 +68,10 @@ before.
 
 ## Request paths
 
+![Request paths of the Cloud design: phones, the gateway's three listeners, the demo application and the harness, inference, execution, context, and what sits beside the paths](assets/diagrams/architecture.svg)
+
+*The request paths of the Cloud option as designed; nothing in it is deployed yet. Every model call and tool call of the agent goes through Agentgateway; memory does not.*
+
 ### Entry point for the demo
 
 Audience phones reach a web page served by the demo application through one public HTTPS

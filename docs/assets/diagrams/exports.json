@@ -1,0 +1,85 @@
+{
+  "architecture.drawio": {
+    "exports": {
+      "architecture-zh.svg": "f7e7218c2d846a7a2885614c041f0e1df73ed224bbf712c46f7199fb6028dc9b",
+      "architecture.svg": "1ee8d69691ede6b95b69e0adb93215159d1ee99876f1478d351a513a16fe0cf3"
+    },
+    "sha256": "53a03fe782cfa36acc34a5f87f2cf679c2a75a8d040a870593b5d9432935edbd"
+  },
+  "demo-act1.drawio": {
+    "exports": {
+      "demo-act1-zh.svg": "c1c575ac5cf4e0699c411c8894df3c8e9355023a61cb4971ef41105785d6ca05",
+      "demo-act1.svg": "b47480af322f95d65b509c87c07a27e552a8520c7049a21dda7cc1a3317bcf85"
+    },
+    "sha256": "c6e2d7fd353d7214116f4a745bb9ced1d7f540b8f19e41fb2ac5c5b17f2b075f"
+  },
+  "demo-act3.drawio": {
+    "exports": {
+      "demo-act3-zh.svg": "8987b770e7f7ff85a84f954d1d15dbf91a50a0ca701edb435fc9c4a25dd7e9a7",
+      "demo-act3.svg": "78985c9421c906ff0fbe0b5411f3935e0c70bdce43a54cc4aec9e5dbc9b813df"
+    },
+    "sha256": "073aa96d2b5daffe3df6971869107350a02ae4a25a717e2f5081d8c58d83564d"
+  },
+  "experiment-1.drawio": {
+    "exports": {
+      "experiment-1.svg": "17ddaa2a7c76057d84ac6099e177635d8bd1b9f9c5a4ef2f36ef430046c45c92"
+    },
+    "sha256": "528aee0c09be34ed4fc40d7c892001f460a4eeb4fc1ca5b857b3b3bd32a60f4d"
+  },
+  "experiment-3.drawio": {
+    "exports": {
+      "experiment-3.svg": "85efba7e4330193e415e5716f50fa25b13f06f321e0f9e1c735f739c8b319d74"
+    },
+    "sha256": "2327033b10ca7c11af1a8ab7a5289f22a648c73eb6f43be1ec422b315f6c33b6"
+  },
+  "gpu-budget.drawio": {
+    "exports": {
+      "gpu-budget.svg": "dfb6989408532d42dd70df9c5be9588735de8d66664f2ddd7120255f5e29ca0b"
+    },
+    "sha256": "dc0a7938fda0ba635c248350458898e727d7e00f79d93e67ba8bc4fe5aa056a8"
+  },
+  "install-order.drawio": {
+    "exports": {
+      "install-order.svg": "627043cc427287fa058f4c38d21f245529c3ae0a1f2554773a2e4a9988271563"
+    },
+    "sha256": "f0e2b862b57380c7e6511b287877eeaea7082ef0ed9aa99d100ee8b8937048a8"
+  },
+  "one-trace.drawio": {
+    "exports": {
+      "one-trace.svg": "92e57395f1034d2dab8d92066640367e3a090988d596d1b4abb82f0e93d60d28"
+    },
+    "sha256": "b7bd0be89e188aee14c3d19adc01bcbfc03a76b95c8613885a20ba58870093da"
+  },
+  "overview.drawio": {
+    "exports": {
+      "overview-zh.svg": "c9106d4e019c7a21de053685eafbe2176358144df0d626baebf49bf431a35f11",
+      "overview.svg": "024b3b8499b1eeec476d68ebd5a5a1574fc8243dc9a5855bd94b2ce59a9c7e91"
+    },
+    "sha256": "4b5f490b534df17a6b2d7023192cb997d2c155bc4cc95650f050a7c44f7e9965"
+  },
+  "roadmap.drawio": {
+    "exports": {
+      "roadmap.svg": "87ceaceff8e52e35e735cffd9188195bba80c569bf734ee8992c3daec4e4bc4e"
+    },
+    "sha256": "7ab280070d623d771c6267165ae2e9b5b2462e3ae5968941b46c7368121f5bf3"
+  },
+  "sandbox-runtimes.drawio": {
+    "exports": {
+      "sandbox-runtimes.svg": "bba23102324862a6abcae084c451081e5fe38803fdc75fa7ef444f1f598e36a1"
+    },
+    "sha256": "d88e5252b8775e9357191531efb7ac8bcf1a5910a91c9040fff537cfe42b7f6f"
+  },
+  "telemetry.drawio": {
+    "exports": {
+      "telemetry.svg": "241f538725a5a3ce53eb16ff6883554d8e41628cf29b17e6f542832097aea2f9"
+    },
+    "sha256": "d4bf968fee45e24aac990de78071709ddf803f2cb9d2fc9b4a89029ebdfcced2"
+  },
+  "topology.drawio": {
+    "exports": {
+      "topology-zh.svg": "17af35fdb3f3b01c3292fc620fac5722f0a8c0ce40f51e275f78a40531558b10",
+      "topology.svg": "35660ec2b62269f2f83885a801055cba3024ed8064dcd9e18cab4a8c655cd2f5"
+    },
+    "sha256": "6c02ad9c08d52438d984dde02f58a3c01ef06cb5673d2493300233f7bac89694"
+  }
+}

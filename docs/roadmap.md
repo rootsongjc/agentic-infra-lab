@@ -16,6 +16,10 @@ task. Since the same day that demo is a show in three acts, with every tool call
 Agentgateway, a stage camera and distributed tracing. The phases below are the Cloud
 path unless they say otherwise.
 
+![The phases of the roadmap: what is done, the P0 phases, P1 and P2](assets/diagrams/roadmap.svg)
+
+*The phases at a glance. Solid: done, or partly done where tagged; dashed: not started.*
+
 ## Done: design and paper compatibility check
 
 - A concrete plan: [`design.md`](design.md).

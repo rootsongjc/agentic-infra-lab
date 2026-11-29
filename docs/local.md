@@ -4,6 +4,10 @@ How to bring the Local option up and down on a Mac with OrbStack, what the targe
 and what was observed when they were run. The design and the memory budget are in
 [`deployment-options.md`](deployment-options.md); this page is the operating manual.
 
+![Where things run: Local, a Mac Mini with llama.cpp and one K3s node in an OrbStack machine; Cloud, two Vultr servers in one VPC](assets/diagrams/topology.svg)
+
+*The left half is what the targets below bring up: the model server as a process on the Mac, everything else on one K3s node in an OrbStack machine, the image edited by an external provider. The right half is the Cloud design, for comparison.*
+
 ## Commands
 
 ```sh

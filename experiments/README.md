@@ -78,6 +78,10 @@ involved, "simulated"; it is never reported next to Cloud numbers as if comparab
 
 ## 1. GPU Sharing & Inference Routing
 
+![The set-up of experiment 1: a load script, Agentgateway, the llm-d EPP, two vLLM replicas and the image model on one L40S split by HAMi, with the three things that are varied](../docs/assets/diagrams/experiment-1.svg)
+
+*The set-up, with what is varied marked. Planned; not run.*
+
 **Research question.** What does splitting one GPU between two vLLM replicas with HAMi
 cost or gain compared with one unsplit replica, and does llm-d EPP cache-aware routing
 improve latency over round-robin when several agents share the replicas?
@@ -183,6 +187,10 @@ Notes:
   the vLLM view. The size of that difference is itself of interest.
 
 ## 2. Secure Agent Execution
+
+![The three runtimes a sandbox pod can have, runc, gVisor and Kata Containers, under OpenSandbox, and the two ways out of a sandbox](../docs/assets/diagrams/sandbox-runtimes.svg)
+
+*The three arms of the experiment are the three runtimes in the middle; the egress check uses the path at the bottom.*
 
 **Research question.** What does each selectable sandbox runtime (runc, gVisor, Kata
 Containers) cost in start-up time and resources when it runs agent-generated code in an
@@ -306,6 +314,10 @@ OpenSandbox's per-sandbox egress sidecar is not used, because it does not work u
 gVisor.
 
 ## 3. Context Continuity
+
+![The set-up of experiment 3: session 1 stores its turn in PowerContext, session 2 starts empty and retrieves it](../docs/assets/diagrams/experiment-3.svg)
+
+*The set-up. Planned; PowerContext is not deployed yet.*
 
 **Research question.** Does PowerContext let an agent continue a task in a new session,
 and what does it change in token usage and turns to completion?

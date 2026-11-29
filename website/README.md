@@ -11,6 +11,8 @@ make docs DOCS_AUDIENCE=internal   # every document as it is, for reading on thi
 make docs-serve                    # http://127.0.0.1:8000, rebuilt on change
 make docs-i18n                     # which pages have a Chinese translation, which are stale
 make docs-publish                  # PUBLISHES the public build of main; see "Publishing"
+make diagrams                      # re-export the draw.io diagrams that changed; see "Diagrams"
+make diagrams-check                # every diagram has an up-to-date export (CI runs it)
 ```
 
 Both install into a virtualenv under the git-ignored `.out/`; nothing is installed
@@ -28,6 +30,7 @@ system-wide.
 | [`fetch-mermaid.sh`](fetch-mermaid.sh) | Fetches the pinned Mermaid bundle, checked against its sha512 |
 | [`i18n_status.py`](i18n_status.py) | `make docs-i18n`: which pages are translated, and which translations are behind their source |
 | [`publish.sh`](publish.sh), [`check_site.py`](check_site.py) | `make docs-publish`, and the search of the built and of the live site that it runs |
+| [`../hack/diagrams.py`](../hack/diagrams.py) | `make diagrams` and `make diagrams-check`: the draw.io diagrams and their exports |
 | [`test_check_site.py`](test_check_site.py) | Unit tests of what that search allows for: `cd website && ../.out/docs-venv/bin/python -m unittest` |
 
 **One source of truth.** No document was moved or copied. MkDocs wants all pages under
@@ -38,7 +41,8 @@ as `../apps/demo/README.md` means the same on GitHub and on the site, and MkDocs
 it. The alternatives were worse: a plugin that pulls files in from outside `docs_dir`
 gives them new paths and breaks their relative links; copies drift.
 
-**What is published.** Only Markdown pages and `content/stylesheets/`. The links lead into
+**What is published.** Only Markdown pages, `content/stylesheets/` and the exported
+diagrams (`docs/assets/diagrams/*.svg`; not their draw.io sources, not the logo files). The links lead into
 the source tree, and the hook removes everything else, so no script, manifest or
 application file reaches the site. Every Markdown file must be in the navigation
 (`mkdocs.yml`); one that is not fails the build.
@@ -49,9 +53,11 @@ an internal build, and plain text in a public one, because the repository is pri
 A link to something that does not exist, or to a missing anchor, fails the build. Heading
 anchors follow GitHub's rules, so `page.md#anchor` works in both places.
 
-**Diagrams.** Mermaid is served by the site itself, pinned, and only on pages that have a
+**Mermaid.** Mermaid is served by the site itself, pinned, and only on pages that have a
 diagram; the theme's default is to load an unpinned copy from a CDN in the reader's
-browser. Large diagrams keep a readable size and scroll sideways.
+browser. Large diagrams keep a readable size and scroll sideways. The sequence diagrams
+and the dependency graph of the install order are Mermaid; the architecture and flow
+diagrams are drawn with draw.io ("Diagrams" below).
 
 **Dependencies.** `requirements.txt` is compiled from `requirements.in`; after editing
 the latter:
@@ -63,6 +69,69 @@ uv pip compile website/requirements.in --universal --python-version 3.12 \
 
 The file must not name a package index: pip on a developer's machine may be set to a
 mirror, and the hashes make that safe.
+
+## Diagrams
+
+The architecture and flow diagrams are drawn with [draw.io](https://www.drawio.com).
+Source and export lie side by side in [`../docs/assets/diagrams/`](../docs/assets/diagrams/):
+`name.drawio` is what is edited, `name.svg` is what the documents show, on GitHub and on
+the site. The exports are committed, so neither CI nor a reader needs draw.io.
+
+| Diagram | Shown in | Chinese labels |
+| --- | --- | --- |
+| `overview` | `README.md` | `overview-zh.svg` |
+| `architecture` | `docs/architecture.md` | `architecture-zh.svg` |
+| `demo-act1`, `demo-act3` | `docs/demo.md`, `apps/demo/README.md` | `demo-act1-zh.svg`, `demo-act3-zh.svg` |
+| `topology` | `docs/deployment-options.md`, `docs/local.md` | `topology-zh.svg` |
+| `sandbox-runtimes` | `docs/sandbox-options.md`, `experiments/README.md` | The English image |
+| `telemetry`, `one-trace` | `docs/observability-options.md` | The English image |
+| `install-order`, `gpu-budget` | `docs/design.md` | The English image |
+| `experiment-1`, `experiment-3` | `experiments/README.md` | The English image |
+| `roadmap` | `docs/roadmap.md` | The English image |
+
+**To change a diagram:** open `name.drawio` in draw.io desktop, edit, save, then
+
+```sh
+make diagrams          # exports what changed and updates exports.json
+```
+
+and commit the `.drawio`, the `.svg` and `exports.json` together. Look at the SVG before
+committing: in a browser, at the width of a page and of a phone.
+
+- **A page of the file is a language.** A file with the pages `en` and `zh` gives
+  `name.svg` and `name-zh.svg`. The pages are separate drawings: a change of layout has
+  to be made in both. (`name.zh.svg` is not used: the site's language plugin would take
+  it for a translation of `name.svg` and drop one of the two.)
+- **Labels are plain text** (`html=0` in the cell's style; "Formatted text" off in
+  draw.io's Text panel). An HTML label is exported as a `foreignObject`, which GitHub's
+  and other SVG renderers do not draw and which the search below would not read; the
+  check refuses it. Line breaks are typed, there is no automatic wrapping.
+- **The background is part of the drawing**: a light, locked rectangle behind
+  everything. An exported diagram is therefore the same picture in the site's light and
+  dark theme and on GitHub; nothing in it follows the reader's theme.
+- **Logos** are embedded in the file as images, from
+  [`../docs/assets/logos/`](../docs/assets/logos/README.md), which records each one's
+  source and terms. To use another: Arrange, Insert, Image in draw.io, with the file
+  from that directory. Never redraw or recolour one.
+- **What the lines mean** is the same everywhere: a solid outline is built and runs; a
+  dashed one is planned, optional or not deployed, and says so; the one accent colour
+  marks the gateway or the path under discussion.
+
+**Exports do not churn.** [`exports.json`](../docs/assets/diagrams/exports.json) holds
+the sha256 of each source and of each export made from it. `make diagrams` leaves a
+diagram alone whose source has the recorded hash, so a newer draw.io, which may write
+the same picture with other bytes, changes nothing until a diagram is edited
+(`make diagrams DIAGRAMS_ARGS=--force` re-exports all). With the same draw.io (29.0.3)
+two exports of one source are byte for byte the same. `make diagrams-check`, which CI
+runs, needs no draw.io: it fails when a source was edited and not re-exported, when an
+export is missing or was changed by hand, or when an export holds an HTML label or a
+reference to a file outside itself.
+
+**The public build treats a diagram as text.** The `forbidden` patterns of
+[`public.yml`](public.yml) are searched in the labels of every published SVG as well,
+by the build and by [`check_site.py`](check_site.py); the logos embedded in it are
+left out of that search, being images. A diagram that is useful only in a page that is
+not published must not lie in `docs/assets/diagrams/`: everything there is published.
 
 ## Chinese and English
 
@@ -111,7 +180,9 @@ it, and (for a file outside `docs/` and the other linked directories, such as
 **What is translated.** Every published page has a `page.zh.md`. In
 `docs/compatibility.zh.md` only the headings and the text between the tables are
 Chinese: its 452 rows are the English ones, unchanged, because the other pages cite
-their IDs and status names; a note at the top of the page says so. A heading that rows
+their IDs and status names; a note at the top of the page says so. The overview, the
+architecture, the two demo diagrams and the topology have Chinese-labelled versions;
+the other diagrams are shown with their English labels, and their captions say so. A heading that rows
 or other pages link to by its English anchor keeps it, as in
 `## Unknown 列表 { #unknowns }`. Diagrams, code blocks and quoted screen texts stay as
 they are in the source.
@@ -146,7 +217,7 @@ United States". Everything else is left as written and handled by the public bui
 | `drop_rows` | A table row is removed | Three rows of "Recorded decisions" in `docs/design.md`: the demo runs from the Mac at home; access is Tailscale only; where the key is kept on the owner's machine |
 | `replace` | Wording is replaced | Whose account pays; what the owner's accounts were charged; "price does not matter"; where the keys are on his Mac; the Tailscale plan; the group photo |
 | `repository_links: false` | Links into the private repository, and the one in the header, become plain text | All pages |
-| `forbidden` | The finished site is searched; one hit fails the build and removes the site | Patterns for every kind above, plus home-directory paths, e-mail addresses and the shapes of provider keys |
+| `forbidden` | The finished site is searched, the text inside its diagrams included; one hit fails the build and removes the site | Patterns for every kind above, plus home-directory paths, e-mail addresses and the shapes of provider keys |
 
 A `replace` or `drop_rows` rule that no longer matches anything fails the build, so the
 lists cannot go stale unnoticed; a new sentence of a kind already ruled out is caught by
