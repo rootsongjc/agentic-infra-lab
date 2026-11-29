@@ -48,20 +48,23 @@ fi
 
 echo "== uploading to the Pages project $PROJECT"
 if command -v wrangler >/dev/null 2>&1; then wrangler=(wrangler); else wrangler=(npx --yes wrangler@4.169.1); fi
-out="$(mktemp)"; trap 'rm -f "$out"' EXIT
 "${wrangler[@]}" pages deploy "$src/.out/site" --project-name="$PROJECT" --branch=main \
   --commit-hash="$sha" --commit-message="docs: main at ${sha:0:7}" --commit-dirty=true
 
-# The production addresses take some seconds to serve the new deployment.
+# The production addresses take some seconds to serve the new deployment, the custom
+# domain longer than the pages.dev one. Each try is bounded (check_site.py) and shown.
 echo "== searching the live site"
 live=(--live "$PAGES_URL")
 [ "${DOCS_CHECK_SITE_URL:-yes}" = "yes" ] && live+=(--live "$SITE_URL")
-for attempt in 1 2 3 4 5 6; do
-  sleep 10
-  if "${check[@]}" "${live[@]}" >"$out" 2>&1; then
-    cat "$out"; echo "published: main at $sha"; exit 0
+tries=5
+for attempt in $(seq 1 $tries); do
+  sleep 15
+  echo "-- try $attempt of $tries"
+  if "${check[@]}" "${live[@]}" --time-limit 120; then
+    echo "published: main at $sha"; exit 0
   fi
 done
-cat "$out" >&2
-echo "error: the live site is not, or not yet, what was built. Look at it now." >&2
+echo "error: after $tries tries the live site is not what was built: see the pages and the" >&2
+echo "       differences above. An old deployment still being served shows as a page of another" >&2
+echo "       size; something added on the way shows in the first differing bytes." >&2
 exit 1

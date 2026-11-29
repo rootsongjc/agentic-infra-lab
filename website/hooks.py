@@ -301,6 +301,10 @@ _MERMAID_MIN_WIDTH = """
 
 def on_post_page(output, page, config):
     """Pages with a diagram load the site's own Mermaid, before the theme looks for one."""
+    # The home page of another language is not "the homepage" to the theme, which then
+    # writes the site's name twice into the title.
+    name = config.site_name
+    output = output.replace(f"<title>{name} - {name}</title>", f"<title>{name}</title>", 1)
     if not _state["mermaid"] or 'class="mermaid"' not in output:
         return output
     src = posixpath.relpath(MERMAID_URI, posixpath.dirname(page.file.dest_uri) or ".")
@@ -311,11 +315,26 @@ def on_post_page(output, page, config):
     return output
 
 
+def _language_sitemaps(site: Path) -> None:
+    """The theme's language switch asks for /<language>/sitemap.xml; there is one sitemap, at the root."""
+    root = site / "sitemap.xml"
+    if not root.is_file():
+        return
+    text = root.read_text(encoding="utf-8")
+    head, urls = text[:text.index("<url>")], re.findall(r"<url>.*?</url>", text, re.DOTALL)
+    for directory in sorted(d for d in site.iterdir() if d.is_dir() and (d / "index.html").is_file()
+                            and re.fullmatch(r"[a-z]{2}(-[A-Za-z]+)?", d.name)):
+        own = [u for u in urls if re.search(rf"<loc>(https?://[^/]+/)?{directory.name}/", u)]
+        (directory / "sitemap.xml").write_text(
+            head + "\n    ".join(own) + "\n</urlset>\n", encoding="utf-8")
+
+
 @event_priority(-100)  # after the i18n plugin, whose post-build step builds the other languages
 def on_post_build(config):
     _state["depth"] -= 1
     if _state["depth"] > 0:
         return  # an inner build, of one more language; the checks follow the last one
+    _language_sitemaps(Path(config.site_dir))
     if _state["fallbacks"]:
         # Those pages are copies of the English ones: the search would find everything twice.
         index = Path(config.site_dir) / "search" / "search_index.json"
