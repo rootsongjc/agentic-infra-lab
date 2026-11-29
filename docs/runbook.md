@@ -14,29 +14,70 @@ the owner has to do".
 
 | | What the room sees | What the presenter does | Observed on the Mac Mini |
 | --- | --- | --- | --- |
-| Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook, over Tailscale | Check: about 3 s; with `--job`, 25 s (on the Mac itself) |
-| Act 1 | A clock, the job's steps as they happen, then the room photo beside the edited one | His phone: take the room photo, then "Start:" with the theme he chooses | "Start" to picture, with a sandbox and a runtime standing ready (2026-11-29, synthetic group pictures): **with Azure, the default, 25 to 28 s**; with Bailian 8 to 12 s (`AIL_IMAGE_BACKEND=dashscope`). About 8 s more when nothing stood ready |
+| Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook, over Tailscale | Check: about 3 s; with `--job`, 29 to 35 s with Azure (on the Mac itself) |
+| Act 1 | A clock that runs throughout, the job's steps as they happen, the room photo from about 5 s, a line counting how long the image model has worked, then the edited photo beside it | His phone: take the room photo, then "Start:" with the theme he chooses. During the wait: talk through the steps, or key `4` for the trace filling in and `2` back | **25 to 28 s from "Start" to the picture with Azure** (2026-11-29, synthetic group pictures, a sandbox and a runtime standing ready; 29 and 35 s in the two checks later that day). About 8 s more when nothing stood ready |
 | Act 3 a | Passed and rejected counters | Screen key `3`; his phone: "Send 200 taps at once" | 200 requests at once: 40 passed, 160 answered 429 |
 | Act 3 b | The command, the gateway's `403`, its counter going up, a second attempt around the proxy that gets no connection, the receiver at 0 | Phone: "Start the egress drill" | Refused at once; the attempt around the proxy gives up after 4 s; counter on screen after the next scrape, at most about 5 s |
-| Act 3 c | A waterfall of the last job | Screen key `4` (`d` shows the drill's trace, `j` the job's) | 13 rows out of the trace's 41 spans |
+| Act 3 c | A waterfall of the last job | Screen key `4` (`d` shows the drill's trace, `j` the job's) | 16 rows for a job with an 18 s image step (seen against a stand-in): the image model's long bar, and the agent asking for the last step three times |
 
 Cut, and said on a slide instead: audience concurrency (Act 2), the audience's vote and
 taps (owner decision, 2026-11-29: no audience phones), GPU sharing, memory.
 The stage camera is dropped: the Mac with the cluster is not in the room. The room photo
 comes from the presenter's phone, which is the camera fallback the design already had.
 
-**What the picture is.** The image step is Azure's `gpt-image-2.5-flare` (owner,
-2026-11-29, replacing Alibaba Model Studio, which stays as the second provider): it
-edits the room photo itself, so the room sees itself, changed as
-the theme asks. The screen shows the photo beside the result and labels the result
-"AI-edited". **Without a key the image step is a stub**, and the screen and the picture
-both say that. The provider was run on 2026-11-29 with pictures without people: it
-answers in 4 to 5 s, and a style theme keeps the picture while the "everyone" themes
-invented people where there were none; with a real group photo it has not been tried,
-and that rehearsal is the owner's
+**The provider for the show is Azure** (owner, 2026-11-29): `gpt-image-2.5-flare` on
+his company's account. It edits the room photo itself, so the room sees itself, changed
+as the theme asks, and it kept every one of eight synthetic people recognisable in every
+test. **The aim of a job under 10 seconds is knowingly given up for it:** Azure answers
+in 16 to 27 s, so Act 1 is a wait of about 26 s, shown as what it is. Alibaba Model
+Studio (Bailian) stays behind it: when Azure refuses the photo or fails, Bailian edits
+it instead and the screen says so (that stays on; it costs the owner 0.2 yuan a time).
+If the owner changes his mind, Bailian for the whole show is one line,
+`AIL_IMAGE_BACKEND=dashscope` in `.env.local`, and `make deploy PROFILE=local`: 8 to 12 s
+a job. **Without credentials the image step is a stub**, and the screen and the picture
+both say that. Neither provider has seen a real group photo: that rehearsal is the
+owner's
 ([`../apps/demo/README.md`](../apps/demo/README.md), "The image step"). Zhipu was chosen
 for a few hours before that and set aside, because its image API takes no input image
 and so cannot edit a photo; its backend stays in the code as an option that is not used.
+
+## The eight minutes
+
+A plan, not a measurement: only the job's 25 to 28 s and the check times were measured.
+Rehearse it with a stopwatch.
+
+| Minute | What happens | Note |
+| --- | --- | --- |
+| 0:00 | Screen key `2`. The room photo from the phone | Upload: a second or two on the Mac itself; over Tailscale not measured |
+| 0:30 | Name the theme, press "Start" | Leave a few seconds after the upload: `ready` must be true |
+| 0:30 to 1:00 | **The wait, about 26 s** | See below |
+| 1:00 | The edited photo beside the room photo; the clock turns green | Read out the prompt: the agent's short sentence, and what the application added to keep the people |
+| 1:30 | Optional second theme | 15 s for a sandbox to stand ready, then another 26 s: about a minute in all. Skip it if the first took long |
+| 2:30 | Act 3 a: key `3`, "Send 200 taps at once" | Counters update with the next scrape, up to 5 s |
+| 3:30 | Act 3 b: "Start the egress drill" | About 5 s, then up to 10 s for the counter |
+| 4:30 | Act 3 c: key `4`, the trace of the job | `d` for the drill's trace |
+| 5:30 | Done; two and a half minutes in hand | For a slow job, a refusal, or a second theme |
+
+**What to do during the wait.** The screen is not idle, and nothing on it pretends:
+
+- 0 to 5 s: the steps appear one by one with their times: the sandbox that stood ready,
+  the agent calling `normalize`, the agent writing its prompt and calling the image model.
+  Say what each is: "this is the agent, a 4B model on this Mac, choosing its tool".
+- From about 5 s: the room photo is on the left, and a line counts: "image model (azure)
+  is editing the photo, beside the agent: 7.2 s so far". Under the photo: "Nothing is
+  shown until it is done." Say where the time goes: the picture is being made in a data
+  centre on the other side of the world.
+- From about 7 s the agent asks the sandbox for the last step, is told the image model is
+  still working, and asks again every 9 s; the line says so. That is the agent loop
+  itself, visible: say so.
+- **Or press `4`:** the trace view shows the running job and fills in every second: each
+  model call and tool call through the gateway as it ends, and one growing green bar,
+  "image backend: azure (still running)". Press `2` again by about 20 s on the clock, or
+  the picture arrives while the trace is up (then press `2`).
+- The clock runs the whole time and stops at the picture.
+
+Streaming partial pictures from Azure was tried and does not help: see
+[`../apps/demo/README.md`](../apps/demo/README.md), "Azure".
 
 ## Reaching it from the venue
 
@@ -184,7 +225,7 @@ Decide by the check, not by hope. Switch, and say that it is a recording, when:
 - 30 minutes before: `preshow.sh --job` ends with `NO-GO` twice, ten minutes apart, on
   both the venue network and a hotspot. There is no other path to fall back to.
 - 5 minutes before: `preshow.sh` (without `--job`) ends with `NO-GO`.
-- During Act 1: the job has not finished after 90 seconds (with Azure a normal job is 25 to 28 s) (set this again once the
+- During Act 1: the job has not finished after 90 seconds (with Azure a normal job is 25 to 35 s) (set this again once the
   provider's real timing is known), or has failed twice.
 - At any time: the big screen stops updating and a reload does not bring it back.
 
@@ -273,6 +314,14 @@ in 49.5 s (nothing stood ready, and the application ran the last step);
 before, Bailian edited it, 27 s (the check now reports that as a warning); 200 taps: 40
 passed, 160 answered 429; the egress drill refused, the direct attempt blocked. While
 this ran, other work on the Mac stalled the cluster three times for some minutes.
+
+Last on 2026-11-29, after the owner chose Azure for the show (3 Azure requests, the
+synthetic adults-only picture, everything else against a stand-in): `make verify` 12
+passed, 2 skipped, its job 29 s, edited by Azure; `hack/preshow.sh --job`: `GO`, its job
+35 s, edited by Azure; no fallback to Bailian. Against the stand-in (18 s delay): four
+jobs in 25 to 27 s, one of them through `hack/preshow.sh --job`, with `AIL_AZURE_IMAGE_QUALITY=medium` reaching the request, and the
+screen and the live trace photographed in the middle of a job. Not re-run then: the
+rate-limit burst and the egress drill.
 
 Not run: a photo of real people; any image provider other than Alibaba Model Studio; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
 provider; a photo of people; a full show from start to end in one go; the recorded run.
