@@ -48,6 +48,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import time
 
 import httpx
 
@@ -154,59 +155,116 @@ class AzureBackend(_Http):
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
         super().__init__(settings, transport)
         self._kept: httpx.AsyncClient | None = None
-        self.timing: dict[str, int] = {}   # of the last edit, in ms: sent, first_byte, download
+        self.timing: dict[str, int] = {}   # of the last edit's winning request, in ms: first_byte, download
+        self.copies: list[dict] = []       # of the last edit: what became of each request of the race
 
     def _keep(self) -> httpx.AsyncClient:
         if self._kept is None or self._kept.is_closed:
             self._kept = httpx.AsyncClient(timeout=self.timeout, transport=self._transport, trust_env=False,
-                                           limits=httpx.Limits(max_keepalive_connections=2, keepalive_expiry=self.KEEP_ALIVE))
+                                           limits=httpx.Limits(max_keepalive_connections=self.settings.azure_race + 1,
+                                                               keepalive_expiry=self.KEEP_ALIVE))
         return self._kept
 
     async def warm(self) -> None:
-        """Opens the connection with a request that is not billed (the list of models)."""
+        """Opens the connections, one for each request of the race, with requests that are
+        not billed (the list of models)."""
+        async def one() -> None:
+            try:
+                await self._keep().get(self.settings.azure_endpoint + "/openai/v1/models",
+                                       headers={"api-key": self.settings.azure_key}, timeout=8.0)
+            except httpx.HTTPError:
+                pass   # the edit opens its own connection then
+        await asyncio.gather(*(one() for _ in range(self.settings.azure_race)))
+
+    async def _one(self, record: dict, image: bytes, data: dict, tries: int) -> bytes:
+        """One request. Returns the picture or raises BackendError; `record` says what became of it."""
+        conf = self.settings
+        url = conf.azure_endpoint + "/openai/v1/images/edits"
+        client, status, raw = self._keep(), 0, b""
+        record["start_ns"] = time.time_ns()
         try:
-            await self._keep().get(self.settings.azure_endpoint + "/openai/v1/models",
-                                   headers={"api-key": self.settings.azure_key}, timeout=8.0)
-        except httpx.HTTPError:
-            pass   # the edit opens its own connection then
+            for attempt in range(1, tries + 1):
+                started = time.monotonic()
+                try:
+                    async with client.stream("POST", url, data=data, files={"image": ("photo.jpg", image, "image/jpeg")},
+                                             headers={"api-key": conf.azure_key}) as response:
+                        first = time.monotonic()
+                        status, raw = response.status_code, await response.aread()
+                    record["first_byte"], record["download"] = int((first - started) * 1000), int((time.monotonic() - first) * 1000)
+                    break
+                except httpx.TransportError as exc:
+                    # Seen from this Mac: the connection dropped with no answer, 2 times in 13.
+                    # Whether a dropped request was billed is not known.
+                    if attempt == tries:
+                        record["outcome"] = "dropped"
+                        raise BackendError("no answer from the image provider" + (", twice" if tries > 1 else "")
+                                           + f": {type(exc).__name__}") from exc
+            try:
+                body = json.loads(raw)
+            except ValueError as exc:
+                record["outcome"] = "failed"
+                raise BackendError(f"image provider answered HTTP {status} without JSON") from exc
+            if status >= 400:
+                error = body.get("error") or {}
+                if error.get("code") == "moderation_blocked":
+                    stage = (error.get("moderation_details") or {}).get("moderation_stage", "?")
+                    record["outcome"] = "refused"
+                    raise BackendError(f"the picture was refused by the provider's safety system (stage: {stage})")
+                record["outcome"] = "failed"
+                raise BackendError(f"image provider answered HTTP {status}: "
+                                   f"{error.get('code', '')} {str(error.get('message', ''))[:160]}")
+            try:
+                picture = base64.b64decode(body["data"][0]["b64_json"])
+            except (KeyError, IndexError, TypeError) as exc:
+                record["outcome"] = "failed"
+                raise BackendError("image provider returned no image") from exc
+            record["outcome"] = "picture"
+            return picture
+        except asyncio.CancelledError:
+            record["outcome"] = "cancelled"
+            raise
+        except BackendError as exc:
+            record["error"] = str(exc)
+            raise
+        finally:
+            record["end_ns"] = time.time_ns()
+            record["ms"] = (record["end_ns"] - record["start_ns"]) // 1_000_000
 
     async def edit(self, image: bytes, prompt: str) -> bytes:
-        import time
-
+        """Sends `azure_race` identical requests at once and returns the first picture. A
+        request that is refused or dropped does not matter while another is still under way;
+        the edit fails only when all of them have. `copies` says what became of each."""
         conf = self.settings
         data = {"model": conf.azure_deployment, "prompt": prompt, "n": "1",
                 "size": azure_size(image, conf.image_pixels), "quality": conf.azure_quality, "output_format": "jpeg"}
-        url = conf.azure_endpoint + "/openai/v1/images/edits"
-        client, status, raw = self._keep(), 0, b""
-        for attempt in (1, 2):
-            started = time.monotonic()
-            try:
-                async with client.stream("POST", url, data=data, files={"image": ("photo.jpg", image, "image/jpeg")},
-                                         headers={"api-key": conf.azure_key}) as response:
-                    first = time.monotonic()
-                    status, raw = response.status_code, await response.aread()
-                self.timing = {"first_byte": int((first - started) * 1000), "download": int((time.monotonic() - first) * 1000)}
-                break
-            except httpx.TransportError as exc:
-                # Seen from this Mac: the connection dropped with no answer, 2 times in 13.
-                # One more try; whether the dropped request was billed is not known.
-                if attempt == 2:
-                    raise BackendError(f"no answer from the image provider, twice: {type(exc).__name__}") from exc
+        race = conf.azure_race
+        self.copies = [{"n": n, "outcome": "running", "won": False} for n in range(1, race + 1)]
+        # Alone, a dropped request is sent once more; in a race the other requests are the second try.
+        tasks = {asyncio.create_task(self._one(record, image, data, tries=2 if race == 1 else 1)): record
+                 for record in self.copies}
+        pending = set(tasks)
         try:
-            body = json.loads(raw)
-        except ValueError as exc:
-            raise BackendError(f"image provider answered HTTP {status} without JSON") from exc
-        if status >= 400:
-            error = body.get("error") or {}
-            if error.get("code") == "moderation_blocked":
-                stage = (error.get("moderation_details") or {}).get("moderation_stage", "?")
-                raise BackendError(f"the picture was refused by the provider's safety system (stage: {stage})")
-            raise BackendError(f"image provider answered HTTP {status}: "
-                               f"{error.get('code', '')} {str(error.get('message', ''))[:160]}")
-        try:
-            return base64.b64decode(body["data"][0]["b64_json"])
-        except (KeyError, IndexError, TypeError) as exc:
-            raise BackendError("image provider returned no image") from exc
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                # Two answers in the same instant: the lower number is used, the other is said to have answered too.
+                for task in sorted(done, key=lambda t: tasks[t]["n"]):
+                    if task.exception() is None:
+                        record = tasks[task]
+                        record["won"] = True
+                        self.timing = {"first_byte": record["first_byte"], "download": record["download"]}
+                        return task.result()
+            failed = [record for record in self.copies if record.get("error")]
+            first = next((r for r in failed if r["outcome"] == "refused"), failed[0])
+            if race == 1:
+                raise BackendError(first["error"])
+            counts = ", ".join(f"{sum(r['outcome'] == o for r in failed)} {o}" for o in ("refused", "dropped", "failed")
+                               if any(r["outcome"] == o for r in failed))
+            raise BackendError(f"all {race} requests failed ({counts}): {first['error']}")
+        finally:
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
 
 
 def dashscope_size(image: bytes, pixels: int) -> str:

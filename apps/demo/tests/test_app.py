@@ -260,7 +260,7 @@ def test_candidate_adapters_send_what_the_official_references_ask_for(tmp_path):
     assert ark_size(jpeg((1536, 864))) == "1536x864"             # already large enough: unchanged
 
 
-AZURE = dict(azure_endpoint="https://res.invalid", azure_deployment="my-image", azure_key="AZ-KEY-1")
+AZURE = dict(azure_endpoint="https://res.invalid", azure_deployment="my-image", azure_key="AZ-KEY-1", azure_race=1)
 
 
 def test_azure_sends_the_documented_edit_request_and_reports_a_refusal(tmp_path):
@@ -303,6 +303,42 @@ def test_azure_sends_the_documented_edit_request_and_reports_a_refusal(tmp_path)
     assert len(calls) == 2
 
 
+def test_azure_race_uses_the_first_picture_and_fails_only_when_every_request_has(tmp_path):
+    """Three identical requests: one refused, one dropped, one answers; then two answer; then none."""
+    refusal = httpx.Response(400, json={"error": {"code": "moderation_blocked", "message": "no",
+                                                  "moderation_details": {"moderation_stage": "output"}}})
+    picture = lambda name: httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(name).decode()}]})
+
+    def backend(plan):
+        calls = iter(plan)
+
+        async def answer(request: httpx.Request) -> httpx.Response:
+            delay, what = next(calls)
+            await asyncio.sleep(delay)
+            if what == "drop":
+                raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+            return what
+
+        return adapters.AzureBackend(settings(tmp_path, **{**AZURE, "azure_race": 3}), transport=httpx.MockTransport(answer))
+
+    def outcomes(made):
+        return [("used" if copy["won"] else copy["outcome"]) for copy in made.copies]
+
+    photo = jpeg((640, 480))
+    one = backend([(0.0, refusal), (0.01, "drop"), (0.05, picture(b"THIRD"))])
+    assert asyncio.run(one.edit(photo, "fly")) == b"THIRD"
+    assert outcomes(one) == ["refused", "dropped", "used"]
+
+    two = backend([(0.2, picture(b"SLOW")), (0.01, picture(b"QUICK")), (0.2, picture(b"SLOW"))])
+    assert asyncio.run(two.edit(photo, "fly")) == b"QUICK"
+    assert outcomes(two) == ["cancelled", "used", "cancelled"]
+
+    none = backend([(0.0, refusal), (0.0, "drop"), (0.01, refusal)])
+    with pytest.raises(BackendError, match=r"all 3 requests failed .2 refused, 1 dropped.: the picture was refused"):
+        asyncio.run(none.edit(photo, "fly"))
+    assert outcomes(none) == ["refused", "dropped", "refused"] and all("ms" in copy for copy in none.copies)
+
+
 def test_azure_opens_its_connection_ahead_and_times_the_edit(tmp_path):
     seen = []
 
@@ -322,7 +358,7 @@ def test_azure_opens_its_connection_ahead_and_times_the_edit(tmp_path):
         return edited
 
     assert asyncio.run(job()) == b"EDITED"
-    assert seen == [("GET", "/openai/v1/models"), ("POST", "/openai/v1/images/edits")]
+    assert seen == [("GET", "/openai/v1/models"), ("POST", "/openai/v1/images/edits")]   # race of 1: one of each
     assert set(backend.timing) == {"first_byte", "download"}
 
 

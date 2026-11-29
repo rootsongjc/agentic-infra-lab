@@ -397,6 +397,7 @@ class Worker:
         # The edit runs on while the agent makes its next call. The last sandbox step
         # (finish) waits for the edited picture, so the order of the three steps holds.
         job.edit_at, job.edit_started_ns = int((time.monotonic() - job.started) * 1000), telemetry.now_ns()
+        job.raced = getattr(getattr(self.backend, "settings", None), "azure_race", 1) if self.backend.name == "azure" else 1
         job.edit_task = asyncio.create_task(self._edit(job, box, source, prompt))
         self.state.publish()
         return {"ok": True, "status": "editing started, NOT finished yet",
@@ -417,7 +418,10 @@ class Worker:
                 edited, info = await self.backend.edit_detailed(source, full)
             else:
                 try:
-                    edited = await self.backend.edit(source, full)
+                    try:
+                        edited = await self.backend.edit(source, full)
+                    finally:
+                        self._race_report(job, span)
                 except Exception as exc:
                     second = getattr(self.backend, "fallback", None)
                     if second is None:
@@ -432,12 +436,7 @@ class Worker:
             job.timings["image_model"] = int((time.monotonic() - started) * 1000)
             span["end_ns"] = telemetry.now_ns()
             phases = getattr(self.backend, "timing", None) if job.backend == self.backend.name else None
-            if phases:   # where the provider's time went: its own work, then the picture coming down
-                middle = span["end_ns"] - phases["download"] * 1_000_000
-                job.spans += [{"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": middle - phases["first_byte"] * 1_000_000,
-                               "end_ns": middle, "name": "image provider: upload and processing, to the first byte"},
-                              {"id": telemetry.new_span_id(), "parent": span["id"], "start_ns": middle,
-                               "end_ns": span["end_ns"], "name": "image provider: download"}]
+            if phases:
                 job.timings["image_first_byte"], job.timings["image_download"] = phases["first_byte"], phases["download"]
             if "describe_ms" in info:   # the two steps of a re-imagining, as spans of their own
                 middle = started_ns + info["describe_ms"] * 1_000_000
@@ -465,6 +464,35 @@ class Worker:
             job.spans.append(span)
             self._send_spans(job)
             self.state.publish()
+
+    def _race_report(self, job: Job, parent: dict) -> None:
+        """What became of each request the image backend sent for this edit: one span each in
+        the trace (the one that was used also with where its time went) and, when more than
+        one was sent, a line on the screen saying which answered first and what the others did."""
+        copies = [c for c in getattr(self.backend, "copies", []) if "end_ns" in c]
+        if not copies:
+            return
+        total, said = len(copies), []
+        for copy in copies:
+            what = "used: answered first" if copy["won"] else {
+                "picture": "answered too, not used", "cancelled": "cancelled, another had answered",
+                "refused": "refused by the safety system", "dropped": "connection dropped"}.get(copy["outcome"], "failed")
+            own = {"id": telemetry.new_span_id(), "parent": parent["id"], "start_ns": copy["start_ns"], "end_ns": copy["end_ns"],
+                   "name": f"image request {copy['n']} of {total}: {what}" if total > 1 else "image request",
+                   "attributes": {"race.request": copy["n"], "race.of": total, "race.outcome": "used" if copy["won"] else copy["outcome"]}}
+            job.spans.append(own)
+            if "first_byte" in copy and copy["outcome"] == "picture":
+                # Where this request's time went: the provider's own work, then the picture coming down.
+                middle = copy["end_ns"] - copy["download"] * 1_000_000
+                job.spans += [{"id": telemetry.new_span_id(), "parent": own["id"], "start_ns": copy["start_ns"], "end_ns": middle,
+                               "name": "image provider: upload and processing, to the first byte"},
+                              {"id": telemetry.new_span_id(), "parent": own["id"], "start_ns": middle, "end_ns": copy["end_ns"],
+                               "name": "image provider: download"}]
+            said.append(f"request {copy['n']} {what} ({copy['ms'] / 1000:.1f} s)")
+        job.race = [{"n": c["n"], "outcome": "used" if c["won"] else c["outcome"], "ms": c["ms"]} for c in copies]
+        if total > 1:
+            self._record(job, {"tool": "application", "detail": f"{total} identical requests sent to {self.backend.name} at once, "
+                                                                 f"the first picture is used: " + "; ".join(said)})
 
     # -- Act 3 (b): the egress drill (docs/demo.md, section 10) --------------------------
     async def drill(self) -> None:
