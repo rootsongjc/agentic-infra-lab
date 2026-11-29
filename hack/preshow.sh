@@ -8,6 +8,9 @@
 # that hosts the demo. Exit status 0: go. Anything else: see docs/runbook.md, "When to
 # switch to the recording". With --job it also runs one stage job with a generated test
 # card (about half a minute), which is the only check that exercises the whole path.
+# Run on the Mac that hosts the demo (a 127.0.0.1 URL), it also says what that Mac's
+# `tailscale serve` does with the demo's port (AIL_TAILSCALE_PORT, default 8446), and
+# warns when that port already serves something else. It reads; it never serves anything.
 set -uo pipefail
 JOB=""; BASE="${AIL_DEMO_URL:-}"
 for arg in "$@"; do case "$arg" in --job) JOB=--job ;; *) BASE="$arg" ;; esac; done
@@ -34,6 +37,20 @@ if private:
 else:
     print(f"WARN  {'entry':22} {host} is not a Tailscale name or address: the plan is Tailscale only, no public entry")
 PY
+
+# On the hosting Mac only: is the demo's Tailscale port free, ours, or someone else's?
+case "$BASE" in http://127.0.0.1:*|http://localhost:*)
+  ts_tool="$(dirname "${BASH_SOURCE[0]}")/tailscale_port.py"; ts_port="${AIL_TAILSCALE_PORT:-8446}"
+  if [ -f "$ts_tool" ] && command -v tailscale >/dev/null 2>&1; then
+    ts="$(python3 "$ts_tool" "$ts_port" "http://127.0.0.1:${AIL_ENTRY_PORT:-${BASE##*:}}" 2>/dev/null)" || true
+    case "$ts" in
+      taken*) say WARN "tailscale" "port ${ts#taken }. Do not run tailscale serve on $ts_port: it would replace that. Set AIL_TAILSCALE_PORT" ;;
+      ours*)  say PASS "tailscale" "${ts#ours }" ;;
+      free*)  say PASS "tailscale" "port $ts_port is free; not served yet: tailscale serve --bg --https=$ts_port http://127.0.0.1:${AIL_ENTRY_PORT:-${BASE##*:}}" ;;
+      *)      say WARN "tailscale" "serve status could not be read; check that port $ts_port is free before serving on it" ;;
+    esac
+  fi ;;
+esac
 
 started=$(python3 -c 'import time; print(time.time())')
 health="$(T=10 call "$BASE/healthz" 2>&1)" && echo "$health" | grep -q '"ok":true' \

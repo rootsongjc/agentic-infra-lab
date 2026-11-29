@@ -149,13 +149,19 @@ Nothing below was done. Each is a change to how this Mac is reached or kept runn
 
 1. **On the Mac at home, with the demo's entry running** (`make demo PROFILE=local`,
    which prints this command too):
-   `tailscale serve --bg --https=8444 http://127.0.0.1:8088`
-   (8443 is taken by another service). The entry is then
-   `https://<this Mac's tailnet name>:8444`, for devices in the tailnet only. Do **not**
+   `tailscale serve --bg --https=8446 http://127.0.0.1:8088`
+   The port is a setting, `AIL_TAILSCALE_PORT`, default 8446: on this Mac 8443, 8444 and
+   8445 already serve other things of the owner's (seen 2026-11-30), and
+   `tailscale serve` on a port in use **replaces** what is served there. So `make demo`
+   and `hack/preshow.sh` read `tailscale serve status` first: on a free port they print
+   the command, on a port that serves something else they warn and print no command,
+   and once the demo is served they print its tailnet URLs. Neither runs
+   `tailscale serve`. The entry is then
+   `https://<this Mac's tailnet name>:8446`, for devices in the tailnet only. Do **not**
    use `tailscale funnel`: that would publish it.
 2. **The iPhone in the tailnet and online**, and the MacBook as it is.
 3. **Test from outside before 2026-12-05:** MacBook and phone on a phone hotspot, not on
-   the home network: `hack/preshow.sh https://<tailnet name>:8444 --job`, then one full
+   the home network: `hack/preshow.sh https://<tailnet name>:8446 --job`, then one full
    Act 1 and Act 3 by hand.
 4. **Power and restart:** decide whether to set the Mac to restart after a power cut
    (`sudo pmset autorestart 1`) and whether OrbStack starts at login. Without them, a
@@ -168,7 +174,7 @@ Nothing below was done. Each is a change to how this Mac is reached or kept runn
    on"). Then, with test pictures without people first: a few jobs for the timing and
    the look of the result, and only then a rehearsal with a real group photo.
 7. Someone who can be phoned at home, or the acceptance that nobody is.
-8. After the talk: `tailscale serve --https=8444 off`.
+8. After the talk: `tailscale serve --https=8446 off`.
 
 ## Before the show
 
@@ -185,7 +191,7 @@ The day before, at home:
 At the venue, from the MacBook, 30 minutes before and again 5 minutes before:
 
 ```sh
-AIL_PRESENTER_TOKEN=<token> hack/preshow.sh https://<this Mac's tailnet name>:8444 --job
+AIL_PRESENTER_TOKEN=<token> hack/preshow.sh https://<this Mac's tailnet name>:8446 --job
 ```
 
 It prints one line per check and ends with `GO` or `NO-GO`: that the address is the
