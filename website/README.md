@@ -2,12 +2,14 @@
 
 The documentation site: [MkDocs](https://www.mkdocs.org) with the
 [Material](https://squidfunk.github.io/mkdocs-material/) theme, built from the Markdown
-files where they already are. Not published anywhere yet: see "Publishing".
+files where they already are. Its public edition is published on Cloudflare Pages, by
+hand: see "Publishing".
 
 ```sh
 make docs                          # strict build of the public site into .out/site
 make docs DOCS_AUDIENCE=internal   # every document as it is, for reading on this machine
 make docs-serve                    # http://127.0.0.1:8000, rebuilt on change
+make docs-publish                  # PUBLISHES the public build of main; see "Publishing"
 ```
 
 Both install into a virtualenv under the git-ignored `.out/`; nothing is installed
@@ -23,6 +25,7 @@ system-wide.
 | [`public.yml`](public.yml) | What a public build leaves out, drops, rewords and refuses |
 | [`requirements.in`](requirements.in), [`requirements.txt`](requirements.txt) | The two packages asked for, and every package pinned with hashes |
 | [`fetch-mermaid.sh`](fetch-mermaid.sh) | Fetches the pinned Mermaid bundle, checked against its sha512 |
+| [`publish.sh`](publish.sh), [`check_site.py`](check_site.py) | `make docs-publish`, and the search of the built and of the live site that it runs |
 
 **One source of truth.** No document was moved or copied. MkDocs wants all pages under
 one directory, and refuses the repository root (its output directory may not lie inside
@@ -98,29 +101,109 @@ it. To see what a public reader sees: `make docs-serve`.
 
 ## Publishing
 
-**Nothing is published, and nothing was created at Cloudflare or in the repository's
-settings.** Going live is a separate step that the owner approves, after he has seen the
-list of what is left out and a local preview.
+**Live since 2026-11-29**, approved by the owner: the public build, in the Cloudflare
+Pages project `agentic-infra-lab` of the owner's account.
+
+| | |
+| --- | --- |
+| Address | <https://agentic-infra-lab.pages.dev/> |
+| Custom domain | `agentic-infra-lab.jimmysong.io`: attached to the project, **waiting for its DNS record** ("To finish the domain" below) |
+| How it is updated | **By hand**, with `make docs-publish` on a machine that has the `wrangler` login. Merging to `main` does not update the site |
+| Automatic deploys from CI | **Off**: the workflow's `deploy` job is skipped until the owner sets it up ("To switch automatic deploys on") |
+
+### Publishing by hand
+
+```sh
+make docs-publish
+```
+
+[`publish.sh`](publish.sh) does, in this order, and stops at the first failure:
+
+1. Takes `origin/main` as it is on GitHub, **not the working tree**, into
+   `.out/publish-src`. A commit that is not on `main` is refused.
+   `DOCS_PUBLISH_REF=<commit>` publishes an earlier commit of `main`, which is also the
+   way back after a bad one.
+2. Builds the public site there, strictly. There is no option for the internal build.
+3. Searches the built site ([`check_site.py`](check_site.py)): the `forbidden` patterns of
+   `public.yml`, the repository's address, and that the excluded pages are absent.
+4. Uploads it with `wrangler pages deploy` to the project's production branch.
+5. Fetches every page from the live addresses and searches them as served: each must be
+   byte for byte what was built, and the excluded pages must answer 404.
+
+`DOCS_PUBLISH_DRY_RUN=yes make docs-publish` stops after step 3 and uploads nothing.
+
+Until the custom domain is active, step 5 has to leave it out:
+`DOCS_CHECK_SITE_URL=no make docs-publish`. The same search can be run at any time
+without publishing:
+
+```sh
+.out/publish-src/.out/docs-venv/bin/python website/check_site.py .out/publish-src/.out/site \
+  --rules .out/publish-src/website/public.yml --live https://agentic-infra-lab.pages.dev/
+```
+
+### To finish the domain
+
+jimmysong.io is on Cloudflare, in the same account, and the owner's other sites under it
+are custom domains of Pages projects, served through Cloudflare's proxy. The domain was
+attached to the project through the API with the `wrangler` login; Cloudflare then
+reports "CNAME record not set", because that login may not write DNS records, and only
+the dashboard adds the record by itself. One record is missing, the owner's to add:
+
+Cloudflare dashboard, the zone **jimmysong.io**, **DNS**, **Records**, **Add record**:
+
+| Type | Name | Target | Proxy status |
+| --- | --- | --- | --- |
+| CNAME | `agentic-infra-lab` | `agentic-infra-lab.pages.dev` | Proxied |
+
+**Save.** Within minutes the project's **Custom domains** tab (Workers & Pages,
+`agentic-infra-lab`) shows the domain as **Active**, with its certificate. Then check:
+`make docs-publish`, or the search above with `--live https://agentic-infra-lab.jimmysong.io/`.
+
+The pages already name the custom domain as their canonical address, so until the
+record exists that address, in the page source and in `sitemap.xml`, does not resolve.
+
+### To switch automatic deploys on
+
+Not needed: `make docs-publish` is enough. With it, every push to `main` publishes.
+
+1. Create a token: Cloudflare dashboard, My Profile, API Tokens, Create Token, Custom
+   token, permission Account / Cloudflare Pages / Edit, limited to the one account. It
+   can deploy to every Pages project of the account; Cloudflare cannot limit it to one.
+2. In the repository:
+   ```sh
+   gh secret set CLOUDFLARE_API_TOKEN        # paste the token
+   gh secret set CLOUDFLARE_ACCOUNT_ID       # paste the account ID (npx wrangler whoami)
+   gh variable set DOCS_SITE_URL --body https://agentic-infra-lab.jimmysong.io/
+   gh variable set CLOUDFLARE_PAGES_PROJECT --body agentic-infra-lab
+   ```
+   The last line is the switch; `gh variable delete CLOUDFLARE_PAGES_PROJECT` is off.
+
+Untried: the `deploy` job has never run. It uploads the same public build that CI
+checked, but does not search the live site afterwards as `make docs-publish` does.
+
+### To take the site down
+
+Dashboard, Workers & Pages, `agentic-infra-lab`: remove the custom domain, then delete
+the project; and delete the DNS record.
 
 ### The two ways
 
-| | Cloudflare Pages' Git integration | GitHub Actions and `wrangler pages deploy` (prepared here) |
+| | Cloudflare Pages' Git integration | GitHub Actions and `wrangler pages deploy` (prepared, switched off) |
 | --- | --- | --- |
 | Who builds | Cloudflare, from the repository | The `docs` workflow; Cloudflare receives the finished files |
 | Needs | The Cloudflare GitHub app allowed to read this private repository | An API token (Account, Cloudflare Pages, Edit) and the account ID as repository secrets |
 | What is uploaded | Whatever the build command produces on any branch; every branch and pull request also gets a preview address | The public build that CI built strictly and searched for forbidden strings, from `main` only |
 | Changing later | A project created this way cannot be switched to direct upload; it has to be deleted and made again | Can be replaced by anything |
 
-**Recommended: GitHub Actions.** The build that was checked is the build that is
-published; nothing but the public build can be uploaded; no unreviewed branch gets an
-address on the internet; and Cloudflare needs no access to the private repository. Its
-cost is one token in the repository's secrets, which can deploy to any Pages project of
-the account (Cloudflare cannot limit a token to one project).
+**Recommended for automatic deploys: GitHub Actions.** The build that was checked is the
+build that is published; nothing but the public build can be uploaded; no unreviewed
+branch gets an address on the internet; and Cloudflare needs no access to the private
+repository. Its cost is one token in the repository's secrets.
 
-The owner's other sites, for comparison (read with `wrangler pages project list`,
-2026-11-29): eleven Pages projects use the Git integration; `contacts` is uploaded with
-`wrangler pages deploy` from the Mac. That third way works here too, with no token and no
-workflow: `make docs && npx wrangler pages deploy .out/site --project-name agentic-infra-lab --branch main`.
+**What is used now is a third way**, the one the owner's `contacts` site uses: an upload
+from the Mac with the `wrangler` login (`make docs-publish`). It needs no token in the
+repository. Of the owner's other Pages projects, eleven use the Git integration (read
+with `wrangler pages project list`, 2026-11-29).
 
 ### What the workflow does
 
@@ -135,57 +218,6 @@ the public build is kept. The `deploy` job is **skipped until the repository var
 | `CLOUDFLARE_API_TOKEN` | secret | A token with Account, Cloudflare Pages, Edit |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | The account ID (`npx wrangler whoami` prints it) |
 | `DOCS_SITE_URL` | variable, optional | The site's address, for canonical links and the sitemap |
-
-### The domain
-
-jimmysong.io is on Cloudflare: its name servers are Cloudflare's, and every site of the
-owner's under it (`contacts`, `docs`, `draft`, `awesome`, `landscape`, `md`, ...) is a
-custom domain of a Pages project in the same account, served through Cloudflare's proxy
-(read with `dig` and `wrangler pages project list`, 2026-11-29; the zone's settings
-themselves could not be read with the login on this Mac). A new subdomain is set up the
-same way. Three names that are free today; the choice is the owner's:
-
-| Name | For | Against |
-| --- | --- | --- |
-| `agentic-infra-lab.jimmysong.io` | The repository's name; says what it is | Long |
-| `agentic-infra.jimmysong.io` | Shorter | Close to the existing `ai-infra.jimmysong.io`, which is another site |
-| `lab.jimmysong.io` | Short | Generic: it takes the name for every later lab |
-
-### Steps for the owner
-
-1. Look at the public site (`make docs-serve`) and at the list of what is left out, and
-   adjust [`public.yml`](public.yml) if something else should stay out.
-2. Create the project (the name `docs` is taken by another of the owner's sites):
-   `npx wrangler pages project create agentic-infra-lab --production-branch main`.
-   It prints the project's `pages.dev` address, called `<project>.pages.dev` below.
-3. Create the token: Cloudflare dashboard, My Profile, API Tokens, Create Token, Custom
-   token, permission Account / Cloudflare Pages / Edit, limited to the one account.
-4. In the repository:
-   ```sh
-   gh secret set CLOUDFLARE_API_TOKEN        # paste the token
-   gh secret set CLOUDFLARE_ACCOUNT_ID       # paste the account ID
-   gh variable set DOCS_SITE_URL --body https://<name>.jimmysong.io/
-   gh variable set CLOUDFLARE_PAGES_PROJECT --body agentic-infra-lab
-   gh workflow run docs.yml --ref main       # or wait for the next push to main
-   ```
-5. The domain: dashboard, Workers & Pages, the project, **Custom domains**, **Set up a
-   custom domain**, enter `<name>.jimmysong.io`, **Continue**, **Activate domain**.
-   Because the zone is in the same account, Cloudflare adds the DNS record itself:
-
-   | Type | Name | Target | Proxy |
-   | --- | --- | --- | --- |
-   | CNAME | `<name>` | `<project>.pages.dev` | Proxied |
-
-   The certificate is issued within minutes. `wrangler` has no command for this step.
-   The `pages.dev` address keeps working beside the custom domain.
-
-To switch publishing off again: `gh variable delete CLOUDFLARE_PAGES_PROJECT`. To take
-the site down: delete the custom domain and the project in the dashboard.
-
-Not tried: nothing was created, so the deploy job and the domain steps follow
-Cloudflare's documentation ([direct upload with CI](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/),
-[custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/))
-as read on 2026-11-29.
 
 ### If the site should be private after all
 

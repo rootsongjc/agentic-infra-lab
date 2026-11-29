@@ -5,7 +5,8 @@ name: docs
 # build:  on every pull request and on main. A strict build of both audiences; any
 #         warning, broken link or anchor, or a string that website/public.yml forbids in
 #         the public build, fails it. No credentials.
-# deploy: to Cloudflare Pages, from main only. INERT until the owner enables it: it is
+# deploy: to Cloudflare Pages, from main only. OFF: the site is published by hand with
+#         `make docs-publish` (website/README.md). INERT until the owner enables it: it is
 #         skipped unless the repository variable CLOUDFLARE_PAGES_PROJECT is set. It needs
 #         the secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. What it uploads is
 #         always the public build; nothing here can publish the internal one.
