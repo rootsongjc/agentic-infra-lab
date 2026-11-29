@@ -208,7 +208,7 @@ Bailian.** See "Azure" below before choosing.
 
 ### Azure: the provider
 
-One Azure AI resource of the owner's company holds one image deployment, `ail-image-flare`
+One Azure AI resource of the owner's company holds one image deployment
 (model `gpt-image-2.5-flare`, version 2026-09-08, GlobalStandard, capacity 3, which is
 three requests a minute). The application needs its endpoint, the deployment's name and
 the resource's key (`AZURE_IMAGE_ENDPOINT`, `AZURE_IMAGE_DEPLOYMENT`, `AZURE_IMAGE_KEY`).
@@ -248,7 +248,7 @@ which the job's trace now carries as two spans under "image backend: azure":
 | --- | --- | --- |
 | Before the edit starts: the agent's first turn, `normalize` in the sandbox, the agent's second turn writing the prompt | 4.8 to 8.7 | Only by not letting the agent plan: it is the price of the real loop (decided) |
 | Azure, from the request to the first byte of the answer: its own work | 11.9 to 14.8 | No. Input size (720 to 1536 px, 160 to 470 kB), output size and JPEG compression made no difference; `low` is the lowest quality; 1008x672 is the smallest output the model takes |
-| Connection set-up to East US 2 (TCP and TLS) | 0.8 to 1.4 | **Yes, done:** the connection is opened when the job starts and kept |
+| Connection set-up to the endpoint (TCP and TLS) | 0.8 to 1.4 | **Yes, done:** the connection is opened when the job starts and kept |
 | Upload of the photo | 0.0 to 0.8 | No (0.3 s for a phone photo at 1008 px) |
 | Download of the picture (250 to 340 kB) | 1.1 to 1.6 on a new connection, 0.2 to 0.5 on the kept one | **Yes, done**, with the same change |
 | After the picture is there: label in the sandbox, fetch, show | 0.3 to 0.9, once 4 s on a loaded Mac | Hardly |
@@ -256,7 +256,7 @@ which the job's trace now carries as two spans under "image backend: azure":
 
 The earlier 25 to 28 s were the same job with Azure answering in 16 to 18 s; on this
 afternoon it answered in 13 to 15 s. That part is Azure's and moves with the hour: plan
-for about 20 s and do not be surprised by 30. The resource is in East US 2 and a
+for about 20 s and do not be surprised by 30. The resource is in the eastern United States and a
 resource's region cannot be changed; a deployment elsewhere would need a new
 resource in that region, which was not created. Nor would it help: the model is not
 offered in East Asia, Southeast Asia, Japan East, Korea Central, Australia East or South
@@ -264,6 +264,8 @@ India (asked of Azure for each on 2026-11-29); of the regions asked, it is in Ea
 West US 3, Sweden Central, Poland Central and UAE North, always as "Global Standard",
 where the work is done wherever Azure has capacity. Only the second of network time
 above would be in play.
+
+<!-- internal:start -->
 
 Other models on the same resource, each with the same photos and prompts at once
 (`hack/image_compare.py`; deployments made for the comparison and deleted after it).
@@ -297,6 +299,8 @@ times the cost; **lower quality, smaller output, a smaller input**: none exists 
 helps (table above). What the comparison did give is the prompt: naming the banner
 keeps its text, and "every single person, in every row" gives everyone a helmet.
 
+<!-- internal:end -->
+
 **Three requests at once** (owner, 2026-11-29: price does not matter on Azure, and
 several requests at once are fine). One edit sends `AIL_AZURE_RACE` identical requests
 (default 3; 1 sends one) to the same deployment at the same moment. The first that
@@ -319,7 +323,7 @@ and the trace has one span for each request under "image backend: azure", named 
 its outcome, the used one with its two phases. The job's state carries the same as
 `race`. Connections for all the requests are opened when the job starts.
 
-The deployment's capacity is its requests a minute: `ail-image-flare` was raised from 3
+The deployment's capacity is its requests a minute: it was raised from 3
 to 9, which is three jobs a minute at three requests each.
 
 Measured with it (2026-11-29, the Mac otherwise idle): `make verify`'s job 19 and 20 s,
@@ -634,7 +638,7 @@ are there already, in the checkout he deploys from:
 
 ```sh
 AZURE_IMAGE_ENDPOINT=https://<resource>.cognitiveservices.azure.com
-AZURE_IMAGE_DEPLOYMENT=ail-image-flare
+AZURE_IMAGE_DEPLOYMENT=<deployment>
 AZURE_IMAGE_KEY=...             # never committed, never printed
 IMAGE_API_KEY=...               # optional: a Model Studio key of the Beijing region, the second provider
 ```

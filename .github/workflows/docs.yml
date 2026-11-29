@@ -4,13 +4,11 @@ name: docs
 #
 # build:  on every pull request and on main. A strict build of both audiences; any
 #         warning, broken link or anchor, or a string that website/public.yml forbids in
-#         a public build, fails it. No credentials.
+#         the public build, fails it. No credentials.
 # deploy: to Cloudflare Pages, from main only. INERT until the owner enables it: it is
 #         skipped unless the repository variable CLOUDFLARE_PAGES_PROJECT is set. It needs
-#         the secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. What is published is
-#         the public build, unless the variable DOCS_AUDIENCE is "internal", and then only
-#         when every address listed in DOCS_ACCESS_URLS answers with a Cloudflare Access
-#         login.
+#         the secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. What it uploads is
+#         always the public build; nothing here can publish the internal one.
 
 on:
   pull_request:
@@ -25,10 +23,6 @@ concurrency:
   group: docs-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  DOCS_AUDIENCE: ${{ vars.DOCS_AUDIENCE || 'public' }}
-  DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL }}
-
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -40,17 +34,19 @@ jobs:
         with:
           python-version: "3.13"
 
-      # The audience that is not published is built first, so that both are always checked
-      # and .out/site ends up holding the one that is.
-      - name: Strict build, the other audience
-        run: make docs DOCS_AUDIENCE=${{ env.DOCS_AUDIENCE == 'internal' && 'public' || 'internal' }}
+      # The internal build is only checked. The public build comes last, so that
+      # .out/site holds it.
+      - name: Strict build, internal (checked, not kept)
+        run: make docs DOCS_AUDIENCE=internal
 
-      - name: Strict build (${{ env.DOCS_AUDIENCE }})
-        run: make docs DOCS_AUDIENCE="$DOCS_AUDIENCE"
+      - name: Strict build, public
+        env:
+          DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL }}
+        run: make docs DOCS_AUDIENCE=public
 
       - uses: actions/upload-artifact@v4
         with:
-          name: site-${{ env.DOCS_AUDIENCE }}
+          name: site-public
           path: .out/site
           if-no-files-found: error
           retention-days: 7
@@ -66,39 +62,15 @@ jobs:
     concurrency:
       group: docs-deploy
       cancel-in-progress: false
-    env:
-      PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: site-${{ env.DOCS_AUDIENCE }}
+          name: site-public
           path: site
-
-      # The internal build holds what website/public.yml keeps off a public site. It is
-      # uploaded only where Cloudflare Access already stands in front of every address of
-      # the site, listed by the owner in the variable DOCS_ACCESS_URLS (the pages.dev
-      # address and any custom domain, separated by spaces).
-      - name: Refuse an internal build without Cloudflare Access
-        if: env.DOCS_AUDIENCE == 'internal'
-        env:
-          DOCS_ACCESS_URLS: ${{ vars.DOCS_ACCESS_URLS }}
-        run: |
-          set -euo pipefail
-          if [ -z "$DOCS_ACCESS_URLS" ]; then
-            echo "::error::DOCS_AUDIENCE is internal but DOCS_ACCESS_URLS is empty. See website/README.md."
-            exit 1
-          fi
-          for url in $DOCS_ACCESS_URLS; do
-            answer="$(curl -sS -o /dev/null -A 'agentic-infra-lab-docs-deploy' \
-              -w '%{http_code} %{redirect_url}' --max-time 20 "$url" || true)"
-            case "$answer" in
-              "302 https://"*".cloudflareaccess.com/"*) echo "behind Access: $url" ;;
-              *) echo "::error::$url does not answer with a Cloudflare Access login (got: ${answer%% *}). Not deploying an internal build. See website/README.md."; exit 1 ;;
-            esac
-          done
 
       - name: Deploy to Cloudflare Pages
         env:
+          PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |

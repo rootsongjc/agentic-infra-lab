@@ -4,7 +4,7 @@
 }
 
 /* Tables: smaller type, cells that wrap, a header that stays in view while a long
-   table scrolls (wide screens), and a first column (the row id, e.g. "K12") that does not wrap. */
+   table scrolls (wide screens), and a first column (the row id, e.g. "K12") in bold. */
 .md-typeset table:not([class]) {
   font-size: 0.68rem;
   display: table;
@@ -35,9 +35,11 @@
     box-shadow: 0 0.05rem 0 var(--md-typeset-table-color);
   }
 }
-.md-typeset table:not([class]) td:first-child {
-  white-space: nowrap;
+.md-typeset table:not([class]) th {
   overflow-wrap: normal;
+  word-break: normal;
+}
+.md-typeset table:not([class]) td:first-child {
   font-weight: 700;
 }
 .md-typeset table:not([class]) tbody tr:nth-child(even) {

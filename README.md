@@ -170,7 +170,7 @@ make verify                    # check that every layer is healthy
 make demo                      # run the live photo-editing demo
 make benchmark                 # run the experiments and collect metrics
 make destroy                   # tear everything down
-make docs                      # build the documentation site into .out/site; works today
+make docs                      # build the public documentation site into .out/site; works today
 make docs-serve                # serve it on http://127.0.0.1:8000
 ```
 

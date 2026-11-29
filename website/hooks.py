@@ -13,10 +13,12 @@ Three jobs:
    that `mkdocs build --strict` reports it.
 
 2. Audience. The build is "public" unless DOCS_AUDIENCE=internal. A public build applies
-   website/public.yml: pages are left out, wording is replaced, and at the end every
-   text file of the built site is searched for strings that must not be published; one
-   hit fails the build and removes the built site. A replacement rule that no longer matches anything fails it too,
-   so the list cannot silently go stale.
+   website/public.yml: pages are left out; passages between `<!-- internal:start -->`
+   and `<!-- internal:end -->` and listed table rows are dropped; wording is replaced;
+   links to the (private) repository become plain text. At the end every text file of
+   the built site is searched for strings that must not be published; one hit fails
+   the build and removes the built site. A rule that no longer matches anything fails
+   it too, so the lists cannot silently go stale.
 """
 
 from __future__ import annotations
@@ -85,7 +87,14 @@ def on_config(config):
             for r in (rules.get("replace") or [])
         ] if public else [],
         forbidden=[re.compile(p, re.IGNORECASE) for p in (rules.get("forbidden") or [])] if public else [],
+        drop_rows=[{"text": t, "hits": 0} for t in (rules.get("drop_rows") or [])] if public else [],
+        internal_blocks=0,
+        repo_url=config.repo_url.rstrip("/"),
+        repo_links=(not public) or bool(rules.get("repository_links")),
     )
+    if not _state["repo_links"]:
+        config.repo_url = None  # no link to the repository in the header either
+        _state["forbidden"].append(re.compile(re.escape(_state["repo_url"].split("://", 1)[1])))
     for page in _state["excluded"]:
         if not (ROOT / page).is_file():
             raise PluginError(f"{RULES_FILE.name}: exclude_pages names {page}, which does not exist")
@@ -143,7 +152,7 @@ def _retarget(target: str, base: str, config) -> str:
         return new + ("#" + fragment if fragment else "")
     if on_disk.exists():
         kind = "tree" if on_disk.is_dir() else "blob"
-        url = f"{config.repo_url.rstrip('/')}/{kind}/{BRANCH}/{resolved}".rstrip("/")
+        url = f"{_state['repo_url']}/{kind}/{BRANCH}/{resolved}".rstrip("/")
         return url + ("#" + fragment if fragment else "")
     return target
 
@@ -171,11 +180,41 @@ def _rewrite_links(markdown: str, base: str, config) -> str:
     return "\n".join(out)
 
 
+_INTERNAL = re.compile(r"<!--\s*internal:start\s*-->.*?<!--\s*internal:end\s*-->", re.DOTALL)
+_INTERNAL_MARK = re.compile(r"<!--\s*internal:(start|end)\s*-->")
+LEFT_OUT = "*(A passage is left out of the public edition of this page.)*"
+
+
+def _public_markdown(markdown: str, page) -> str:
+    markdown, n = _INTERNAL.subn(LEFT_OUT, markdown)
+    _state["internal_blocks"] += n
+    if _INTERNAL_MARK.search(markdown):
+        raise PluginError(f"{page.file.src_uri}: an internal:start or internal:end marker has no partner")
+    lines = []
+    for line in markdown.split("\n"):
+        rule = next((r for r in _state["drop_rows"] if r["text"] in line), None)
+        if rule:
+            rule["hits"] += 1
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
 def on_page_markdown(markdown, page, config, files):
+    if _state["public"]:
+        markdown = _public_markdown(markdown, page)
     for rule in _state["replacements"]:
         markdown, n = rule["pattern"].subn(lambda _m, r=rule: r["with"], markdown)
         rule["hits"] += n
     return _rewrite_links(markdown, posixpath.dirname(page.file.src_uri), config)
+
+
+def on_page_content(html, page, config, files):
+    """Without repository links, a link into the repository keeps its text and loses its target."""
+    if _state["repo_links"]:
+        return html
+    link = re.compile(r'<a href="' + re.escape(_state["repo_url"]) + r'(?:/[^"]*)?"[^>]*>(.*?)</a>', re.DOTALL)
+    return link.sub(lambda m: m.group(1), html)
 
 
 _BUNDLE = re.compile(r'<script src="[^"]*assets/javascripts/bundle\.[^"]*"></script>')
@@ -216,10 +255,13 @@ def on_post_build(config):
     if not _state["public"]:
         return
     stale = [r["match"] for r in _state["replacements"] if not r["hits"]]
+    stale += [r["text"] for r in _state["drop_rows"] if not r["hits"]]
     if stale:
+        shutil.rmtree(config.site_dir)
         raise PluginError(
-            f"{RULES_FILE.name}: these 'replace' rules matched nothing; the source changed, "
-            "so check what it says now and update or drop them:\n  " + "\n  ".join(stale))
+            f"{RULES_FILE.name}: these 'replace' or 'drop_rows' rules matched nothing; the "
+            "source changed, so check what it says now and update or drop them:\n  "
+            + "\n  ".join(stale))
     site = Path(config.site_dir)
     hits = []
     for path in sorted(site.rglob("*")):
@@ -239,4 +281,6 @@ def on_post_build(config):
             "the public build contains text that website/public.yml forbids. Exclude the "
             "page, add a 'replace' rule, or build with DOCS_AUDIENCE=internal:\n  "
             + "\n  ".join(hits[:40]))
-    log.info("public build: no forbidden string in %s", site)
+    log.info("public build: %d page(s) left out, %d passage(s) and %d row(s) dropped, %d rewording(s); "
+             "no forbidden string in %s", len(_state["excluded"]), _state["internal_blocks"],
+             sum(r["hits"] for r in _state["drop_rows"]), sum(r["hits"] for r in _state["replacements"]), site)

@@ -6,7 +6,7 @@ files where they already are. Not published anywhere yet: see "Publishing".
 
 ```sh
 make docs                          # strict build of the public site into .out/site
-make docs DOCS_AUDIENCE=internal   # every document as it is
+make docs DOCS_AUDIENCE=internal   # every document as it is, for reading on this machine
 make docs-serve                    # http://127.0.0.1:8000, rebuilt on change
 ```
 
@@ -20,7 +20,7 @@ system-wide.
 | [`../mkdocs.yml`](../mkdocs.yml) | Configuration and the navigation |
 | `content/` | `docs_dir`: symbolic links to `README.md`, `docs/`, `experiments/`, `components/`, `profiles/`, `harness/`, `apps/`, `infra/`, `dashboards/`, and the site's stylesheet |
 | [`hooks.py`](hooks.py) | Which files are published, links to files that are not pages, the public build, Mermaid |
-| [`public.yml`](public.yml) | What a public build leaves out, rewords and refuses |
+| [`public.yml`](public.yml) | What a public build leaves out, drops, rewords and refuses |
 | [`requirements.in`](requirements.in), [`requirements.txt`](requirements.txt) | The two packages asked for, and every package pinned with hashes |
 | [`fetch-mermaid.sh`](fetch-mermaid.sh) | Fetches the pinned Mermaid bundle, checked against its sha512 |
 
@@ -37,8 +37,9 @@ the source tree, and the hook removes everything else, so no script, manifest or
 application file reaches the site. Every Markdown file must be in the navigation
 (`mkdocs.yml`); one that is not fails the build.
 
-**Links.** A link to a file that is not a page (a script, a manifest) becomes a link to
-that file on GitHub, and a link to a directory with a README becomes a link to that page.
+**Links.** A link to a directory with a README becomes a link to that page. A link to a
+file that is not a page (a script, a manifest) becomes a link to that file on GitHub in
+an internal build, and plain text in a public one, because the repository is private.
 A link to something that does not exist, or to a missing anchor, fails the build. Heading
 anchors follow GitHub's rules, so `page.md#anchor` works in both places.
 
@@ -57,28 +58,49 @@ uv pip compile website/requirements.in --universal --python-version 3.12 \
 The file must not name a package index: pip on a developer's machine may be set to a
 mirror, and the hashes make that safe.
 
-## Public and internal builds
+## The public build
 
-The repository is private and holds things that do not belong on a public site. A build
-is therefore **public unless `DOCS_AUDIENCE=internal`**, and a public build applies
+**Decided by the owner on 2026-11-29: the site is public, with sensitive content left out
+or reworded, on a subdomain of jimmysong.io.** The repository stays private and holds
+things that do not belong on a public site, so a build is **public unless
+`DOCS_AUDIENCE=internal`**, and only the public build can be published. When it is
+unclear whether something is sensitive, it is kept out.
+
+What counts as sensitive: the names of the Azure resource, resource group, deployment
+and endpoint; the Mac at home, Tailscale and the ports of the remote set-up; paths on the
+owner's machine; account e-mail addresses; where key files are and what his accounts
+were charged; anything derived from his group photo.
+
+Two things were done in the documents themselves, because no reader needs the value: the
+Azure deployment's name is `<deployment>`, and the resource's region is "the eastern
+United States". Everything else is left as written and handled by the public build, in
 [`public.yml`](public.yml):
 
-- `exclude_pages`: pages that are not built. Now: `docs/runbook.md` (how the Mac at home
-  is reached from the venue, what the owner sets up, the log of billed runs).
-- `replace`: wording replaced before rendering. Now: the name of the Azure deployment,
-  whose account pays for the image model, and "price does not matter". A rule that no
-  longer matches anything fails the build, so the list cannot go stale unnoticed.
-- `forbidden`: regular expressions searched for in the finished site. One hit fails the
-  build. This catches a new sentence of a kind already ruled out, a home-directory path,
-  a personal e-mail address, or the shape of a provider key.
+| Mechanism | What it does | Now |
+| --- | --- | --- |
+| `exclude_pages` | The page is not built | `docs/runbook.md`: operational notes for the owner alone |
+| `<!-- internal:start -->` ... `<!-- internal:end -->` in a document | The passage becomes a one-line note that something is left out | `apps/demo/README.md`: the comparison of image models on the owner's group photo |
+| `drop_rows` | A table row is removed | Three rows of "Recorded decisions" in `docs/design.md`: the demo runs from the Mac at home; access is Tailscale only; where the key is kept on the owner's machine |
+| `replace` | Wording is replaced | Whose account pays; what the owner's accounts were charged; "price does not matter"; where the keys are on his Mac; the Tailscale plan; the group photo |
+| `repository_links: false` | Links into the private repository, and the one in the header, become plain text | All pages |
+| `forbidden` | The finished site is searched; one hit fails the build and removes the site | Patterns for every kind above, plus home-directory paths, e-mail addresses and the shapes of provider keys |
 
-The source files are never changed. To keep something else off the public site, add it
-to `public.yml`; to publish something after all, remove its rule there.
+A `replace` or `drop_rows` rule that no longer matches anything fails the build, so the
+lists cannot go stale unnoticed; a new sentence of a kind already ruled out is caught by
+`forbidden`. The build prints what it did:
+
+```text
+public build: 1 page(s) left out, 1 passage(s) and 3 row(s) dropped, 17 rewording(s); no forbidden string in .out/site
+```
+
+To keep something else off the site, add it to `public.yml` or put the markers around
+it. To see what a public reader sees: `make docs-serve`.
 
 ## Publishing
 
 **Nothing is published, and nothing was created at Cloudflare or in the repository's
-settings.** Whether the site is public or behind a login is the owner's decision.
+settings.** Going live is a separate step that the owner approves, after he has seen the
+list of what is left out and a local preview.
 
 ### The two ways
 
@@ -86,14 +108,14 @@ settings.** Whether the site is public or behind a login is the owner's decision
 | --- | --- | --- |
 | Who builds | Cloudflare, from the repository | The `docs` workflow; Cloudflare receives the finished files |
 | Needs | The Cloudflare GitHub app allowed to read this private repository | An API token (Account, Cloudflare Pages, Edit) and the account ID as repository secrets |
-| What is uploaded | Whatever the build command produces on any branch; every branch and pull request also gets a preview address | The site that CI built strictly and searched for forbidden strings, from `main` only |
+| What is uploaded | Whatever the build command produces on any branch; every branch and pull request also gets a preview address | The public build that CI built strictly and searched for forbidden strings, from `main` only |
 | Changing later | A project created this way cannot be switched to direct upload; it has to be deleted and made again | Can be replaced by anything |
 
 **Recommended: GitHub Actions.** The build that was checked is the build that is
-published; the public/internal switch and the Access check sit in one reviewed file; no
-unreviewed branch gets an address on the internet; and Cloudflare needs no access to the
-private repository. Its cost is one token in the repository's secrets, which can deploy
-to any Pages project of the account (Cloudflare cannot limit a token to one project).
+published; nothing but the public build can be uploaded; no unreviewed branch gets an
+address on the internet; and Cloudflare needs no access to the private repository. Its
+cost is one token in the repository's secrets, which can deploy to any Pages project of
+the account (Cloudflare cannot limit a token to one project).
 
 The owner's other sites, for comparison (read with `wrangler pages project list`,
 2026-11-29): eleven Pages projects use the Git integration; `contacts` is uploaded with
@@ -103,11 +125,9 @@ workflow: `make docs && npx wrangler pages deploy .out/site --project-name agent
 ### What the workflow does
 
 [`.github/workflows/docs.yml`](../.github/workflows/docs.yml). The `build` job runs on
-every pull request and on `main`: a strict build of both audiences, no credentials. The
-`deploy` job is **skipped until the repository variable `CLOUDFLARE_PAGES_PROJECT`
-exists**, and runs for `main` only. It uploads the public build. With the variable
-`DOCS_AUDIENCE=internal` it uploads the internal build, and only after every address in
-`DOCS_ACCESS_URLS` has answered with a Cloudflare Access login.
+every pull request and on `main`: a strict build of both audiences, no credentials; only
+the public build is kept. The `deploy` job is **skipped until the repository variable
+`CLOUDFLARE_PAGES_PROJECT` exists**, runs for `main` only, and uploads that public build.
 
 | Setting | Kind | Value |
 | --- | --- | --- |
@@ -115,68 +135,62 @@ exists**, and runs for `main` only. It uploads the public build. With the variab
 | `CLOUDFLARE_API_TOKEN` | secret | A token with Account, Cloudflare Pages, Edit |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | The account ID (`npx wrangler whoami` prints it) |
 | `DOCS_SITE_URL` | variable, optional | The site's address, for canonical links and the sitemap |
-| `DOCS_AUDIENCE` | variable, optional | `internal` to publish every document as it is. Only behind Access |
-| `DOCS_ACCESS_URLS` | variable, with `internal` | Every address of the site, separated by spaces |
 
-### Steps for the owner: a public site
+### The domain
 
-1. Read the review list in the pull request that added this directory, and adjust
-   [`public.yml`](public.yml) if something else should stay out.
+jimmysong.io is on Cloudflare: its name servers are Cloudflare's, and every site of the
+owner's under it (`contacts`, `docs`, `draft`, `awesome`, `landscape`, `md`, ...) is a
+custom domain of a Pages project in the same account, served through Cloudflare's proxy
+(read with `dig` and `wrangler pages project list`, 2026-11-29; the zone's settings
+themselves could not be read with the login on this Mac). A new subdomain is set up the
+same way. Three names that are free today; the choice is the owner's:
+
+| Name | For | Against |
+| --- | --- | --- |
+| `agentic-infra-lab.jimmysong.io` | The repository's name; says what it is | Long |
+| `agentic-infra.jimmysong.io` | Shorter | Close to the existing `ai-infra.jimmysong.io`, which is another site |
+| `lab.jimmysong.io` | Short | Generic: it takes the name for every later lab |
+
+### Steps for the owner
+
+1. Look at the public site (`make docs-serve`) and at the list of what is left out, and
+   adjust [`public.yml`](public.yml) if something else should stay out.
 2. Create the project (the name `docs` is taken by another of the owner's sites):
    `npx wrangler pages project create agentic-infra-lab --production-branch main`.
-   It prints the project's `pages.dev` address.
+   It prints the project's `pages.dev` address, called `<project>.pages.dev` below.
 3. Create the token: Cloudflare dashboard, My Profile, API Tokens, Create Token, Custom
    token, permission Account / Cloudflare Pages / Edit, limited to the one account.
 4. In the repository:
    ```sh
    gh secret set CLOUDFLARE_API_TOKEN        # paste the token
    gh secret set CLOUDFLARE_ACCOUNT_ID       # paste the account ID
+   gh variable set DOCS_SITE_URL --body https://<name>.jimmysong.io/
    gh variable set CLOUDFLARE_PAGES_PROJECT --body agentic-infra-lab
    gh workflow run docs.yml --ref main       # or wait for the next push to main
    ```
+5. The domain: dashboard, Workers & Pages, the project, **Custom domains**, **Set up a
+   custom domain**, enter `<name>.jimmysong.io`, **Continue**, **Activate domain**.
+   Because the zone is in the same account, Cloudflare adds the DNS record itself:
 
-To switch publishing off again: `gh variable delete CLOUDFLARE_PAGES_PROJECT`.
+   | Type | Name | Target | Proxy |
+   | --- | --- | --- | --- |
+   | CNAME | `<name>` | `<project>.pages.dev` | Proxied |
 
-Links from the site to files of the repository (scripts, manifests) lead to GitHub and
-ask for a login while the repository is private.
+   The certificate is issued within minutes. `wrangler` has no command for this step.
+   The `pages.dev` address keeps working beside the custom domain.
 
-### Steps for the owner: a private site, behind Cloudflare Access
+To switch publishing off again: `gh variable delete CLOUDFLARE_PAGES_PROJECT`. To take
+the site down: delete the custom domain and the project in the dashboard.
 
-Access puts a login (a one-time code by e-mail, or GitHub or Google) in front of the
-site; the free Zero Trust plan covers up to 50 users. Do this **before the first
-deploy**, so that nothing is public in between:
+Not tried: nothing was created, so the deploy job and the domain steps follow
+Cloudflare's documentation ([direct upload with CI](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/),
+[custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/))
+as read on 2026-11-29.
 
-1. Step 2 above (create the project).
-2. Dashboard, Workers & Pages, the project, Settings, General: **Enable access policy**.
-   This protects the preview addresses (`*.<project>.pages.dev`) only.
-3. Select **Manage** on that policy; under Access, Applications, open the project's
-   application, **Configure**, and in **Public hostname** delete the `*` from the
-   subdomain field. Save. Now the `pages.dev` address itself is protected. In the
-   application's policy, allow exactly the e-mail addresses that may read the site.
-4. Back in the project's settings, **Enable access policy** once more, so that the
-   preview addresses are protected again. There are now two Access applications.
-5. Check: `curl -sI https://<project>.pages.dev/` answers `302` with a `location` on
-   `cloudflareaccess.com`.
-6. Steps 3 and 4 of the public site, and, to publish every document as it is:
-   ```sh
-   gh variable set DOCS_AUDIENCE --body internal
-   gh variable set DOCS_ACCESS_URLS --body "https://<project>.pages.dev/"
-   ```
-   Without these two the site is the public build, behind the login.
+### If the site should be private after all
 
-Source: [Cloudflare Pages, known issues, "Enable Access on your `*.pages.dev` domain"](https://developers.cloudflare.com/pages/platform/known-issues/)
-(read 2026-11-29). Not tried here: nothing was created.
-
-### A custom domain
-
-1. Dashboard, Workers & Pages, the project, **Custom domains**, **Set up a domain**, for
-   example `agentic-infra-lab.jimmysong.io`. The zone is in the same Cloudflare account,
-   so Cloudflare creates the CNAME record itself. `wrangler` has no command for this.
-2. `gh variable set DOCS_SITE_URL --body https://agentic-infra-lab.jimmysong.io/`
-3. For a private site: add the domain **first**, then the login (a custom domain cannot
-   be added to a hostname that already has an Access policy). Zero Trust, Access
-   controls, Applications, **Create new application**, **Self-hosted**, add the custom
-   domain as public hostname, with the same policy. Then add the address to
-   `DOCS_ACCESS_URLS`. Without this application the custom domain shows a login that
-   does not work, and the `pages.dev` address must stay protected too, or it is a way
-   around the login.
+Cloudflare Access can put a login in front of a Pages site (free for up to 50 users);
+the steps are in Cloudflare's [known issues, "Enable Access on your `*.pages.dev`
+domain"](https://developers.cloudflare.com/pages/platform/known-issues/). Both the
+`pages.dev` address and the custom domain need it, and the custom domain has to be added
+before its Access application. The workflow would still upload the public build.
