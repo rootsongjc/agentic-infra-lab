@@ -11,7 +11,11 @@ in the spirit of "Kubernetes The Hard Way", but for agentic infra.
 > The only executed checks are one-off feasibility probes on a Mac Mini, in throwaway VMs
 > ([`docs/deployment-options.md`](docs/deployment-options.md), section 9). There is no
 > Terraform code and no camera tool. A first demo application exists ([`apps/demo`](apps/demo/)): Act 1 of the demo
-> and Act 3 run end to end in the Local option, with a stub in place of the image model. Install automation exists for
+> and Act 3 run end to end in the Local option. The image step is a real edit by an external provider: Azure
+> (`gpt-image-2.5-flare`), three identical requests at once with the first picture used, and Alibaba Model Studio
+> (Bailian) behind it when Azure refuses or fails. A job took 17.5 to 21 s, measured on an idle Mac with a synthetic
+> test picture; without credentials a stub runs. A rehearsal with a photo of real people and any run from outside
+> the Mac have not been done. Install automation exists for
 > the Local option only: `make provision`, `bootstrap`, `deploy`, `verify` and `destroy`
 > with `PROFILE=local` bring the stack up in an OrbStack machine on a Mac, without
 > PowerContext ([`docs/local.md`](docs/local.md)); and one step for Cloud,
@@ -172,6 +176,7 @@ make benchmark                 # run the experiments and collect metrics
 make destroy                   # tear everything down
 make docs                      # build the public documentation site into .out/site; works today
 make docs-serve                # serve it on http://127.0.0.1:8000
+make docs-publish              # PUBLISHES the public build of main to Cloudflare Pages
 ```
 
 `PROFILE` defaults to `minimal`. `SANDBOX_RUNTIME=kata|gvisor|runc` selects the runtime
@@ -184,7 +189,7 @@ Tracing (Jaeger) is always installed in the Cloud profiles and off by default wi
 the cluster the current kubeconfig context points at); every other target or profile prints that it
 is not implemented yet and exits non-zero. The Local option runs one job at a time;
 concurrency is demonstrated in Cloud. `make docs` builds this documentation as a site
-([`website/README.md`](website/README.md)); it is not published.
+and `make docs-publish` publishes its public edition ([`website/README.md`](website/README.md)).
 
 ### The virtual test
 
@@ -263,10 +268,11 @@ The demo application is in [`apps/demo/`](apps/demo/). The camera tool is not wr
 | Design | Written: [`docs/design.md`](docs/design.md) (Cloud), [`docs/deployment-options.md`](docs/deployment-options.md) (Local and Cloud side by side), [`docs/demo.md`](docs/demo.md) (the demo, second iteration: three acts). Plans, with open decisions for the owner |
 | Version pins | Resolved to chart versions and image tags. Compatibility checked on paper: [`docs/compatibility.md`](docs/compatibility.md) (310 claims: 121 verified by source, 27 by dry-run, 77 by one-off local probes, 38 inferred, 47 unknown) |
 | Component values, manifests, profile definitions | Written; rendered and schema-checked by `make virtual-test`; unvalidated on the cloud target |
-| Local option | Feasibility probed on a Mac Mini in throwaway VMs: the whole stack once under Lima with Kata, the sandbox path once under OrbStack with gVisor (now the default), and the gateway side of the three-act demo once under OrbStack (tool calls through the gateway, the rate limit, tracing). Since 2026-11-28 `make provision` to `make verify` bring it up in one OrbStack machine with gVisor ([`docs/local.md`](docs/local.md)); PowerContext is skipped (not built). Act 1 of the demo runs there end to end with a stub image backend |
+| Local option | Feasibility probed on a Mac Mini in throwaway VMs: the whole stack once under Lima with Kata, the sandbox path once under OrbStack with gVisor (now the default), and the gateway side of the three-act demo once under OrbStack (tool calls through the gateway, the rate limit, tracing). Since 2026-11-28 `make provision` to `make verify` bring it up in one OrbStack machine with gVisor ([`docs/local.md`](docs/local.md)); PowerContext is skipped (not built). Act 1 and Act 3 of the demo run there end to end, the image edited by an external provider (the row "Demo application") |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |
 | Infrastructure automation (`provision` to `destroy`), harness configuration | Local: implemented, without PowerContext. Cloud and the harness configuration: planned |
-| Demo application | A first version: Act 1 and Act 3 run end to end in the Local option, on localhost, with a stub image backend ([`apps/demo`](apps/demo/), [`docs/runbook.md`](docs/runbook.md)). Memory, a real image provider and any run from outside the Mac are missing |
+| Demo application | A first version: Act 1 and Act 3 run end to end in the Local option, on localhost ([`apps/demo`](apps/demo/), [`docs/runbook.md`](docs/runbook.md)). The image step is on Azure (`gpt-image-2.5-flare`): each edit sends three identical requests at once and uses the first picture, and Alibaba Model Studio (Bailian) steps in when all three are refused or fail; without credentials a stub runs. A stage job took 17.5 to 21 s (eight jobs, median 18.4 s; 2026-11-29, an idle Mac, a synthetic test picture). Not done: a rehearsal with a photo of real people, any run from outside the Mac, memory |
+| Documentation site | The public edition of these documents, built by `make docs` and published by hand with `make docs-publish` ([`website/README.md`](website/README.md)) |
 | Camera tool, experiments, dashboards | Planned |
 
 The phases are described in [`docs/roadmap.md`](docs/roadmap.md).
