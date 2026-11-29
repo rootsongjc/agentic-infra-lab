@@ -37,8 +37,8 @@ THEMES = (
     # model redraw the people, and fewer of them came out as themselves (apps/demo/README.md).
     Theme("space", "On the Moon", "put everyone on the Moon, helmets off",
           "Leave every person exactly where they stand and change only what is around them: the floor becomes grey "
-          "lunar ground and the walls become black sky with the Earth above the horizon. Each person holds a white "
-          "space helmet under one arm; every head is bare."),
+          "lunar ground and the walls become black sky with the Earth above the horizon. Every single person, in every "
+          "row, holds a white space helmet under one arm; every head is bare."),
     Theme("ink", "Ink painting", "repaint the whole scene as a Chinese ink-wash painting",
           "Every person stays in place."),
 )

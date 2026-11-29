@@ -29,7 +29,7 @@ comes from the presenter's phone, which is the camera fallback the design alread
 his company's account. It edits the room photo itself, so the room sees itself, changed
 as the theme asks, and it kept every one of eight synthetic people recognisable in every
 test. **The aim of a job under 10 seconds is knowingly given up for it:** Azure answers
-in 16 to 27 s, so Act 1 is a wait of about 26 s, shown as what it is. Alibaba Model
+in 13 to 18 s (27 s once), so Act 1 is a wait of about 21 s (20 to 26 s measured), shown as what it is. Alibaba Model
 Studio (Bailian) stays behind it: when Azure refuses the photo or fails, Bailian edits
 it instead and the screen says so (that stays on; it costs the owner 0.2 yuan a time).
 If the owner changes his mind, Bailian for the whole show is one line,
@@ -43,16 +43,16 @@ and so cannot edit a photo; its backend stays in the code as an option that is n
 
 ## The eight minutes
 
-A plan, not a measurement: only the job's 25 to 28 s and the check times were measured.
+A plan, not a measurement: only the job's 20 to 26 s and the check times were measured.
 Rehearse it with a stopwatch.
 
 | Minute | What happens | Note |
 | --- | --- | --- |
 | 0:00 | Screen key `2`. The room photo from the phone | Upload: a second or two on the Mac itself; over Tailscale not measured |
 | 0:30 | Name the theme, press "Start" | Leave a few seconds after the upload: `ready` must be true |
-| 0:30 to 1:00 | **The wait, about 26 s** | See below |
+| 0:30 to 1:00 | **The wait, about 21 s (20 to 26 s)** | See below |
 | 1:00 | The edited photo beside the room photo; the clock turns green | Read out the prompt: the agent's short sentence, and what the application added to keep the people |
-| 1:30 | Optional second theme | 15 s for a sandbox to stand ready, then another 26 s: about a minute in all. Skip it if the first took long |
+| 1:30 | Optional second theme | 15 s for a sandbox to stand ready, then another 21 to 26 s: under a minute in all. Skip it if the first took long |
 | 2:30 | Act 3 a: key `3`, "Send 200 taps at once" | Counters update with the next scrape, up to 5 s |
 | 3:30 | Act 3 b: "Start the egress drill" | About 5 s, then up to 10 s for the counter |
 | 4:30 | Act 3 c: key `4`, the trace of the job | `d` for the drill's trace |
@@ -305,6 +305,17 @@ The egress drill: refused, the direct attempt blocked, the counter up by one. A 
 billed that day for this, 22 of them outside the cluster. Details and what was dropped:
 [`../apps/demo/README.md`](../apps/demo/README.md), "How fast a job is" and "The people
 stay themselves".
+
+Last on 2026-11-29, **why a job takes so long, and other models** (30 billed Azure
+requests; the owner's real group photo only directly against Azure, with the fallback
+off; stage jobs with the synthetic test card): `make verify` 12 passed, 2 skipped (its
+job 57 s, while another workspace on the Mac was rendering video and nothing stood
+ready); `hack/preshow.sh --job` GO, its job 21 s, edited by Azure; seven stage jobs in
+19.8 to 26.1 s, all by the agent, all edited by Azure, no refusal. Six other image
+models were deployed, compared and deleted; none replaces `gpt-image-2.5-flare`. The
+table of where the seconds go and the comparison:
+[`../apps/demo/README.md`](../apps/demo/README.md), "Azure". Not re-run this time: the
+200 taps and the egress drill as stage acts (the egress checks of `make verify` passed).
 
 Later again on 2026-11-29, with **Azure** (`gpt-image-2.5-flare`, 21 billed requests in
 all, drawn and synthetic people only): `make verify` 12 passed, 2 skipped, its job 26 s
