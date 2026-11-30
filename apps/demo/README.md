@@ -173,7 +173,7 @@ under the application's stage during which it began; that is a grouping by time,
 claim about who called whom.
 
 Keys, shown on the buttons: `C` camera on, take the picture, retake; `P` pick a file;
-`1` `2` the theme (the Moon, which is chosen when the page opens, and ink painting); `Enter` start; `B` the burst; `D` the drill; `F` the two pictures
+`1` `2` `3` the theme (the Moon, which is chosen when the page opens, wool felt, and cartoon); `Enter` start; `B` the burst; `D` the drill; `F` the two pictures
 large; `T` the timeline large, with every row; `Esc` closes either; `L` switches the language. A held key does not
 repeat, and a button pressed with the mouse gives the keyboard back to the page, so
 `Enter` always means Start.
@@ -360,12 +360,12 @@ synthetic test card. Times are whole requests on a new connection:
 
 | Model | Time | People on the 45-person photo | Banner text | Scene | Price a picture |
 | --- | --- | --- | --- | --- | --- |
-| **`gpt-image-2.5-flare`** (kept) | 15.1 to 17.0 s | all kept, faces plausible at that size | kept, once the prompt names it | Moon: everyone holds a helmet. Flying: mild | 0.010 to 0.017 USD (800 to 1,700 tokens in, 118 out) |
+| **`gpt-image-2.5-flare`** (kept) | 15.1 to 17.0 s | all kept, faces plausible at that size | kept, once the prompt names it | Moon: everyone holds a helmet. An earlier theme: mild | 0.010 to 0.017 USD (800 to 1,700 tokens in, 118 out) |
 | `gpt-image-2` | 15.8 to 19.3 s | all kept | kept | as good, darker | the same rates |
 | `gpt-image-1.5` | 16.3 s | kept, redrawn larger | lost | changed | not on the price list read |
 | `gpt-image-1-mini` | 14.4 s | **replaced by other people** | lost | changed | not on the price list read |
 | `FLUX.1-Kontext-pro` | 9.7 s | **about half of them gone** | lost | changed | 0.04 USD |
-| `FLUX.2-pro` | 9.0 to 10.7 s (14.5 s with a 1536 px input) | all kept, very close to the photo | kept | **weak**: 3 helmets for 45 people; asked harder, it blanked several faces; "Flying" came back as the photo, or with large invented people in the back row | about 0.04 USD (0.03 for the first megapixel out, 0.015 a megapixel in) |
+| `FLUX.2-pro` | 9.0 to 10.7 s (14.5 s with a 1536 px input) | all kept, very close to the photo | kept | **weak**: 3 helmets for 45 people; asked harder, it blanked several faces; an earlier theme came back as the photo, or with large invented people in the back row | about 0.04 USD (0.03 for the first megapixel out, 0.015 a megapixel in) |
 | `FLUX.2-flex` | 13.0 s | **several faces blanked** | kept | changed | not on the price list read |
 
 Not deployed: `gpt-image-2.5-sunburst` (compared before: slower), `gpt-image-1`
@@ -437,9 +437,8 @@ step and the screen said so.
 
 **How well people survive.** Better than with Bailian. Test picture: eight different
 synthetic adults in a meeting room (made by the same Azure model from a text; nobody
-real). In every edit looked at (Moon five times, flying twice, ink twice) **all eight people were there, each plainly themselves**: face, hair,
-glasses, beard, build, clothes. On the Moon every one of them held a helmet. Flying
-lifted everyone clear of the floor. Bailian on the same picture and prompt: all eight
+real). In every edit looked at (Moon five times, two earlier themes twice each) **all eight people were there, each plainly themselves**: face, hair,
+glasses, beard, build, clothes. On the Moon every one of them held a helmet. Bailian on the same picture and prompt: all eight
 there and recognisable, softer faces, two helmets among eight. Drawn figures: eight of
 eight unchanged, each with a helmet. Real faces remain the owner's rehearsal. This
 picture, scaled down, is now the test card of `make verify` and `hack/preshow.sh --job`
@@ -449,7 +448,7 @@ picture, scaled down, is now the test card of `make verify` and `hack/preshow.sh
 with no reason given beyond the stage: twice a synthetic group in which some figures
 looked like children (output stage; the adults-only picture was never refused), once a
 plain gradient with a prompt about "everyone" (input stage), and once the drawn test
-card with the flying theme (output stage), which the same card and theme had passed
+card with an earlier theme (output stage), which the same card and theme had passed
 minutes before. So a refusal can come without a visible cause. Twice in 21 requests the
 connection also dropped with no answer; the adapter tries once more. When Azure refuses
 or fails, Bailian edits the picture if its key is present (`AIL_IMAGE_FALLBACK=off`
@@ -532,11 +531,11 @@ people; the owner's key, used with his permission):
 - **Latency:** the provider answered in 3.6 to 4.8 s in all 13 calls; the download took
   0.1 to 0.2 s (a PNG of 1.3 to 1.4 MB).
 - **Output size:** 1248x832 for a 3:2 photo, 1184x896 for 4:3, 1024x1024 for a square.
-- **Faithfulness depends on the prompt.** A style prompt (ink-wash) keeps the picture:
+- **Faithfulness depends on the prompt.** A style prompt keeps the picture:
   the layout, every object's place and colour, and the text on the screen in the drawn
   room, letter for letter; the road photo stayed the same road. A prompt about
   "everyone" on a picture with no people makes the model **invent people**: on the
-  drawn room it added a dozen figures and kept the room ("fly"), or kept the wall and
+  drawn room it added a dozen figures and kept the room, or kept the wall and
   replaced the floor and chairs with the moon ("astronauts on the moon"); on the road
   and the abstract picture it replaced the whole scene. What it does with real people
   in a real room is still not known: these pictures had none, on purpose.
@@ -601,13 +600,17 @@ was used.** Two test pictures: eight plainly different drawn figures in a drawn 
 and a photo-like picture of eight different synthetic people that the provider made
 from that drawing. 16 calls outside the cluster, then the jobs of the timing runs.
 
-**A third theme, Flying (everyone in the air above their seats), was measured with these and removed on 2026-12-01** (owner: another speaker had already shown that on stage). Its row here and the mentions of it in the measurements above stay as what was measured; the application has the Moon, which the page starts with, and ink painting.
+**The two style themes, tried on 2026-12-01** outside the cluster: the test card (the eight synthetic adults), one request for each edit straight through the Azure adapter, no race, quality `low`, 1008x672, the prompt being the theme's instruction, its detail and the sentence added to every prompt. Four requests, four pictures, none refused: wool felt 19.5 and 17.4 s, cartoon 16.5 and 17.0 s. In all four **all eight people are there, in the same place and order**, each with their clothing colours, hair, glasses and beard; nobody added. Wool felt: needle-felted figures with bead eyes in a room of felt and knitted wool under warm lamps; the faces become doll faces, so a person is told by hair, glasses, beard and clothes, not by the face. Cartoon: clean outlines and flat colours, the faces still close to the photo, the room unchanged. In two of the four the small line of text on the screen behind the group came back with one word changed. **Not tried: a large group, and a real photo**; thin back rows were the weak point before, and eight people in two rows do not show it.
+
+Two earlier themes were measured with the same pictures and removed on 2026-12-01; their rows stay, without their names.
 
 | Theme, final wording | Drawn figures | Synthetic people |
 | --- | --- | --- |
 | On the Moon: "change only what is around them", own clothes, a helmet under the arm | 8 of 8 unchanged, each with a helmet | 8 of 8 recognisable (face, hair, clothes) in 4 of the 5 runs looked at, two or three of them holding a helmet; in the fifth, 6 of 8, one of them altered |
-| Flying (removed 2026-12-01) | not run | 8 of 8 recognisable; the room unchanged; some float above the table, some barely leave the floor |
-| Ink painting | not run | 7 of 8 in each of 2 runs: one person at the edge is left out |
+| Wool felt: one felt figure for each person, same place and order, same clothing colours, hair, glasses | not run | 8 of 8 in each of 2 runs, same place and order; told apart by hair, glasses, beard and clothes |
+| Cartoon: one character for each person, same place and order, same clothing colours, hair, glasses | not run | 8 of 8 in each of 2 runs, same place and order, faces close to the photo |
+| An earlier theme (removed) | not run | 8 of 8 recognisable; the room unchanged; the effect uneven from one person to the next |
+| An earlier style theme (removed) | not run | 7 of 8 in each of 2 runs: one person at the edge is left out |
 
 What did worse, on the same synthetic picture:
 

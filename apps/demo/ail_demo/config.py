@@ -30,8 +30,8 @@ class Theme:
 # every word it writes takes time on stage. `detail` is what the application adds to the
 # agent's prompt for this theme, and imaging.KEEP_PEOPLE is added to every prompt: what
 # must not change does not depend on the small model's wording. The page shows both parts.
-# The first theme is the one the page starts with (owner, 2026-12-01: the Moon; a theme of
-# people in the air was removed, another speaker had shown that on the same stage).
+# The first theme is the one the page starts with (owner, 2026-12-01: the Moon, then wool
+# felt, warm because the talk is in winter, and a cartoon).
 THEMES = (
     # In their own clothes, a helmet under the arm: asking for spacesuits made the image
     # model redraw the people, and fewer of them came out as themselves (apps/demo/README.md).
@@ -39,8 +39,19 @@ THEMES = (
           "Leave every person exactly where they stand and change only what is around them: the floor becomes grey "
           "lunar ground and the walls become black sky with the Earth above the horizon. Every single person, in every "
           "row, holds a white space helmet under one arm; every head is bare."),
-    Theme("ink", "Ink painting", "repaint the whole scene as a Chinese ink-wash painting",
-          "Every person stays in place."),
+    # The two style themes redraw everybody, which is where a large group lost people in the
+    # back rows: so each says one figure for each person, same place and order, row by row,
+    # and what tells one person from the next (clothing colours, hair, glasses).
+    Theme("felt", "Wool felt", "remake the photo as a cute needle-felted wool scene, warm and cosy",
+          "Every person in the photo becomes one small needle-felted wool figure in the same place and the same "
+          "order, row by row, the back rows and the edges included, in the same pose: the same clothing colours, the "
+          "same hair colour and hairstyle, glasses and beards kept, so that each one can be told apart. The room "
+          "becomes soft felt and knitted wool in warm winter light, cosy, like a handmade stop-motion set."),
+    Theme("cartoon", "Cartoon", "redraw the photo as a cheerful cartoon",
+          "Every person in the photo becomes one cartoon character in the same place and the same order, row by "
+          "row, the back rows and the edges included, in the same pose: the same clothing colours, the same hair "
+          "colour and hairstyle, glasses and beards kept, so that each one can be told apart. Clean outlines and "
+          "flat bright colours; the same room behind them, drawn the same way."),
 )
 
 

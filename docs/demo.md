@@ -72,7 +72,7 @@ concurrency) are all still exercised; section 5 maps them.
 
 **Act 1, the group photo (about 1 min 45 s).** The presenter asks the agent to look at the
 room. While a QR code is on the screen, the audience votes on their phones for a theme:
-space or ink painting, for example. The vote closes, the agent takes one picture with the camera
+space or a cartoon, for example. The vote closes, the agent takes one picture with the camera
 on stage, edits it in the winning theme, and the big screen shows the room, transformed.
 One request, prepared and rehearsed: the reliable opener.
 

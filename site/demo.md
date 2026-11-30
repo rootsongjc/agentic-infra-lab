@@ -8,7 +8,7 @@ Local option, on one Mac.
 ## Act 1: the group photo
 
 The presenter takes a photo of the room in a web page on his laptop, with the browser's
-camera, and picks a theme: on the Moon, or ink painting. About 20 seconds later
+camera, and picks a theme: on the Moon, wool felt, or a cartoon. About 20 seconds later
 the edited photo is beside it. The same page is on the big screen the whole time, and
 shows each step of the job as it happens.
 

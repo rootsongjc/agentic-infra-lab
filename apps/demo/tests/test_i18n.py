@@ -48,7 +48,7 @@ def test_both_languages_have_the_same_keys_and_take_the_same_values():
 
 
 def test_every_key_the_code_uses_is_in_the_tables_and_every_key_is_used():
-    assert [theme.id for theme in THEMES] == ["space", "ink"]                # the Moon first: it is what the page starts with
+    assert [theme.id for theme in THEMES] == ["space", "felt", "cartoon"]                # the Moon first: it is what the page starts with
     used = keys_in_python() | keys_in_page() | {f"theme.{theme.id}" for theme in THEMES}
     assert len(keys_in_python()) > 80 and len(keys_in_page()) > 150          # the searches found what they are for
     assert sorted(used - set(EN)) == [], "used in the code, missing from the tables"

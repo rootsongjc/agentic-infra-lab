@@ -87,10 +87,10 @@ def test_start_uploads_once_and_caps_hold(tmp_path):
     (job,) = state.jobs.values()
     assert (job.instruction, job.origin, job.upload_bytes) == (conf.theme("space").instruction, "page", len(jpeg()))
     # a second Start while the first waits or runs is refused: Enter twice starts one job
-    again = client.post("/api/jobs", files=photo, data={"theme": "ink"})
+    again = client.post("/api/jobs", files=photo, data={"theme": "felt"})
     assert again.status_code == 409 and "one at a time" in again.json()["error"] and len(state.jobs) == 1
     job.status = "done"
-    assert client.post("/api/jobs", files=photo, data={"theme": "ink"}).status_code == 202
+    assert client.post("/api/jobs", files=photo, data={"theme": "felt"}).status_code == 202
 
     # the controls the checks use (hack/preshow.sh --job, make verify): a photo first, then a job
     state.jobs.clear()
