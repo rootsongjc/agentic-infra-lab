@@ -1,6 +1,6 @@
 ---
 title: apps/demo
-source_hash: 8038d58c57505e6c
+source_hash: fa3c15fa00e56328
 ---
 
 演示应用：主讲人的页面、任务队列和 agent 循环。它是设计允许的两段自有代码之一（[`../../docs/demo.md`](../../docs/demo.md) 第 6 节）。这里是为 Local 方案做的精简版演示：第一幕（合影）和第三幕（限流、被拦下的出站请求、一个请求的 trace）。怎样把它作为一场演示来运行：见 [`../../docs/runbook.md`](../../docs/runbook.md)。
@@ -94,9 +94,11 @@ source_hash: 8038d58c57505e6c
 
 页面拿到的内容不由页面做动画或计时：同一个任务看两次，画面相同。网关的 span 全都直接挂在任务之下（harness 把任务的 span 作为每次调用的父上下文发出去），所以时间线把每个 span 放在它开始时所处的应用阶段之下；这是按时间做的归组，不是在说谁调用了谁。
 
-按键都写在按钮上：`C` 打开摄像头、拍照、重拍；`P` 选一个文件；`1` `2` `3` 选主题；`Enter` 开始；`B` 突发；`D` 演练；`F` 放大两张图片；`T` 放大时间线并显示所有行；`Esc` 关闭放大。按住不放不会重复触发；用鼠标点过按钮之后，键盘焦点会还给页面，所以 `Enter` 永远表示 Start。
+按键都写在按钮上：`C` 打开摄像头、拍照、重拍；`P` 选一个文件；`1` `2` `3` 选主题；`Enter` 开始；`B` 突发；`D` 演练；`F` 放大两张图片；`T` 放大时间线并显示所有行；`Esc` 关闭放大；`L` 切换语言。按住不放不会重复触发；用鼠标点过按钮之后，键盘焦点会还给页面，所以 `Enter` 永远表示 Start。
 
 每个控件都有反馈：悬停、按下（按快捷键时也一样）、聚焦、选中、忙碌和禁用，各有不同的样子；每组控件旁边有一行字，说明它在等什么或者出了什么问题。**Start 不可能发出两次**：从按下到任务结束，按钮一直是忙碌状态；只要有任务在排队或运行，应用就拒绝第二个任务（`409`），不管它是谁发的。演练在运行期间也以同样的方式被拒绝。
+
+**两种语言**。页面有英文和中文两个版本：用顶部的 "EN / 中文" 开关切换，或者按 `L`。默认是英文，选择会记在浏览器里。切换立即生效，不用刷新，也不影响正在运行的任务，因为哪里都没有写死的句子：页面每种语言有一张表（[`static/strings.en.json`](ail_demo/static/strings.en.json)、[`static/strings.zh.json`](ail_demo/static/strings.zh.json)，两张表的键相同），应用报告任务情况时（步骤的文字、说明、时间线的一行、错误）给的是键和取值，不是句子（[`ail_demo/i18n.py`](ail_demo/i18n.py)）。页面每次绘制时再把句子填出来。两种语言里都保持原样的：项目和产品的名字（OpenSandbox、gVisor、Agentgateway、Jaeger、Prometheus、Azure）、命令（`normalize`、`finish`）、收到的 HTTP 状态行和响应头、演练的命令及其输出、服务商或应用对失败原因的原话、主题的指令（交给 agent 的那句话）、agent 写的提示词以及应用追加的内容。模拟器自己的选项和画在图片上的标注（在沙箱里画的）只有英文。不带 token 时看到的那个页面，两句话用两种语言同时写出。
 
 **摄像头**。页面向浏览器申请摄像头（`getUserMedia`），列出可用的摄像头并记住选择，实时显示画面，然后定格一张照片：缩放到 1536 px 并重新编码（没有 EXIF），只在按下 Start 时上传。在 Mac 上，附近的 iPhone 也是摄像头之一（连续互通相机）。浏览器只在安全上下文里把摄像头交给页面：`https://`（演示时由 `tailscale serve` 提供），或 `http://127.0.0.1`（在 Mac Mini 本机上）。在其他地方（比如通过普通 HTTP 访问 Mac Mini 在局域网里的地址）没有摄像头：页面会说明这一点，改为接收文件，可以从对话框里选，也可以拖到左边的图片上。浏览器拒绝授权或者找不到摄像头时，也是同样的处理。试过的：Chromium 的假摄像头（列表、实时画面、定格、上传）、被拒绝的授权、非安全上下文的页面。**没有试过：真实的摄像头，以及 iPhone**；该试什么写在 [`../../docs/runbook.md`](../../docs/runbook.md) 的 "The camera" 里。
 
@@ -378,6 +380,7 @@ python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
 ail_demo/config.py      settings from the environment; the three themes
 ail_demo/state.py       jobs, the counters of Act 3, the WebSocket hub (in memory)
 ail_demo/pipeline.py    what the page shows of a job: its steps and its notes, read off the job's record
+ail_demo/i18n.py        messages: a key and its values, which the page turns into a sentence in its language
 ail_demo/worker.py      the queue and the stages of a job; the edit_image tool
 ail_demo/agent.py       the harness: profile patch, system prompt, one runtime per job
 ail_demo/sandboxes.py   one sandbox per job (OpenSandbox SDK)
@@ -387,7 +390,7 @@ ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application'
 ail_demo/web.py         the page and its API on 8080
 ail_demo/main.py        entry point; the MCP tool on 8081
 ail_demo/simulate.py    a stand-in for everything behind the page, to look at it without a cluster
-ail_demo/static/        the page: console.html, console.css, console.js; the test card
+ail_demo/static/        the page: console.html, console.css, console.js; strings.en.json and strings.zh.json; the test card
 sandbox/                normalize.py, finish.py (labels the picture with what it is) and upload.py (the drill)
 tests/                  no cluster, no model, no network
 ```
@@ -400,7 +403,7 @@ tests/                  no cluster, no model, no network
 pip install -r requirements-test.txt && python -m pytest tests
 ```
 
-`tests/test_console.py` 管的是页面拿到的内容：没有发生的步骤绝不会显示成已完成；说明文字写了什么；时间线的各行（嵌套、标签、最慢的一跳、被拒绝和被限流的请求）；从 Jaeger 读出的 trace；以及通过替身跑完的整个任务和演练。页面本身是在无头 Chromium 里按两种尺寸、每一种状态看过的（[`../../docs/runbook.md`](../../docs/runbook.md) 的 "What was run"，最后一条）；仓库里没有浏览器测试。
+`tests/test_console.py` 管的是页面拿到的内容：没有发生的步骤绝不会显示成已完成；说明文字写了什么；时间线的各行（嵌套、标签、最慢的一跳、被拒绝和被限流的请求）；从 Jaeger 读出的 trace；以及通过替身跑完的整个任务和演练。`tests/test_i18n.py` 让两张字符串表互相对齐，也和代码对齐：某种语言缺了一个键、一句话和它的译文取值不同、代码用到的键表里没有、表里的键没有代码用到，都会失败。页面本身是在无头 Chromium 里按两种尺寸、每一种状态看过的（[`../../docs/runbook.md`](../../docs/runbook.md) 的 "What was run"，最后一条）；仓库里没有浏览器测试。
 
 ## 观察到的情况
 

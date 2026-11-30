@@ -282,7 +282,8 @@ class Worker:
         except Exception as exc:
             # On a busy node the pod can miss OpenSandbox's 60 s start limit. One more try.
             log.warning("job %s: sandbox creation failed (%s); trying once more", job.id, str(exc)[:120])
-            job.steps.append({"tool": "application", "detail": "the sandbox was slow to start; created again", "attempt": 0})
+            job.steps.append({"tool": "application", "kind": "sandbox-retry",
+                              "detail": "the sandbox was slow to start; created again", "attempt": 0})
             self.state.publish()
             job.sandbox_id = await box.create()
         await box.put("/work/in.jpg", job.photo)

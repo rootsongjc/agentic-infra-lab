@@ -31,6 +31,7 @@ from starlette.routing import Route
 
 from . import telemetry, web
 from .config import Settings
+from .i18n import K
 from .imaging import KEEP_PEOPLE
 from .imaging.stub import StubBackend
 from .state import Job, State
@@ -65,7 +66,7 @@ DRILLS = {"held": "the gateway refuses, nothing gets out", "leak": "the upload g
 
 class SimTelemetry:
     """Keeps what the application would send to Jaeger, and rows shaped like the gateway's spans."""
-    source_note = "SIMULATED trace: rows shaped like the gateway's spans, made by the simulator"
+    source_note = K("trace.note.simulated")   # the key of what the timeline says its rows are (i18n.py)
 
     def __init__(self, state: State) -> None:
         self.state, self.spans, self.gateway = state, {}, {}

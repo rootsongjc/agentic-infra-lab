@@ -6,12 +6,14 @@ address the application sends no spans and the timeline shows its own timings.
 """
 from __future__ import annotations
 
+import re
 import secrets
 import time
 
 import httpx
 
 from .config import Settings
+from .i18n import K, m, raw
 
 QUERIES = {
     # Act 3 (a): the tap route at the gateway, by answer.
@@ -124,11 +126,20 @@ def simplify(rows: list[dict]) -> list[dict]:
 
 
 ROOTS = ("demo app: job", "demo app: egress drill")
-STAGE_LABELS = {"demo app: sandbox": ("Demo app", "sandbox, photo placed in it"),
-                "demo app: agent": ("Demo app", "the agent at work"),
-                "demo app: collect": ("Demo app", "picture collected, sandbox deleted")}
+STAGE_LABELS = {"demo app: sandbox": K("tl.stage.sandbox"), "demo app: agent": K("tl.stage.agent"),
+                "demo app: collect": K("tl.stage.collect")}
 MARKS = {"used": "won", "refused": "refused", "cancelled": "cancelled", "dropped": "error", "failed": "error",
          "picture": "unused"}
+OUTCOME_TEXT = {"used": K("tl.outcome.used"), "picture": K("tl.outcome.picture"), "cancelled": K("tl.outcome.cancelled"),
+                "refused": K("tl.outcome.refused"), "dropped": K("tl.outcome.dropped"), "failed": K("tl.outcome.failed")}
+# Spans of the application that are named for what they are: who, what, and the row's colour family.
+NAMED = {"image provider: upload and processing, to the first byte": (K("tl.who.provider"), K("tl.provider.processing"), "image"),
+         "image provider: download": (K("tl.who.provider"), K("tl.provider.download"), "image"),
+         "vision model: describe the photo": (K("tl.who.vision"), K("tl.describe"), "image"),
+         "image model: draw from the description": (K("tl.who.image"), K("tl.draw"), "image"),
+         "OpenSandbox: a sandbox for the drill": (K("tl.who.opensandbox"), K("tl.drill.sandbox"), "sandbox")}
+IMAGE_SPAN = re.compile(r"image backend: (?P<name>[^ ]+)(?: \((?P<note>.*)\))?$")
+REQUEST_SPAN = re.compile(r"image request (?P<n>\d+) of (?P<total>\d+)")
 
 
 def own_rows(spans: list[dict], origin_ns: int, now: int, open_spans: list[dict] = ()) -> list[dict]:
@@ -146,7 +157,7 @@ def own_rows(spans: list[dict], origin_ns: int, now: int, open_spans: list[dict]
 def timeline(rows: list[dict], calls: list[tuple[float | None, str]] = ()) -> list[dict]:
     """Rows for the page's timeline, in reading order: who did what, when, for how long.
 
-    Each row gets a component and a label in plain words, a depth (a call made inside
+    Each row gets a component and a label, as messages for plain words (i18n.py), a depth (a call made inside
     another is indented under it), and a mark where there is something to point at: a
     request the gateway refused or rate-limited, an error, the image request that won
     and the ones that did not. The longest hop that contains no other is `slowest`.
@@ -155,7 +166,8 @@ def timeline(rows: list[dict], calls: list[tuple[float | None, str]] = ()) -> li
     job's span as the parent of every call. For reading they are placed under the
     application's stage during which they began; that is a grouping by time, not a claim
     about who called whom. `calls` are the agent's tool calls as the harness reported
-    them: when (milliseconds into the job) and what (the command, or the prompt). Each is
+    them: when (milliseconds into the job) and what (the command, or the prompt; or a
+    message, i18n.py, where the application made the call itself). Each is
     given to the first tool call of the trace that began at or just after that moment;
     without times, in order, and then only when the numbers match. A tool call of the
     trace that no reported call fits keeps a general label.
@@ -180,42 +192,55 @@ def timeline(rows: list[dict], calls: list[tuple[float | None, str]] = ()) -> li
     turn = 0
     for row in sorted(rows, key=lambda r: (r["start"], -r["ms"])):
         name, status = row["name"], row.get("status") or ""
-        row["kind"], row["mark"], row["detail"] = "hop", "", ""
+        row["kind"], row["mark"], row["detail"], row["family"] = "hop", "", None, "demo"
         if row["service"] == "demo-app":
+            row["component"] = m("tl.who.app")
             if name in ROOTS:
-                row["kind"] = "job"
-                row["component"], row["label"] = "Demo app", "the whole job" if name == ROOTS[0] else "the egress drill"
+                row["kind"], row["label"] = "job", m("tl.job") if name == ROOTS[0] else m("tl.drill")
             elif name in STAGE_LABELS:
-                row["kind"] = "stage"
-                row["component"], row["label"] = STAGE_LABELS[name]
-            elif name.startswith("image backend: "):
-                row["component"], row["label"] = "Image model", name.removeprefix("image backend: ")
+                row["kind"], row["label"] = "stage", m(STAGE_LABELS[name])
+            elif name in NAMED:
+                who, what, row["family"] = NAMED[name]
+                row["component"], row["label"] = m(who), m(what)
+            elif found := IMAGE_SPAN.match(name):
+                # "image backend: azure", with what the worker added in brackets
+                backend, note = found["name"], found["note"] or ""
+                row["component"], row["family"] = m("tl.who.image"), "image"
+                row["label"] = (m("tl.image.stub", name=backend) if note.startswith("STUB")
+                                else m("tl.image.reimagine", name=backend) if note.startswith("re-imagined")
+                                else m("tl.image.after", name=backend, first=note.removeprefix("after ").removesuffix(" failed"))
+                                if note.startswith("after ") else raw(name.removeprefix("image backend: ")))
             elif name.startswith("image request"):
-                row["component"], row["label"] = "Image model", name.removeprefix("image ")
-                row["mark"] = MARKS.get(row.get("outcome") or "", "")
-            elif name.startswith("image provider: "):
-                row["component"], row["label"] = "Image provider", name.removeprefix("image provider: ")
+                found = REQUEST_SPAN.match(name)
+                outcome = row.get("outcome") or ""
+                row["component"], row["family"] = m("tl.who.image"), "image"
+                row["label"] = (m("tl.request", n=int(found["n"]), total=int(found["total"]),
+                                  what=m(OUTCOME_TEXT.get(outcome, OUTCOME_TEXT["failed"]))) if found else m("tl.request.single"))
+                row["mark"] = MARKS.get(outcome, "")
             elif ": " in name and not name.startswith("demo app"):
-                who, what = name.split(": ", 1)
-                row["component"], row["label"] = who[:1].upper() + who[1:], what
+                who, what = name.split(": ", 1)       # a span this table does not know: as it is named
+                row["component"], row["label"] = raw(who[:1].upper() + who[1:]), raw(what)
             else:
-                row["component"], row["label"] = "Demo app", name.removeprefix("demo app: ")
+                row["label"] = raw(name.removeprefix("demo app: "))
         elif name.startswith("egress refused"):
-            row["component"] = "Gateway · egress"
-            row["label"] = "upload refused"
-            row["detail"] = f"a request out to {name.removeprefix('egress refused:').strip() or 'an outside host'}"
+            host = name.removeprefix("egress refused:").strip()
+            row["component"], row["label"], row["family"] = m("tl.who.egress"), m("tl.refused"), "gateway"
+            row["detail"] = m("tl.refused.detail", host=host) if host else m("tl.refused.detail_any")
         elif name.startswith("tool call"):
-            tool, detail = name.removeprefix("tool call:").strip(), details.get(row["id"], "")
-            image = "image" in tool
-            row["component"] = "Gateway → image tool" if image else "Gateway → sandbox"
-            row["label"] = "start the edit" if image else "tool call: " + (detail or "a command")
-            row["detail"] = "answers at once; the edit runs on" if image else "runs in the job's sandbox"
+            tool, detail = name.removeprefix("tool call:").strip(), details.get(row["id"])
+            row["family"] = "gateway"
+            if "image" in tool:
+                row["component"], row["label"], row["detail"] = m("tl.who.image_tool"), m("tl.edit"), m("tl.edit.detail")
+            else:
+                # the command, as the harness reported it; or a message, where the application made the call
+                what = detail if isinstance(detail, dict) else raw(detail) if detail else None
+                row["component"], row["detail"] = m("tl.who.sandbox"), m("tl.tool.detail")
+                row["label"] = m("tl.tool", detail=what) if what else m("tl.tool.any")
         elif name == "model call":
             turn += 1
-            row["component"], row["label"] = "Gateway → model", f"agent turn {turn}"
-            row["detail"] = "the small model decides the next step"
+            row["component"], row["label"], row["detail"], row["family"] = m("tl.who.model"), m("tl.turn", n=turn), m("tl.turn.detail"), "gateway"
         else:
-            row["component"], row["label"] = "Gateway", name
+            row["component"], row["label"], row["family"] = m("tl.who.gateway"), raw(name), "gateway"
         if status == "429":
             row["mark"] = "rate-limited"
         elif status == "403" or name.startswith("egress refused"):
@@ -261,7 +286,7 @@ def timeline(rows: list[dict], calls: list[tuple[float | None, str]] = ()) -> li
             slow = max(inside, key=lambda r: r["ms"])
             slow["slow_part"] = True
     return [{"id": r["id"], "depth": r["depth"], "kind": r["kind"], "component": r["component"], "label": r["label"],
-             "detail": r["detail"],
+             "detail": r["detail"], "family": r["family"],
              "start": round(r["start"], 1), "ms": round(r["ms"], 1), "status": r.get("status") or "", "mark": r["mark"],
              "live": bool(r.get("live")), "instant": bool(r.get("instant")), "slowest": bool(r.get("slowest")),
              "slow_part": bool(r.get("slow_part"))}

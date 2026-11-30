@@ -44,6 +44,11 @@ THEMES = (
 )
 
 
+# What the page says the limit on the burst's route is. The page has this sentence in both
+# languages; another value (AIL_TAP_LIMIT) is shown as it was set.
+TAP_LIMIT = "20 requests a second, burst 20"
+
+
 @dataclass(frozen=True)
 class Settings:
     gateway_url: str = os.environ.get("AIL_GATEWAY_URL", "http://inference-gateway.inference.svc.cluster.local")
@@ -82,7 +87,7 @@ class Settings:
     # Set only when tracing is on (the optional ConfigMap `tracing-env`): where to read traces and send spans.
     jaeger_url: str = os.environ.get("AIL_JAEGER_URL", "").rstrip("/")
     otlp_url: str = os.environ.get("AIL_OTLP_URL", "").rstrip("/")
-    tap_limit: str = os.environ.get("AIL_TAP_LIMIT", "20 requests a second, burst 20")
+    tap_limit: str = os.environ.get("AIL_TAP_LIMIT", TAP_LIMIT)
     drill_target: str = os.environ.get("AIL_DRILL_TARGET", "http://photo-drop.example.invalid/upload")
     data_dir: Path = Path(os.environ.get("AIL_DATA_DIR", "/data"))
     max_concurrent_jobs: int = int(os.environ.get("AIL_MAX_CONCURRENT_JOBS", "1"))

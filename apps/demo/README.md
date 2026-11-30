@@ -174,7 +174,7 @@ claim about who called whom.
 
 Keys, shown on the buttons: `C` camera on, take the picture, retake; `P` pick a file;
 `1` `2` `3` the theme; `Enter` start; `B` the burst; `D` the drill; `F` the two pictures
-large; `T` the timeline large, with every row; `Esc` closes either. A held key does not
+large; `T` the timeline large, with every row; `Esc` closes either; `L` switches the language. A held key does not
 repeat, and a button pressed with the mouse gives the keyboard back to the page, so
 `Enter` always means Start.
 
@@ -183,6 +183,23 @@ busy and disabled each look different, and beside each group one line says what 
 waiting for or what went wrong. **Start cannot be sent twice:** the button is busy from
 the press until the job has ended, and the application refuses a second job while one
 waits or runs (`409`), whatever sent it. The drill is refused the same way while one runs.
+
+**Two languages.** The page is in English and in Chinese: the switch "EN / 中文" at the
+top, or `L`. English is the default; the choice is remembered in the browser. It
+switches at once, without a reload and without touching a running job, because no
+sentence is fixed anywhere: the page has one table per language
+([`static/strings.en.json`](ail_demo/static/strings.en.json),
+[`static/strings.zh.json`](ail_demo/static/strings.zh.json), the same keys in both), and
+what the application reports about a job (a step's text, a note, a row of the timeline,
+an error) is a key with its values, not a sentence ([`ail_demo/i18n.py`](ail_demo/i18n.py)).
+The page fills the sentence in each time it draws. Shown as they are in both languages:
+the names of projects and products (OpenSandbox, gVisor, Agentgateway, Jaeger,
+Prometheus, Azure), commands (`normalize`, `finish`), an HTTP status line and headers
+as received, the drill's command and its output, a provider's or the application's own
+words for why something failed, the theme's instruction (what the agent is given), the
+prompt the agent wrote and what the application added to it. The simulator's own
+choices and the label drawn into the picture (inside the sandbox) are English only.
+The page without a token says its two sentences in both languages at once.
 
 **The camera.** The page asks the browser for a camera (`getUserMedia`), lists the
 cameras and remembers the choice, shows the picture live, and takes a still, which it
@@ -809,6 +826,7 @@ The application has one user, the presenter.
 ail_demo/config.py      settings from the environment; the three themes
 ail_demo/state.py       jobs, the counters of Act 3, the WebSocket hub (in memory)
 ail_demo/pipeline.py    what the page shows of a job: its steps and its notes, read off the job's record
+ail_demo/i18n.py        messages: a key and its values, which the page turns into a sentence in its language
 ail_demo/worker.py      the queue and the stages of a job; the edit_image tool
 ail_demo/agent.py       the harness: profile patch, system prompt, one runtime per job
 ail_demo/sandboxes.py   one sandbox per job (OpenSandbox SDK)
@@ -818,7 +836,7 @@ ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application'
 ail_demo/web.py         the page and its API on 8080
 ail_demo/main.py        entry point; the MCP tool on 8081
 ail_demo/simulate.py    a stand-in for everything behind the page, to look at it without a cluster
-ail_demo/static/        the page: console.html, console.css, console.js; the test card
+ail_demo/static/        the page: console.html, console.css, console.js; strings.en.json and strings.zh.json; the test card
 sandbox/                normalize.py, finish.py (labels the picture with what it is) and upload.py (the drill)
 tests/                  no cluster, no model, no network
 ```
@@ -835,7 +853,10 @@ pip install -r requirements-test.txt && python -m pytest tests
 `tests/test_console.py` holds what the page is given: that a step which has not happened
 is never shown as done, what the notes say, the timeline's rows (nesting, labels, the
 slow hop, refused and rate-limited requests), the trace read from Jaeger, and whole jobs
-and drills through the stand-in. The page itself was looked at in headless Chromium at
+and drills through the stand-in. `tests/test_i18n.py` holds the two string tables to each
+other and to the code: it fails on a key that one language lacks, on a sentence that takes
+other values than its translation, on a key the code uses and the tables lack, and on
+one no code uses. The page itself was looked at in headless Chromium at
 both sizes, in every state ([`../../docs/runbook.md`](../../docs/runbook.md), "What was
 run", last entry); there is no browser test in the repository.
 

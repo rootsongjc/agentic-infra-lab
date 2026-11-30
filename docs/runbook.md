@@ -60,7 +60,7 @@ Rehearse it with a stopwatch.
 
 | Minute | What happens | Note |
 | --- | --- | --- |
-| before | The page is open and says "sandbox ready"; `C`: the camera is on, the right one is chosen in the list | The camera's permission question is answered before the talk, not during it |
+| before | The page is open, in the language of the talk (`L`), and says "sandbox ready"; `C`: the camera is on, the right one is chosen in the list | The camera's permission question is answered before the talk, not during it |
 | 0:00 | Turn the iPhone (or the MacBook) to the room; `C` takes the picture. It stays on the left; `C` again retakes | Nothing has left the MacBook yet: the page says "Not uploaded yet" |
 | 0:30 | Name the theme (`1`, `2`, `3`), press `Enter` | One request: the photo and the theme. Upload: a second or two on the Mac itself; over Tailscale not measured |
 | 0:30 to 1:00 | **The wait, about 18 s (17.5 to 21 s)** | See below |
@@ -111,6 +111,11 @@ What that means for the show:
 - **The rate limit (Act 3 a)** cannot be exceeded by one person tapping: the limit is 20
   requests a second. The page's "Send 200 at once" (`B`) sends 200 requests from the
   MacBook's browser. The gateway treats them like any others.
+- **The language** of the page is English or Chinese: the switch "EN / 中文" at the top
+  right, or the key `L`. English is the default, the choice is remembered in that
+  browser, and switching in the middle of a job changes the texts and nothing else.
+  Choose it before the talk; the prompt the agent wrote, the gateway's answers and
+  the names of the projects stay as they are in either.
 - **The camera** needs a page the browser trusts: `https://` (which `tailscale serve`
   gives) or `http://127.0.0.1` (on the Mac Mini itself). On any other `http://` address,
   such as the Mac Mini's address on the home network, the browser gives the page no
@@ -626,6 +631,17 @@ burst and the drill** (one of each was the limit), and the timeline from the
 application's own timings on a live stack (tracing was on). Not run: a real camera,
 anything over Tailscale. Outside `make demo`, `hack/host_check.py` reported the cluster's
 API as not answering in a shell with proxy variables set; inside `make demo` it passed.
+
+On 2026-12-01, in the morning, **the page in two languages, against the stand-in and no
+cluster** (nothing billed): every state of the entry above again, in Chinese and in
+English, at both sizes, in headless Chromium. Checked there: no text of the page cut off
+in Chinese at either size (the line with the agent's prompt is one line by design, in
+both languages, and `F` shows it whole); `L` in the middle of a job changed every text
+and back, the job ran on and no second job started; no key without a sentence was
+reported by the page. Texts that were cut in English at 1366x768 were shortened (the
+captions under the photo, the theme buttons). **Not run: the Chinese page against the
+live stack**; the texts a real job produces are the same messages the stand-in
+produces, and the unit tests render each of them in both languages.
 
 Not run: a photo of real people; any image provider other than Alibaba Model Studio; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
 provider; a photo of people; a full show from start to end in one go; the recorded run.

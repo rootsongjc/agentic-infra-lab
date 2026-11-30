@@ -6,6 +6,9 @@ what became of each raced request, who ran the last step). Nothing here is timed
 animated: a step is `done` only when the record says it happened, and `pending` until
 then. The page draws what it is given.
 
+Every text here is a message (i18n.py): a key and its values, not a sentence. The page
+has the sentences, in English and in Chinese.
+
 States of a step:
   pending  it has not happened
   active   it is under way (`since`: milliseconds into the job, where that is known)
@@ -15,15 +18,20 @@ States of a step:
 """
 from __future__ import annotations
 
+from .i18n import K, m, raw
 from .state import Job
 
-OUTCOMES = {"used": "answered first and is used", "picture": "answered too, not used", "cancelled": "was cancelled",
-            "refused": "was refused by the provider's safety system", "dropped": "lost its connection",
-            "failed": "failed", "running": "running"}
+ONE = {"picture": K("raced.one.picture"), "cancelled": K("raced.one.cancelled"), "refused": K("raced.one.refused"),
+       "dropped": K("raced.one.dropped"), "failed": K("raced.one.failed"), "running": K("raced.one.running")}
+MANY = {"picture": K("raced.many.picture"), "cancelled": K("raced.many.cancelled"), "refused": K("raced.many.refused"),
+        "dropped": K("raced.many.dropped"), "failed": K("raced.many.failed"), "running": K("raced.many.running")}
+# A step the application took by itself, by the `kind` the worker gave it.
+APPLICATION_STEPS = {"sandbox-retry": K("note.sandbox_retry")}
 
 
-def _seconds(ms: float) -> str:
-    return f"{ms / 1000:.1f} s"
+def _s(ms: float) -> str:
+    """Seconds with one decimal, as a value for a sentence that ends in " s"."""
+    return f"{ms / 1000:.1f}"
 
 
 def _short(text: str, limit: int = 110) -> str:
@@ -33,19 +41,16 @@ def _short(text: str, limit: int = 110) -> str:
 def steps(job: Job | None) -> list[dict]:
     """The seven steps of a job's path, in order. Without a job: all pending."""
     def step(id: str, component: str, title: str, text: str) -> dict:
-        return {"id": id, "component": component, "title": title, "text": text, "state": "pending",
+        return {"id": id, "component": m(component), "title": m(title), "text": m(text), "state": "pending",
                 "ms": None, "at": None, "since": None, "by": None, "requests": None, "count": 1}
 
-    upload = step("upload", "Browser → gateway", "Photo upload", "the photo goes to the demo app")
-    sandbox = step("sandbox", "OpenSandbox · gVisor", "Sandbox", "one sandbox for this job; the photo is placed in it")
-    normalize = step("normalize", "Agent → gateway → sandbox", "Check the photo",
-                     "tool call: normalize (decode, drop metadata, scale)")
-    prompt = step("prompt", "Agent → gateway → image tool", "Write the prompt",
-                  "tool call: start the edit; it answers at once")
-    image = step("image", "Image model", "Image model", "edits the photo while the agent goes on")
-    finish = step("finish", "Agent → gateway → sandbox", "Label the picture",
-                  "tool call: finish (waits for the edit, labels it)")
-    result = step("result", "Demo app → this page", "Result", "the picture is shown; the sandbox is deleted")
+    upload = step("upload", "who.browser", "step.upload.title", "step.upload.text")
+    sandbox = step("sandbox", "who.sandbox", "step.sandbox.title", "step.sandbox.text")
+    normalize = step("normalize", "who.agent_sandbox", "step.normalize.title", "step.normalize.text")
+    prompt = step("prompt", "who.agent_image", "step.prompt.title", "step.prompt.text")
+    image = step("image", "who.image", "step.image.title", "step.image.text")
+    finish = step("finish", "who.agent_sandbox", "step.finish.title", "step.finish.text")
+    result = step("result", "who.app_page", "step.result.title", "step.result.text")
     out = [upload, sandbox, normalize, prompt, image, finish, result]
     if job is None:
         return out
@@ -58,19 +63,18 @@ def steps(job: Job | None) -> list[dict]:
 
     upload["state"] = "done"
     upload["ms"] = job.upload_ms
-    size = f"{max(1, round(job.upload_bytes / 1024))} kB"
-    upload["text"] = f"{size} accepted by the demo app" if job.origin == "page" else f"{size}, set by a presenter control"
+    kb = max(1, round(job.upload_bytes / 1024))
+    upload["text"] = m("step.upload.accepted", kb=kb) if job.origin == "page" else m("step.upload.control", kb=kb)
 
     ahead = job.prepared
     if "sandbox" in job.timings and failed_stage != "sandbox":
         sandbox["state"], sandbox["ms"] = "done", job.timings["sandbox"]
-        sandbox["text"] = (f"was ready (started ahead in {_seconds(ahead['sandbox_ms'])}); photo placed in it" if ahead
-                           else "created for this job; photo placed in it")
+        sandbox["text"] = m("step.sandbox.ready", s=_s(ahead["sandbox_ms"])) if ahead else m("step.sandbox.created")
     elif failed_stage == "sandbox":
         sandbox["state"], sandbox["ms"] = "failed", job.timings.get("sandbox")
     elif job.stage == "sandbox":
         sandbox["state"], sandbox["since"] = "active", 0
-        sandbox["text"] = "taking a sandbox and placing the photo in it"
+        sandbox["text"] = m("step.sandbox.taking")
 
     def agent_step(target: dict, mine: list[dict], settled: bool, waiting: str) -> None:
         """A tool call of the agent: active from the call until something later shows it came back."""
@@ -83,15 +87,15 @@ def steps(job: Job | None) -> list[dict]:
         if settled or back is not None or mine[-1] is not last or not in_agent:
             target["state"] = "done" if settled or back is not None or job.status != "failed" or mine[-1] is not last else "stopped"
         else:
-            target["state"], target["since"], target["text"] = "active", mine[-1].get("at"), waiting
+            target["state"], target["since"], target["text"] = "active", mine[-1].get("at"), m(waiting)
 
     normalized = [s for s in calls if s["tool"] == "sandbox_command_run" and "normalize" in s.get("detail", "")]
     prompted = [s for s in calls if s["tool"] == "image_edit_image"]
     finished = [s for s in calls if s["tool"] == "sandbox_command_run" and "finish" in s.get("detail", "")]
-    agent_step(normalize, normalized, job.has_source, "running in the sandbox: normalize")
-    agent_step(prompt, prompted, job.edit_at is not None, "the image tool is answering")
+    agent_step(normalize, normalized, job.has_source, K("step.normalize.running"))
+    agent_step(prompt, prompted, job.edit_at is not None, K("step.prompt.answering"))
     if job.prompt:
-        prompt["text"] = f"“{_short(job.prompt, 80)}”"
+        prompt["text"] = m("step.prompt.wrote", prompt=_short(job.prompt, 80))   # the agent's own words, in no language but its own
     if prompted and job.edit_at is None and prompt["state"] == "done":
         prompt["state"] = "stopped"   # the tool was called and did not start an edit
 
@@ -101,20 +105,19 @@ def steps(job: Job | None) -> list[dict]:
             if not mine:
                 target["state"] = "active"
                 target["since"] = (last.get("returned") or last.get("at")) if last else job.timings.get("sandbox")
-                target["text"] = "agent turn: the small model decides, through the gateway"
+                target["text"] = m("step.turn")
                 break
 
-    name = job.backend or "?"
-    image["component"] = {"stub": "Image STUB (no model)"}.get(job.mode, f"Image model · {name}")
+    image["component"] = m("who.image_stub") if job.mode == "stub" else m("who.image_named", name=job.backend or "?")
     if job.edit_at is not None:
         image["at"] = job.edit_at
-        racing = f"{job.raced} identical requests race" if job.raced > 1 else "one request, beside the agent"
+        racing = m("step.image.race", n=job.raced) if job.raced > 1 else m("step.image.one")
         if job.mode == "stub":
-            racing = "a local placeholder, no image model"
+            racing = m("step.image.stub")
         elif job.mode == "reimagine":
-            racing = "a new picture from a description, not an edit"
+            racing = m("step.image.reimagine")
         if job.fallback:
-            racing = f"{job.fallback['from']} failed: {job.fallback['to']} edits"
+            racing = m("step.image.fallback", first=job.fallback["from"], second=job.fallback["to"])
         image["text"] = racing
         if job.race:
             image["requests"] = [{"n": r["n"], "outcome": r["outcome"], "ms": r["ms"]} for r in job.race]
@@ -123,7 +126,7 @@ def steps(job: Job | None) -> list[dict]:
         if job.edited:
             image["state"], image["ms"] = "done", job.timings.get("image_model")
         elif job.edit_error:
-            image["state"], image["text"] = "failed", _short(job.edit_error)
+            image["state"], image["text"] = "failed", m("step.image.failed")   # why is in the notes, in the provider's own words
         elif running:
             image["state"], image["since"] = "active", job.edit_at
         else:
@@ -131,29 +134,31 @@ def steps(job: Job | None) -> list[dict]:
 
     picture = job.timings.get("picture")
     if picture is not None and job.finished_by == "application":
-        finish.update(state="done", by="application", component="Demo app → sandbox", at=picture,
-                      text="the agent skipped this step; the application ran it")
+        finish.update(state="done", by="application", component=m("who.app_sandbox"), at=picture, text=m("step.finish.app"))
     elif finished:
         finish["at"], finish["count"] = finished[0].get("at"), len(finished)
+        asked = len(finished)
         if picture is not None:
             finish["state"] = "done"
+            if asked > 1:
+                finish["text"] = m("step.finish.text_n", n=asked)
         elif running:
             finish["state"], finish["since"] = "active", finished[-1].get("at")
-            finish["text"] = "waits in the sandbox for the edited picture"
+            finish["text"] = m("step.finish.waiting_n", n=asked) if asked > 1 else m("step.finish.waiting")
         else:
             finish["state"] = "stopped"
-        if len(finished) > 1:
-            finish["text"] += f" (asked {len(finished)} times)"
+            if asked > 1:
+                finish["text"] = m("step.finish.text_n", n=asked)
 
     if job.status == "done":
         result["state"], result["at"] = "done", picture
         # The job's own span ends after the sandbox is deleted: only then is that said.
         ended = any(span.get("id") == job.span_id for span in job.spans)
-        result["text"] = f"picture on screen at {_seconds(picture)}" + ("; sandbox deleted" if ended else "")
+        result["text"] = m("step.result.shown_deleted" if ended else "step.result.shown", s=_s(picture))
     elif failed_stage == "collect":
         result["state"] = "failed"
     elif running and job.stage == "collect":
-        result["state"], result["text"] = "active", "collecting the picture from the sandbox"
+        result["state"], result["text"] = "active", m("step.result.collecting")
 
     if job.status == "failed":
         # Whatever was under way when the job failed did not finish; where it failed is said once.
@@ -166,55 +171,53 @@ def steps(job: Job | None) -> list[dict]:
 
 
 def notes(job: Job | None) -> list[dict]:
-    """What else happened, in plain words. `tone`: info, warn or bad."""
+    """What else happened, as messages for plain sentences. `tone`: info, warn or bad."""
     if job is None:
         return []
     out: list[dict] = []
 
-    def say(kind: str, tone: str, text: str) -> None:
+    def say(kind: str, tone: str, text: dict) -> None:
         out.append({"kind": kind, "tone": tone, "text": text})
 
     if job.status in ("running", "done", "failed") and job.backend:
         if job.mode == "stub":
-            say("stub", "warn", "STUB image backend: no image model was called. The picture is a local placeholder transformation.")
+            say("stub", "warn", m("note.stub"))
         elif job.mode == "reimagine":
-            say("reimagine", "warn", "Re-imagined, not edited: a vision model described the photo in words and an image model "
-                                     "drew a NEW picture from that description. The people in it are invented.")
+            say("reimagine", "warn", m("note.reimagine"))
     first = job.fallback["from"] if job.fallback else job.backend
     if job.race and len(job.race) > 1:
         # One sentence: who won and when, then what became of the others. A refusal is named as one.
         winner = next((r for r in job.race if r["outcome"] == "used"), None)
         others = []
         for outcome in dict.fromkeys(r["outcome"] for r in job.race if r is not winner):   # requests that ended alike, together
-            same = [str(r["n"]) for r in job.race if r is not winner and r["outcome"] == outcome]
-            said = OUTCOMES.get(outcome, outcome)
-            others.append(f"request {same[0]} {said}" if len(same) == 1 else
-                          f"requests {', '.join(same[:-1])} and {same[-1]} {said.replace('was ', 'were ').replace('its connection', 'their connections')}")
+            same = [r["n"] for r in job.race if r is not winner and r["outcome"] == outcome]
+            others.append(m(ONE.get(outcome, ONE["failed"]), n=same[0]) if len(same) == 1
+                          else m(MANY.get(outcome, MANY["failed"]), ns=same))
         refused = any(r["outcome"] == "refused" for r in job.race)
         say("race", "warn" if refused or not winner else "info",
-            f"{len(job.race)} identical requests raced at {first}: "
-            + (f"request {winner['n']} answered first ({_seconds(winner['ms'])}) and is used; " if winner else "none gave a picture; ")
-            + "; ".join(others) + ".")
+            m("note.race.won", count=len(job.race), provider=first, n=winner["n"], s=_s(winner["ms"]), others=others) if winner
+            else m("note.race.none", count=len(job.race), provider=first, others=others))
     elif job.raced > 1 and job.edit_at is not None and not job.edit_error and not job.edited:
-        say("race", "info", f"{job.raced} identical requests are racing at {first}; the first picture that comes back is used.")
+        say("race", "info", m("note.race.running", count=job.raced, provider=first))
     if job.fallback:
-        why = "" if job.race and len(job.race) > 1 else f" ({_short(job.fallback['reason'], 120)})"   # the race note has said why
-        say("fallback", "warn", f"{job.fallback['from']} gave no picture{why}, so {job.fallback['to']}, the second provider, "
-                                "edited the photo instead.")
+        if job.race and len(job.race) > 1:   # the race note has said why
+            say("fallback", "warn", m("note.fallback", first=job.fallback["from"], second=job.fallback["to"]))
+        else:
+            say("fallback", "warn", m("note.fallback.why", first=job.fallback["from"], second=job.fallback["to"],
+                                      why=raw(_short(job.fallback["reason"], 120))))
     elif job.edit_error and not job.edited:
         refused = "refused" in job.edit_error
         say("refusal" if refused else "image", "bad",
-            ("The image provider refused the picture: " if refused else "The image step failed: ") + _short(job.edit_error, 160))
+            m("note.refused" if refused else "note.image_failed", why=raw(_short(job.edit_error, 160))))
     reminded = any(s.get("tool") == "reminder" for s in job.steps)
     if job.finished_by == "application":
-        say("application", "warn", ("The agent stopped before the last step, was reminded once and still skipped it; "
-                                    if reminded else "The agent skipped the last step; ")
-            + "the application ran it and labelled the picture.")
+        say("application", "warn", m("note.app.reminded") if reminded else m("note.app.skipped"))
     elif reminded:
-        say("reminder", "warn", "The agent stopped before the last step and was reminded once; then it ran the step itself.")
+        say("reminder", "warn", m("note.reminded"))
     if job.attempts > 1:
-        say("attempts", "warn", f"The agent needed {job.attempts} attempts.")
+        say("attempts", "warn", m("note.attempts", n=job.attempts))
     for s in job.steps:
         if s.get("tool") == "application" and s.get("kind") not in ("race", "fallback"):
-            say("application-step", "warn", f"The application: {_short(s.get('detail', ''), 160)}.")
+            known = APPLICATION_STEPS.get(s.get("kind"))
+            say("application-step", "warn", m("note.app_step", what=m(known) if known else raw(_short(s.get("detail", ""), 160))))
     return out

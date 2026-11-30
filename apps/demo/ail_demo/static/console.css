@@ -41,14 +41,16 @@ kbd {
 }
 .sim select { font: inherit; background: #1d1500; color: inherit; border: 1px solid var(--warn); border-radius: .3rem; padding: .1rem .2rem; max-width: 7.2rem; }
 .sim label { display: flex; align-items: center; gap: .2rem; }
-.clock { margin-left: auto; font-size: 2.3rem; font-weight: 700; color: var(--dim); white-space: nowrap; text-align: right; flex: none; }
+.lang { flex: none; margin-left: auto; font-size: .82rem; padding: .28rem .6rem; white-space: nowrap; }
+.lang [data-lang] { color: var(--faint); font-weight: 600; } .lang [data-lang].on { color: var(--text); font-weight: 800; text-decoration: underline; text-underline-offset: .2em; }
+.clock { margin-left: .9rem; font-size: 2.3rem; font-weight: 700; color: var(--dim); white-space: nowrap; text-align: right; flex: none; }
 .clock small { font-size: .9rem; font-weight: 600; margin-left: .5rem; }
 .clock.running { color: var(--accent); } .clock.done { color: var(--ok); } .clock.failed { color: var(--bad); }
 
 /* -- the pipeline ----------------------------------------------------------------------- */
 .pipeline { display: grid; grid-template-columns: repeat(4, 1fr) 1.35fr repeat(2, 1fr); gap: 1.1rem; min-width: 0; }
 .step {
-  position: relative; min-width: 0; padding: .5rem .6rem .45rem; border-radius: var(--r); overflow: visible;
+  position: relative; min-width: 0; padding: .4rem .6rem .32rem; border-radius: var(--r); overflow: visible;
   background: var(--panel); border: 2px solid var(--line-soft); display: flex; flex-direction: column;
   transition: border-color .25s, background-color .25s, opacity .25s;
 }
@@ -60,7 +62,7 @@ kbd {
 .step .who { font-size: .7rem; font-weight: 700; color: var(--faint); line-height: 1.2; min-height: 1.7rem; }
 .step .title { font-size: 1.08rem; font-weight: 700; margin-top: .1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .step .text { font-size: .82rem; color: var(--dim); margin-top: .2rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-.step .foot { margin-top: auto; display: flex; align-items: baseline; gap: .4rem; min-height: 1.5rem; }
+.step .foot { margin-top: auto; display: flex; align-items: baseline; gap: .4rem; min-height: 1.4rem; }
 .step .mark { width: 1.2rem; font-weight: 800; font-size: 1.05rem; }
 .step .time { font-size: 1.12rem; font-weight: 700; margin-left: auto; white-space: nowrap; }
 .step .tag { font-size: .68rem; font-weight: 700; text-transform: uppercase; color: var(--warn); white-space: nowrap; }
@@ -77,7 +79,7 @@ kbd {
 @keyframes glow { 50% { box-shadow: 0 0 0 .22rem color-mix(in srgb, var(--accent) 28%, transparent); } }
 .spin { display: inline-block; width: .85em; height: .85em; border: .16em solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -.1em; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.lanes { display: grid; gap: .14rem; margin-top: .25rem; }
+.lanes { display: grid; gap: .1rem; margin-top: .2rem; }
 .lane { display: grid; grid-template-columns: 1.1rem 1fr auto; gap: .35rem; align-items: center; font-size: .74rem; font-weight: 600; padding: .06rem .35rem; border-radius: .25rem; background: var(--raised); white-space: nowrap; }
 .lane .what { overflow: hidden; text-overflow: ellipsis; }
 .lane.used { color: var(--ok); } .lane.refused, .lane.dropped, .lane.failed { color: var(--bad); }
@@ -177,7 +179,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 }
 .action { flex: 1; font-size: .95rem; font-weight: 700; padding: .42rem .5rem; white-space: nowrap; display: flex; align-items: center; justify-content: center; min-width: 0; }
 .action .label { overflow: hidden; text-overflow: ellipsis; }
-.themes button { flex: 1 1 auto; font-size: .86rem; font-weight: 700; padding: .4rem .3rem; white-space: nowrap; min-width: 0; }
+.themes button { flex: 1 1 auto; font-size: .82rem; font-weight: 700; padding: .4rem .15rem; white-space: nowrap; min-width: 0; }
 .themes button kbd { margin: 0 .3em 0 0; }
 .ghost { font-size: .74rem; font-weight: 600; padding: .2rem .5rem; color: var(--dim); }
 #camera-list { width: 100%; font-size: .8rem; padding: .28rem .4rem; text-overflow: ellipsis; }
@@ -215,4 +217,7 @@ button[aria-busy="true"] kbd { display: none; }
 .locked { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(6, 10, 14, .94); text-align: center; padding: 2rem; }
 .locked h1 { font-size: 1.8rem; margin-bottom: .6rem; } .locked p { color: var(--dim); font-size: 1.1rem; }
 .locked code { color: var(--text); }
+/* Chinese: the small capitals of the English labels have no counterpart, so the small labels are a size larger. */
+:lang(zh-CN) .step .who { font-size: .72rem; line-height: 1.15; } :lang(zh-CN) .t-comp { font-size: .74rem; } :lang(zh-CN) .panel-head h2, :lang(zh-CN) .group h2 { font-size: .86rem; letter-spacing: 0; }
+:lang(zh-CN) .chip { font-size: .7rem; } :lang(zh-CN) .count span { font-size: .78rem; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

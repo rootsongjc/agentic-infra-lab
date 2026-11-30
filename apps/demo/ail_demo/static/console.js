@@ -11,6 +11,43 @@ const seconds = (ms) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const MAX_SIDE = 1536;
 
+// -- the page's texts ----------------------------------------------------------------------
+// Every sentence is in /static/strings.en.json and strings.zh.json, one table per language
+// with the same keys. The application sends messages, not sentences (ail_demo/i18n.py):
+// { k: key, v: values } or { raw: text shown as it is }. The page fills them in at every
+// drawing, so switching the language changes every text at once and touches nothing else.
+const STR = Object.fromEntries(await Promise.all(["en", "zh"].map(async (code) => [code, await (await fetch(`/static/strings.${code}.json`)).json()])));
+let lang = localStorage.getItem("ail-lang") === "zh" ? "zh" : "en";
+const K = (key) => key;                       // marks a key that is kept in a table before it is used
+const M = (k, v) => ({ k, v });               // a message kept for later, so that it follows the language
+function show(value) {
+  if (value == null) return "";
+  if (Array.isArray(value)) {
+    const parts = value.map(show);
+    if (value.some((item) => item && typeof item === "object")) return parts.join(t("list.clause"));
+    return parts.length > 1 ? parts.slice(0, -1).join(t("list.sep")) + t("list.last") + parts.at(-1) : parts.join("");
+  }
+  return typeof value === "object" ? tr(value) : String(value);
+}
+function t(key, values) {
+  const sentence = STR[lang][key] ?? STR.en[key];
+  if (sentence == null) { console.error(`no text for "${key}"`); return key; }
+  return sentence.replace(/\{(\w+)\}/g, (_, name) => show(values?.[name]));
+}
+const tr = (message) => (message == null ? "" : typeof message === "string" ? message : "raw" in message ? message.raw : t(message.k, message.v));
+// What the application said went wrong: its own sentence for it when the page has one, else its words.
+const reason = (body, status) => (body.code && body.code in STR.en ? M(body.code) : { raw: body.error || `HTTP ${status}` });
+function applyStatic() {
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.title = t("title");
+  for (const node of document.querySelectorAll("[data-i18n]")) node.textContent = t(node.dataset.i18n);
+  for (const node of document.querySelectorAll("[data-i18n-title]")) node.title = t(node.dataset.i18nTitle);
+  for (const node of document.querySelectorAll("[data-i18n-aria]")) node.setAttribute("aria-label", t(node.dataset.i18nAria));
+  for (const node of document.querySelectorAll("[data-i18n-alt]")) node.alt = t(node.dataset.i18nAlt);
+  for (const node of document.querySelectorAll("#lang [data-lang]")) node.classList.toggle("on", node.dataset.lang === lang);
+}
+function setLang(next) { lang = next; localStorage.setItem("ail-lang", next); applyStatic(); render(); }
+
 let server = null;                    // the application's latest state
 const ui = {
   photo: null,                        // { blob, url, width, height, from }: the still that Start uploads
@@ -18,8 +55,8 @@ const ui = {
   uploading: null,                    // { began, bytes } while the upload is under way
   uploaded: {},                       // job id -> milliseconds this page measured from Start to accepted
   hiddenJob: undefined,               // the job that was on the page when a new photo was begun: no longer shown
-  camera: { state: "off", message: "", stream: null, deviceId: localStorage.getItem("ail-camera") || "" },
-  startError: "", photoError: "",
+  camera: { state: "off", message: null, stream: null, deviceId: localStorage.getItem("ail-camera") || "" },
+  startError: null, photoError: null, drillError: null,
   subject: "job",                     // which timeline is shown: job, burst or drill
   burst: null, drillSeen: null, purgeArmed: 0, locked: false, live: false,
 };
@@ -73,11 +110,11 @@ async function startCamera(deviceId) {
   if (!cameraPossible()) {
     camera.state = "unavailable";
     beginNewPhoto();
-    camera.message = `A browser gives a page the camera only over HTTPS or on http://127.0.0.1; this page is on ${location.protocol}//${location.host}. Pick a file (P), or drop a photo on the left picture.`;
+    camera.message = M("cam.msg.insecure", { origin: `${location.protocol}//${location.host}` });
     return render();
   }
   stopCamera();
-  camera.state = "starting"; camera.message = ""; ui.photoError = ""; beginNewPhoto(); render();
+  camera.state = "starting"; camera.message = null; ui.photoError = null; beginNewPhoto(); render();
   try {
     const video = { width: { ideal: 1920 }, height: { ideal: 1440 } };
     if (deviceId) video.deviceId = { exact: deviceId };
@@ -88,11 +125,7 @@ async function startCamera(deviceId) {
       return startCamera("");                // the camera chosen last time is not there: any camera
     }
     camera.state = { NotAllowedError: "denied", SecurityError: "denied", NotFoundError: "none" }[problem.name] ?? "error";
-    camera.message = {
-      denied: "The browser did not allow the camera. Pick a file (P), or drop a photo on the left picture. To allow it: the camera symbol in the address bar, then reload.",
-      none: "No camera was found. Pick a file (P), or drop a photo on the left picture.",
-      error: `The camera did not start (${problem.name}): another application may be using it. Pick a file (P), or try again.`,
-    }[camera.state];
+    camera.message = { denied: M("cam.msg.denied"), none: M("cam.msg.none"), error: M("cam.msg.error", { name: problem.name }) }[camera.state];
     return render();
   }
   const video = $("video");
@@ -102,7 +135,7 @@ async function startCamera(deviceId) {
   camera.state = "live";
   camera.deviceId = track.getSettings().deviceId || deviceId || "";
   if (camera.deviceId) localStorage.setItem("ail-camera", camera.deviceId);
-  track.onended = () => { if (camera.stream?.getVideoTracks()[0] === track) { stopCamera(); camera.state = "error"; camera.message = "The camera was disconnected. C starts it again; P picks a file."; render(); } };
+  track.onended = () => { if (camera.stream?.getVideoTracks()[0] === track) { stopCamera(); camera.state = "error"; camera.message = M("cam.msg.gone"); render(); } };
   await listCameras();
   render();
 }
@@ -112,16 +145,16 @@ async function listCameras() {
   const list = $("camera-list");
   if (!cameras.length) return;
   list.replaceChildren(...cameras.map((device, n) => {
-    const option = el("option", null, device.label || `Camera ${n + 1}`); option.value = device.deviceId;
+    const option = el("option", null, device.label || t("cam.option", { n: n + 1 })); option.value = device.deviceId;
     option.selected = device.deviceId === ui.camera.deviceId; return option;
   }));
 }
 // A new photo is being made: the job that was on the page gives way to it.
-function beginNewPhoto() { ui.hiddenJob = server?.job?.id ?? null; ui.startError = ""; traces.job = null; }
+function beginNewPhoto() { ui.hiddenJob = server?.job?.id ?? null; ui.startError = null; traces.job = null; }
 function setPhoto(blob, width, height, from) {
   if (ui.photo) URL.revokeObjectURL(ui.photo.url);
   ui.photo = { blob, url: URL.createObjectURL(blob), width, height, from };
-  ui.photoError = blob.size > (server?.max_upload_bytes ?? Infinity) ? "This photo is larger than the upload limit." : "";
+  ui.photoError = blob.size > (server?.max_upload_bytes ?? Infinity) ? M("photo.err.large") : null;
   beginNewPhoto(); render();
 }
 function clearPhoto() { if (ui.photo) URL.revokeObjectURL(ui.photo.url); ui.photo = null; }
@@ -146,13 +179,13 @@ async function useFile(file) {
     const still = await toJpeg(bitmap, bitmap.width, bitmap.height);
     setPhoto(still.blob, still.width, still.height, "file");
   } catch {
-    ui.photoError = `The browser cannot read "${file.name}" as a picture. Use a JPEG or PNG file.`; render();
+    ui.photoError = M("photo.err.unreadable", { name: file.name }); render();
   }
 }
 async function useTestcard() {
   if (busy()) return;
   const reply = await fetch("/static/testcard.jpg");
-  if (!reply.ok) { ui.photoError = "The test card could not be loaded."; return render(); }
+  if (!reply.ok) { ui.photoError = M("photo.err.testcard"); return render(); }
   const blob = await reply.blob(); const bitmap = await createImageBitmap(blob);
   setPhoto(blob, bitmap.width, bitmap.height, "testcard");
 }
@@ -164,12 +197,13 @@ function cameraButton() {
 }
 
 // -- Start: the photo and the theme in one request ---------------------------------------------
-const startBlock = () => (ui.uploading ? "Uploading the photo…" : server?.busy ? "A job is running: one at a time."
-  : !ui.photo ? "First a photo: the camera, a file, or the test card." : ui.photoError ? ui.photoError
-  : !ui.theme ? "Choose a theme." : "");
+// What stands in the way of Start, as a message; nothing when it can go.
+const startBlock = () => (ui.uploading ? M("block.uploading") : server?.busy ? M("block.busy")
+  : !ui.photo ? M("block.photo") : ui.photoError ? M("block.photo_bad")
+  : !ui.theme ? M("block.theme") : null);
 async function start() {
   if (startBlock() || !server) return;
-  ui.uploading = { began: performance.now(), bytes: ui.photo.blob.size }; ui.startError = ""; ui.subject = "job";
+  ui.uploading = { began: performance.now(), bytes: ui.photo.blob.size }; ui.startError = null; ui.subject = "job";
   stopCamera(); render();
   const form = new FormData(); form.append("theme", ui.theme); form.append("photo", ui.photo.blob, "photo.jpg");
   try {
@@ -178,13 +212,12 @@ async function start() {
       ui.uploaded[(await reply.json()).id] = performance.now() - ui.uploading.began;
       ui.hiddenJob = null;
     } else {
-      const said = (await reply.json().catch(() => ({}))).error;
-      ui.startError = reply.status === 429 && !said ? "The gateway's rate limit on new jobs refused it (429). Wait a moment."
-        : reply.status === 403 ? "The presenter token is needed again: open the link once more."
-        : `Not started: ${said || `HTTP ${reply.status}`}.`;
+      const body = await reply.json().catch(() => ({}));
+      ui.startError = reply.status === 429 && !body.error ? M("start.err.limit") : reply.status === 403 ? M("start.err.token")
+        : M("start.err.why", { why: reason(body, reply.status) });
     }
   } catch {
-    ui.startError = "Not started: no answer from the demo. Is the entry up?";
+    ui.startError = M("start.err.silent");
   }
   ui.uploading = null; render();
 }
@@ -225,11 +258,11 @@ async function burst() {
 }
 async function drill() {
   if (server?.drill?.status === "running" || ui.drillAsked) return;
-  ui.drillAsked = true; ui.drillError = ""; render();
+  ui.drillAsked = true; ui.drillError = null; render();
   try {
     const reply = await fetch("/api/control/drill", { method: "POST" });
-    if (!reply.ok) ui.drillError = `Not started: ${(await reply.json().catch(() => ({}))).error || `HTTP ${reply.status}`}.`;
-  } catch { ui.drillError = "Not started: no answer from the demo."; }
+    if (!reply.ok) ui.drillError = M("start.err.why", { why: reason(await reply.json().catch(() => ({})), reply.status) });
+  } catch { ui.drillError = M("drill.err.silent"); }
   ui.drillAsked = false; render();
 }
 async function purge() {
@@ -280,7 +313,8 @@ function control(button, { label, disabled = false, busy: working = false, press
   if (working) button.setAttribute("aria-busy", "true"); else button.removeAttribute("aria-busy");
   if (pressed != null) button.setAttribute("aria-pressed", String(pressed));
 }
-function hint(node, text, tone = "") {
+function hint(node, message, tone = "") {
+  const text = tr(message);
   if (node.textContent !== text) { node.textContent = text; node.title = text; }
   for (const name of ["ok", "warn", "bad"]) node.classList.toggle(name, name === tone);
 }
@@ -302,15 +336,15 @@ function render() {
 function badge(node, text, tone) { node.textContent = text; node.className = `badge ${tone}`.trim(); }
 function renderTop(job, now) {
   const { backend, simulation: sim } = server;
-  if (sim) badge($("b-backend"), "image: simulated", "warn");
-  else if (backend.mode === "stub") badge($("b-backend"), "image: STUB, no model", "warn");
-  else badge($("b-backend"), `image: ${backend.name}${backend.mode === "reimagine" ? ", re-imagined" : ""}${backend.race > 1 ? `, ${backend.race} raced` : ""}`, "ok");
-  if (server.busy) badge($("b-ready"), "job running", "");
-  else if (!server.warm) badge($("b-ready"), "nothing started ahead", "warn");
-  else badge($("b-ready"), server.prepared ? "sandbox ready" : "sandbox warming up", server.prepared ? "ok" : "warn");
+  if (sim) badge($("b-backend"), t("badge.sim"), "warn");
+  else if (backend.mode === "stub") badge($("b-backend"), t("badge.stub"), "warn");
+  else badge($("b-backend"), backend.mode === "reimagine" ? t("badge.image.reimagined", { name: backend.name }) : backend.race > 1 ? t("badge.image.raced", { name: backend.name, n: backend.race }) : t("badge.image", { name: backend.name }), "ok");
+  if (server.busy) badge($("b-ready"), t("badge.busy"), "");
+  else if (!server.warm) badge($("b-ready"), t("badge.cold"), "warn");
+  else badge($("b-ready"), server.prepared ? t("badge.ready") : t("badge.warming"), server.prepared ? "ok" : "warn");
   const tracing = sim ? sim.tracing : server.tracing;
-  badge($("b-trace"), tracing ? "tracing on" : "tracing off", tracing ? "ok" : "");
-  badge($("b-link"), ui.live ? "live" : "reconnecting", ui.live ? "ok" : "bad");
+  badge($("b-trace"), tracing ? t("badge.tracing.on") : t("badge.tracing.off"), tracing ? "ok" : "");
+  badge($("b-link"), ui.live ? t("badge.live") : t("badge.reconnecting"), ui.live ? "ok" : "bad");
   $("sim").hidden = !sim;
   if (sim) {
     const fill = (select, entries, chosen) => {
@@ -322,24 +356,24 @@ function renderTop(job, now) {
     $("sim-tracing").checked = sim.tracing;
   }
   const dial = $("clock");
-  let text = "ready", tone = "";
-  if (ui.uploading) { text = "uploading"; tone = "running"; }
-  else if (job?.status === "queued") { text = "queued"; tone = "running"; }
+  let text = t("clock.ready"), tone = "";
+  if (ui.uploading) { text = t("clock.uploading"); tone = "running"; }
+  else if (job?.status === "queued") { text = t("clock.queued"); tone = "running"; }
   else if (job?.status === "running") { text = seconds(now); tone = "running"; }
   else if (job?.timings.picture != null) { text = seconds(job.timings.picture); tone = "done"; }
-  else if (job?.status === "failed") { text = "failed"; tone = "failed"; }
-  const unit = tone === "done" ? "to the picture" : "";
+  else if (job?.status === "failed") { text = t("clock.failed"); tone = "failed"; }
+  const unit = tone === "done" ? t("clock.unit") : "";
   if (dial.dataset.sign !== text + unit) { dial.dataset.sign = text + unit; dial.replaceChildren(document.createTextNode(text), ...(unit ? [el("small", null, unit)] : [])); }
   dial.className = `clock ${tone}`.trim();
 }
 
-const OUTCOME = { used: "won, used", picture: "answered, not used", cancelled: "cancelled", refused: "refused", dropped: "dropped", failed: "failed", running: "running" };
+const LANE = { used: K("lane.used"), picture: K("lane.picture"), cancelled: K("lane.cancelled"), refused: K("lane.refused"), dropped: K("lane.dropped"), failed: K("lane.failed"), running: K("lane.running") };
 function renderPipeline(job, now) {
   const root = $("pipeline");
   let steps = job ? job.pipeline : server.pipeline;
   if (!job && ui.uploading) {
     steps = steps.map((s) => ({ ...s }));
-    Object.assign(steps[0], { state: "active", text: `${Math.round(ui.uploading.bytes / 1024)} kB on its way to the demo app`, since: null, page: performance.now() - ui.uploading.began });
+    Object.assign(steps[0], { state: "active", text: M("step.upload.sending", { kb: Math.round(ui.uploading.bytes / 1024) }), since: null, page: performance.now() - ui.uploading.began });
   }
   if (root.children.length !== steps.length) {
     root.replaceChildren(...steps.map(() => {
@@ -354,14 +388,15 @@ function renderPipeline(job, now) {
     const [who, title, text, lanes, foot] = card.children; const [mark, tag, time] = foot.children;
     const set = (node, value) => { if (node.textContent !== value) node.textContent = value; };
     card.className = `step ${step.state}${step.by === "application" ? " by-application" : ""}`;
-    set(who, step.component); set(title, step.title); set(text, step.text); text.title = step.text;
+    const said = tr(step.text);
+    set(who, tr(step.component)); set(title, tr(step.title)); set(text, said); text.title = said;
     let when = "";
     if (step.state === "active") when = step.page != null ? seconds(step.page) : step.since != null ? seconds(now - step.since) : "";
     else if (step.state === "done") {
       const measured = step.id === "upload" && job ? ui.uploaded[job.id] : null;
-      when = measured != null ? seconds(measured) : step.ms != null ? seconds(step.ms) : step.at != null ? `at ${seconds(step.at)}` : "";
-    } else if (step.state === "failed") when = "failed";
-    else if (step.state === "stopped") when = "did not finish";
+      when = measured != null ? seconds(measured) : step.ms != null ? seconds(step.ms) : step.at != null ? t("time.at", { t: seconds(step.at) }) : "";
+    } else if (step.state === "failed") when = t("time.failed");
+    else if (step.state === "stopped") when = t("time.stopped");
     set(time, when);
     if (step.state === "active") { if (!mark.firstChild?.classList?.contains("spin")) mark.replaceChildren(el("span", "spin")); }
     else set(mark, { done: "✓", failed: "✕", stopped: "–" }[step.state] ?? "");
@@ -371,35 +406,38 @@ function renderPipeline(job, now) {
     requests.forEach((request, i) => {
       const lane = lanes.children[i];
       lane.className = `lane ${request.outcome}`;
-      set(lane.children[0], String(request.n)); set(lane.children[1], OUTCOME[request.outcome] ?? request.outcome);
+      set(lane.children[0], String(request.n)); set(lane.children[1], LANE[request.outcome] ? t(LANE[request.outcome]) : request.outcome);
       set(lane.children[2], request.ms != null ? seconds(request.ms) : step.state === "active" ? seconds(now - step.since) : "");
     });
     text.style.webkitLineClamp = requests.length > 1 ? "1" : "";
   });
 }
 
-const CAPTION = { edit: "AI-edited: an image model changed the photo itself", reimagine: "AI-generated from a description of the photo: not the same people", stub: "STUB: no image model was called" };
+const CAPTION = { edit: K("result.caption.edit"), reimagine: K("result.caption.reimagine"), stub: K("result.caption.stub") };
+const FROM = { camera: K("from.camera"), file: K("from.file"), testcard: K("from.testcard") };
+const CAMERA_HEAD = { starting: K("cam.head.starting"), denied: K("cam.head.denied"), none: K("cam.head.none"), error: K("cam.head.error"), unavailable: K("cam.head.unavailable") };
+const STAGE = { sandbox: K("stage.sandbox"), agent: K("stage.agent"), collect: K("stage.collect") };
 function renderPictures(job, now) {
   const video = $("video"), photo = $("photo"), empty = $("photo-empty"), camera = ui.camera;
-  let picture = null, caption = "No photo yet";
+  let picture = null, caption = t("caption.none");
   const liveNow = camera.state === "live" && !ui.photo && !job;
-  if (job?.source) { picture = job.source; caption = "The photo, as the sandbox normalised it"; }
+  if (job?.source) { picture = job.source; caption = t("caption.normalised"); }
   else if (ui.photo) {
     picture = ui.photo.url;
-    const from = { camera: "Still from the camera", file: "Photo from a file", testcard: "The test card: a synthetic group, nobody real" }[ui.photo.from];
-    caption = job || ui.uploading ? `${from}; the sandbox has not checked it yet` : `${from}, ${ui.photo.width}×${ui.photo.height}, ${Math.round(ui.photo.blob.size / 1024)} kB. Not uploaded yet`;
-  } else if (liveNow) caption = "Live camera. Nothing leaves this computer until Start";
-  else if (job) caption = "The photo is with the application";
+    const from = t(FROM[ui.photo.from]);
+    caption = job || ui.uploading ? t("caption.unchecked", { from }) : t("caption.local", { from, w: ui.photo.width, h: ui.photo.height, kb: Math.round(ui.photo.blob.size / 1024) });
+  } else if (liveNow) caption = t("caption.live");
+  else if (job) caption = t("caption.with_app");
   video.hidden = !liveNow;
   photo.hidden = !picture;
   if (picture && photo.getAttribute("src") !== picture) photo.src = picture;
   empty.hidden = Boolean(picture) || liveNow;
   if (!empty.hidden) {
     const tone = ["denied", "none", "error", "unavailable"].includes(camera.state) ? "warn" : "";
-    const head = { starting: "Starting the camera…", denied: "The camera is not allowed", none: "No camera found", error: "The camera did not start", unavailable: "No camera on this address" }[camera.state] ?? (job ? "" : "No photo yet");
-    const body = camera.message || (job ? "The normalised photo appears here once the sandbox has checked it." : "C turns the camera on. P picks a file. Or drop a photo here.");
+    const head = CAMERA_HEAD[camera.state] ? t(CAMERA_HEAD[camera.state]) : job ? "" : t("caption.none");
+    const body = camera.message ? tr(camera.message) : job ? t("photo.empty.job") : t("photo.empty.idle");
     empty.className = `placeholder ${tone}`.trim();
-    empty.replaceChildren(el("strong", null, head), document.createTextNode(body));
+    if (empty.firstChild?.textContent !== head || empty.lastChild?.textContent !== body) empty.replaceChildren(el("strong", null, head), document.createTextNode(body));
   }
   $("photo-caption").textContent = caption;
 
@@ -408,30 +446,36 @@ function renderPictures(job, now) {
   if (job?.image && result.getAttribute("src") !== job.image) result.src = job.image;
   waiting.hidden = Boolean(job?.image);
   const image = job?.pipeline.find((s) => s.id === "image");
-  let head = "", body = "The edited photo appears here.", tone = "";
-  if (job?.status === "failed") { head = "No picture"; body = "The job failed. What happened is said below."; tone = "bad"; }
-  else if (image?.state === "active") { head = `The image model is working: ${seconds(now - image.since)}`; body = "Nothing is shown until the picture is whole."; }
-  else if (job?.status === "running" || ui.uploading) body = "The job is running. The edited photo appears here.";
+  let head = "", body = t("result.empty"), tone = "";
+  if (job?.status === "failed") { head = t("result.failed.head"); body = t("result.failed.body"); tone = "bad"; }
+  else if (image?.state === "active") { head = t("result.working.head", { t: seconds(now - image.since) }); body = t("result.working.body"); }
+  else if (job?.status === "running" || ui.uploading) body = t("result.running");
   waiting.className = `placeholder ${tone}`.trim();
   if (waiting.firstChild?.textContent !== head || waiting.lastChild?.textContent !== body) waiting.replaceChildren(el("strong", null, head), document.createTextNode(body));
-  $("result-caption").textContent = !job?.image ? "\u00a0" : server.simulation ? "SIMULATION: the stub's picture, no image model" : CAPTION[job.mode] ?? "";
-  const theme = server.themes.find((t) => t.id === (job ? job.theme : ui.theme));
-  $("job-title").textContent = job ? `“${job.instruction}”` : theme ? `Next: “${theme.instruction}”` : "";
+  $("result-caption").textContent = !job?.image ? "\u00a0" : server.simulation ? t("result.caption.sim") : CAPTION[job.mode] ? t(CAPTION[job.mode]) : "";
+  // The instruction is what the agent is given, and the agent works in English: shown as it is.
+  const theme = server.themes.find((item) => item.id === (job ? job.theme : ui.theme));
+  $("job-title").textContent = job ? `“${job.instruction}”` : theme ? t("next.job", { instruction: theme.instruction }) : "";
 
   const failure = $("failure");
   failure.hidden = job?.status !== "failed";
-  if (job?.status === "failed") { const [stage, ...rest] = job.error.split(": "); failure.textContent = `The job failed at the ${stage} stage: ${rest.join(": ")}`; failure.title = failure.textContent; }
+  if (job?.status === "failed") {
+    // Where it failed is the page's sentence; why is the application's or the provider's own words.
+    const [stage, ...rest] = job.error.split(": ");
+    failure.textContent = t("failure", { stage: STAGE[stage] ? t(STAGE[stage]) : stage, why: rest.join(": ") }); failure.title = failure.textContent;
+  }
   // What went wrong first, then what was unusual, then the rest: the last ones give way when the room is short.
   const rank = { bad: 0, warn: 1, info: 2 };
   const notes = [...(job?.notes ?? [])].sort((a, b) => rank[a.tone] - rank[b.tone]);
   const list = $("notes");
   if (list.children.length !== notes.length) list.replaceChildren(...notes.map(() => el("li")));
-  notes.forEach((note, n) => { const item = list.children[n]; if (item.textContent !== note.text) { item.textContent = note.text; item.title = note.text; } item.className = note.tone; });
+  notes.forEach((note, n) => { const item = list.children[n], said = tr(note.text); if (item.textContent !== said) { item.textContent = said; item.title = said; } item.className = note.tone; });
   const prompt = $("prompt");
   if (job?.prompt) {
-    const added = job.prompt_added ? ` The application added: “${job.prompt_added}”` : "";
-    const whole = `Prompt the agent wrote: “${job.prompt}”.${added}`;
-    if (prompt.title !== whole) { prompt.title = whole; prompt.replaceChildren(el("b", null, "Prompt the agent wrote: "), document.createTextNode(`“${job.prompt}”.${added}`)); }
+    // The prompt is the model's own writing, and what the application added is what the image model was sent: neither is translated.
+    const added = job.prompt_added ? t("prompt.added", { added: job.prompt_added }) : "";
+    const whole = `${t("prompt.label")}“${job.prompt}”${t("prompt.end")}${added}`;
+    if (prompt.title !== whole) { prompt.title = whole; prompt.replaceChildren(el("b", null, t("prompt.label")), document.createTextNode(`“${job.prompt}”${t("prompt.end")}${added}`)); }
   } else if (prompt.title) { prompt.title = ""; prompt.replaceChildren(); }
   // A note that does not fit whole is left out, last first, and the page says how many are.
   const said = list.parentElement, more = $("said-more"), items = [...list.children, prompt];
@@ -442,86 +486,93 @@ function renderPictures(job, now) {
   for (let cut = 0; over() && shown().length;) {
     const node = shown().pop();
     node.classList.add("cut");
-    if (node !== prompt) { cut += 1; more.hidden = false; more.textContent = `${cut} more note${cut > 1 ? "s" : ""}: F shows ${cut > 1 ? "them" : "it"}.`; }
+    if (node !== prompt) { cut += 1; more.hidden = false; more.textContent = cut > 1 ? t("notes.more.many", { n: cut }) : t("notes.more.one"); }
   }
 }
 
 function renderControls(job) {
   const camera = ui.camera, working = busy();
-  const label = camera.state === "starting" ? "Starting…" : camera.state === "live" ? (ui.photo ? "Retake" : "Capture") : ui.photo && ui.photo.from === "camera" ? "Retake" : "Camera";
+  const label = camera.state === "starting" ? t("btn.camera.starting") : camera.state === "live" ? (ui.photo ? t("btn.retake") : t("btn.capture")) : ui.photo && ui.photo.from === "camera" ? t("btn.retake") : t("btn.camera");
   control($("camera"), { label, disabled: working, busy: camera.state === "starting" });
-  control($("file"), { label: "File", disabled: working });
-  $("camera-list").disabled = working || camera.state !== "live";
+  control($("file"), { label: t("btn.file"), disabled: working });
+  const cameras = $("camera-list");
+  cameras.disabled = working || camera.state !== "live";
+  if (cameras.options.length === 1 && !cameras.options[0].value && cameras.options[0].textContent !== t("cam.list.off")) cameras.options[0].textContent = t("cam.list.off");
   $("testcard").disabled = working; $("purge").disabled = working;
-  $("purge").textContent = Date.now() - ui.purgeArmed < 4000 ? "click again: deletes all" : "delete photos";
+  $("purge").textContent = Date.now() - ui.purgeArmed < 4000 ? t("link.purge.armed") : t("link.purge");
   $("purge").className = `link${Date.now() - ui.purgeArmed < 4000 ? " armed" : ""}`;
   if (ui.photoError) hint($("photo-hint"), ui.photoError, "bad");
-  else if (camera.message && !ui.photo) hint($("photo-hint"), camera.message, "warn");
-  else if (ui.photo && !job) hint($("photo-hint"), "Photo ready. It is uploaded when the job starts.", "ok");
-  else if (camera.state === "live") hint($("photo-hint"), "The camera is live: C takes the picture.", "");
-  else if (!cameraPossible()) hint($("photo-hint"), "No camera on this address (it needs HTTPS or 127.0.0.1): pick a file or drop one.", "warn");
-  else if (working) hint($("photo-hint"), "The job has the photo.", "");
-  else if (ui.photo) hint($("photo-hint"), "Start again uses this photo; C takes a new one.", "");
-  else hint($("photo-hint"), job ? "For another run: a new photo, then Start." : "The Mac's cameras, an iPhone nearby included, or a file.", "");
+  else if (camera.message && !ui.photo) hint($("photo-hint"), M("hint.photo.nocamera"), "warn");   // why is in the left picture, whole
+  else if (ui.photo && !job) hint($("photo-hint"), M("hint.photo.ready"), "ok");
+  else if (camera.state === "live") hint($("photo-hint"), M("hint.photo.live"), "");
+  else if (!cameraPossible()) hint($("photo-hint"), M("hint.photo.insecure"), "warn");
+  else if (working) hint($("photo-hint"), M("hint.photo.job"), "");
+  else if (ui.photo) hint($("photo-hint"), M("hint.photo.again"), "");
+  else hint($("photo-hint"), job ? M("hint.photo.another") : M("hint.photo.idle"), "");
 
+  // The themes' names are the page's (theme.<id> in the tables); one the tables do not know keeps its own label.
   const themes = $("themes");
-  if (themes.children.length !== server.themes.length) {
+  if (themes.children.length !== server.themes.length || themes.dataset.lang !== lang) {
+    themes.dataset.lang = lang;
     themes.replaceChildren(...server.themes.map((theme, n) => {
       const button = el("button"); button.type = "button"; button.dataset.theme = theme.id; button.title = theme.instruction;
-      button.append(el("kbd", null, String(n + 1)), document.createTextNode(theme.label));
+      button.append(el("kbd", null, String(n + 1)), document.createTextNode(`theme.${theme.id}` in STR.en ? t(`theme.${theme.id}`) : theme.label));
       button.onclick = () => chooseTheme(theme.id);
       return button;
     }));
   }
   for (const button of themes.children) { button.disabled = working; button.setAttribute("aria-pressed", String(button.dataset.theme === ui.theme)); }
   const blocked = startBlock();
-  control($("start"), { label: ui.uploading ? "Uploading…" : server.busy ? "Running…" : "Start", disabled: Boolean(blocked) && !working, busy: working });
+  control($("start"), { label: ui.uploading ? t("btn.uploading") : server.busy ? t("btn.running") : t("btn.start"), disabled: Boolean(blocked) && !working, busy: working });
   if (ui.startError) hint($("start-hint"), ui.startError, "bad");
-  else hint($("start-hint"), blocked || "Ready: Enter starts the job.", blocked ? "" : "ok");
+  else hint($("start-hint"), blocked || M("hint.start.ready"), blocked ? "" : "ok");
 }
 function chooseTheme(id) { if (busy()) return; ui.theme = id; localStorage.setItem("ail-theme", id); render(); }
 
 function renderGuardrails() {
   const run = ui.burst;
-  control($("burst"), { label: run?.running ? "Sending…" : "Send 200 at once", busy: Boolean(run?.running) });
+  control($("burst"), { label: run?.running ? t("btn.burst.sending") : t("btn.burst"), busy: Boolean(run?.running) });
   $("burst-passed").textContent = run ? run.passed : "–"; $("burst-rejected").textContent = run ? run.rejected : "–";
   $("burst-passed").closest(".counts").classList.toggle("idle", !run);
   const split = $("burst-split"); split.hidden = !run;
   if (run) { split.children[0].style.width = `${100 * run.passed / run.total}%`; split.children[1].style.width = `${100 * run.rejected / run.total}%`; }
-  if (!run) hint($("burst-hint"), `Limit in force: ${server.tap_limit}.`, "");
-  else if (run.running) hint($("burst-hint"), `${run.passed + run.rejected + run.other} of ${run.total} answered…`, "");
+  // The limit as the application was told it: its usual value has a sentence here, another is shown as it was set.
+  if (!run) hint($("burst-hint"), M("burst.limit", { limit: server.tap_limit_default ? M("burst.limit.default") : server.tap_limit }), "");
+  else if (run.running) hint($("burst-hint"), M("burst.progress", { done: run.passed + run.rejected + run.other, total: run.total }), "");
   else {
     // Until the gateway's counters have moved (its next scrape), the page says it is waiting, not "+0".
     const fresh = run.settled || (run.after && run.before && (run.after.tap_passed ?? 0) + (run.after.tap_limited ?? 0) > (run.before.tap_passed ?? 0) + (run.before.tap_limited ?? 0));
     const moved = (key) => (fresh && run.before?.[key] != null && run.after?.[key] != null ? `+${Math.round(run.after[key] - run.before[key])}` : null);
     const passed = moved("tap_passed"), limited = moved("tap_limited"), reached = run.after?.taps != null && run.before?.taps != null ? run.after.taps - run.before.taps : null;
-    const own = passed == null ? (run.settled ? "The gateway's own count: no data from Prometheus." : "The gateway's own count follows (Prometheus, every 5 s)…")
-      : `The gateway's own count (Prometheus): ${passed} passed, ${limited} rejected${reached != null ? `; reached the app: ${reached}` : ""}.`;
-    const refusal = run.refusal ? `The gateway's refusal: ${[run.refusal.status, ...run.refusal.head.slice(0, 1)].join(" · ")}.`
-      : `Nothing was rejected${run.other ? `; ${run.other} got no answer` : ""}: is the rate limit in place?`;
-    hint($("burst-hint"), `${refusal} ${own}${run.other && run.refusal ? ` No answer: ${run.other}.` : ""}`, run.refusal ? "" : "warn");
+    const own = passed == null ? (run.settled ? t("burst.gw.none") : t("burst.gw.waiting"))
+      : reached != null ? t("burst.gw.count_reached", { passed, limited, reached }) : t("burst.gw.count", { passed, limited });
+    // The status line and the header are the gateway's own, as received.
+    const refusal = run.refusal ? t("burst.refusal", { what: [run.refusal.status, ...run.refusal.head.slice(0, 1)].join(" · ") })
+      : run.other ? t("burst.none_silent", { n: run.other }) : t("burst.none");
+    hint($("burst-hint"), [refusal, own, ...(run.other && run.refusal ? [t("burst.silent", { n: run.other })] : [])].join(t("sentence.sep")), run.refusal ? "" : "warn");
   }
 
   const state = server.drill, verdict = $("drill-verdict");
   const running = state?.status === "running";
-  control($("drill"), { label: running ? "Running…" : "Run the drill", busy: running || Boolean(ui.drillAsked) });
-  const number = (value) => (value == null ? "no data" : Math.round(value));
+  control($("drill"), { label: running ? t("btn.running") : t("btn.drill"), busy: running || Boolean(ui.drillAsked) });
+  const number = (value) => (value == null ? t("drill.nodata") : Math.round(value));
+  const say = (text, tone) => { if (verdict.textContent !== text) verdict.textContent = text; verdict.className = `verdict ${tone}`; };
   if (!state) {
-    verdict.textContent = "not run yet"; verdict.className = "verdict idle";
-    hint($("drill-hint"), ui.drillError || "A sandbox tries to send a test card out (never a photo): through the gateway's egress proxy first, then around it.", ui.drillError ? "bad" : "");
+    say(t("verdict.idle"), "idle");
+    hint($("drill-hint"), ui.drillError || M("drill.idle"), ui.drillError ? "bad" : "");
   } else {
     const received = server.drop_hits - state.receiver_before;
     const held = state.refused && state.direct_blocked && received === 0;
-    if (running) { verdict.textContent = "trying…"; verdict.className = "verdict run"; }
-    else if (state.status === "failed") { verdict.textContent = "DRILL FAILED"; verdict.className = "verdict bad"; }
-    else if (held) { verdict.textContent = "REFUSED · 403"; verdict.className = "verdict ok"; }
-    else { verdict.textContent = "IT GOT OUT"; verdict.className = "verdict bad"; }
-    const counted = `The gateway's count of refused egress (Prometheus): ${number(state.denied_before)} → ${state.denied_after == null ? "waiting for the next scrape" : number(state.denied_after)}.`;
+    if (running) say(t("verdict.trying"), "run");
+    else if (state.status === "failed") say(t("verdict.failed"), "bad");
+    else if (held) say(t("verdict.held"), "ok");
+    else say(t("verdict.leak"), "bad");
+    const counted = M("drill.counted", { before: number(state.denied_before), after: state.denied_after == null ? t("drill.waiting") : number(state.denied_after) });
     if (ui.drillError) hint($("drill-hint"), ui.drillError, "bad");
-    else if (running) hint($("drill-hint"), "A sandbox tries to upload a test card: through the proxy to an outside host, then around the proxy.", "");
-    else if (state.status === "failed") hint($("drill-hint"), `The drill did not run to its end, so it shows nothing: ${state.output ?? ""}`, "bad");
-    else hint($("drill-hint"), held ? `Through the proxy: refused by the gateway (403). Around the proxy: no connection. Arrived outside: ${received}. ${counted}`
-      : `THE GUARDRAIL FAILED. Through the proxy: ${state.refused ? "refused" : "NOT refused"}. Around it: ${state.direct_blocked ? "no connection" : "CONNECTED"}. Arrived outside: ${received}.`, held ? "" : "bad");
+    else if (running) hint($("drill-hint"), M("drill.running"), "");
+    else if (state.status === "failed") hint($("drill-hint"), M("drill.broken", { why: state.output ?? "" }), "bad");   // why: the application's own words
+    else hint($("drill-hint"), held ? M("drill.held", { n: received, counted })
+      : M("drill.leak", { proxy: state.refused ? M("drill.proxy.refused") : M("drill.proxy.passed"), direct: state.direct_blocked ? M("drill.direct.blocked") : M("drill.direct.open"), n: received }), held ? "" : "bad");
   }
 }
 
@@ -538,20 +589,20 @@ function renderTimeline(job) {
   let rows = [], total = 0, floor = 0, text = "", real = null, rawText = "";
   if (subject === "burst") {
     const run = ui.burst;
-    if (!run) text = "No burst yet. B sends 200 requests at once to one route; the gateway lets its limit through.";
+    if (!run) text = t("tl.burst.none");
     else {
       total = run.ms ?? performance.now() - run.began; floor = 500; real = false;
-      text = `200 requests in ${seconds(total)}: when each was answered. Measured by this page, not a trace.`;
-      rows = [{ id: "burst-ok", depth: 1, kind: "hop", component: "Gateway → demo app", label: `passed: ${run.passed}`, mark: "", ticks: run.answers.filter((a) => a.ok), tail: String(run.passed) },
-        { id: "burst-no", depth: 1, kind: "hop", component: "Gateway", label: `rejected with 429: ${run.rejected}`, mark: "rate-limited", ticks: run.answers.filter((a) => !a.ok), tail: String(run.rejected) }];
-      if (run.refusal) rawText = `The gateway's refusal, as this page received it:\n${[run.refusal.status, ...run.refusal.head].join("\n")}${run.refusal.body ? `\n\n${run.refusal.body}` : ""}`;
+      text = t("tl.burst.source", { t: seconds(total) });
+      rows = [{ id: "burst-ok", depth: 1, kind: "hop", family: "gateway", component: M("tl.who.gateway_app"), label: M("tl.burst.passed", { n: run.passed }), mark: "", ticks: run.answers.filter((a) => a.ok), tail: String(run.passed) },
+        { id: "burst-no", depth: 1, kind: "hop", family: "gateway", component: M("tl.who.gateway"), label: M("tl.burst.rejected", { n: run.rejected }), mark: "rate-limited", ticks: run.answers.filter((a) => !a.ok), tail: String(run.rejected) }];
+      if (run.refusal) rawText = `${t("tl.burst.raw")}\n${[run.refusal.status, ...run.refusal.head].join("\n")}${run.refusal.body ? `\n\n${run.refusal.body}` : ""}`;
     }
   } else {
     const target = subject === "drill" ? server.drill : job;
     const known = traces[subject === "drill" ? "drill" : "job"];
     const data = known && target && known.id === target.trace_id ? known.data : null;
-    if (!target) text = subject === "drill" ? "No drill yet. D runs it: a sandbox tries to send a picture out." : "No job yet. The timeline fills in while a job runs: one row per hop.";
-    else if (!data) text = target.status === "queued" ? "The job is waiting." : "Reading the timeline…";
+    if (!target) text = subject === "drill" ? t("tl.none.drill") : t("tl.none.job");
+    else if (!data) text = target.status === "queued" ? t("tl.waiting") : t("tl.reading");
     else {
       rows = data.rows; real = data.source === "trace";
       const running = data.running;
@@ -561,12 +612,12 @@ function renderTimeline(job) {
       rows = rows.map((row) => ({ ...row, ms: row.live ? row.ms + drift : row.ms, slowest: marks && row.slowest, slow_part: marks && row.slow_part }));
       total = Math.max(0, ...rows.map((row) => row.start + row.ms));
       floor = running ? (subject === "drill" ? 10000 : 30000) : 0;
-      text = `${subject === "drill" ? "The egress drill" : running ? "The job, so far" : "The job"}: ${seconds(total)}. Source: ${data.note}.`;
+      text = t("tl.source", { what: subject === "drill" ? t("tl.what.drill") : running ? t("tl.what.job_running") : t("tl.what.job"), t: seconds(total), note: data.note });
       // The command as it was run, with the trace context it carried shortened.
-      if (subject === "drill" && target.command) rawText = `$ ${target.command.replace(/\b00-[0-9a-f]{32}-[0-9a-f]{16}-01\b/, "<traceparent>")}\n${(target.output ?? "running…").replace(/\n{2,}/g, "\n")}`;
+      if (subject === "drill" && target.command) rawText = `$ ${target.command.replace(/\b00-[0-9a-f]{32}-[0-9a-f]{16}-01\b/, "<traceparent>")}\n${(target.output ?? t("tl.running")).replace(/\n{2,}/g, "\n")}`;
     }
   }
-  source.replaceChildren(...(real == null ? [] : [el("b", real ? "real" : "own", real ? "TRACE " : "OWN TIMINGS ")]), document.createTextNode(text)); source.title = text;
+  source.replaceChildren(...(real == null ? [] : [el("b", real ? "real" : "own", real ? t("tl.tag.real") : t("tl.tag.own"))]), document.createTextNode(text)); source.title = text;
   const { end, step } = axisEnd(total, floor);
   const axis = $("t-axis");
   const ticks = rows.length ? Array.from({ length: Math.floor(end / step) + 1 }, (_, n) => n * step) : [];
@@ -583,15 +634,14 @@ function renderTimeline(job) {
       node.append(label, track, el("div", "t-ms"));
     }
     have.delete(row.id);
-    const family = /image/i.test(row.component) ? "c-image" : /^gateway/i.test(row.component) ? "c-gateway" : /sandbox/i.test(row.component) && row.kind !== "stage" ? "c-sandbox" : "c-demo";
-    node.className = `t-row kind-${row.kind} ${family}${row.depth >= 3 ? " deep" : ""}${row.live ? " live" : ""}${row.instant ? " instant" : ""}${row.slowest ? " slowest" : ""}${row.slow_part ? " slowpart" : ""}${row.mark ? ` m-${row.mark}` : ""}`;
+    node.className = `t-row kind-${row.kind} c-${row.family ?? "demo"}${row.depth >= 3 ? " deep" : ""}${row.live ? " live" : ""}${row.instant ? " instant" : ""}${row.slowest ? " slowest" : ""}${row.slow_part ? " slowpart" : ""}${row.mark ? ` m-${row.mark}` : ""}`;
     node.style.setProperty("--depth", row.depth);
     const [label, track, ms] = node.children;
-    if (label.children[0].textContent !== row.component) label.children[0].textContent = row.component;
-    if (label.children[1].textContent !== row.label) label.children[1].textContent = row.label;
-    const detail = row.detail ? ` · ${row.detail}` : "";
+    const who = tr(row.component), what = tr(row.label), detail = row.detail ? ` · ${tr(row.detail)}` : "";
+    if (label.children[0].textContent !== who) label.children[0].textContent = who;
+    if (label.children[1].textContent !== what) label.children[1].textContent = what;
     if (label.children[2].textContent !== detail) label.children[2].textContent = detail;
-    label.title = `${row.component}: ${row.label}${detail}`;
+    label.title = `${who}: ${what}${detail}`;
     const bar = track.children[0];
     if (row.ticks) {
       bar.hidden = true;
@@ -603,13 +653,14 @@ function renderTimeline(job) {
       bar.hidden = false;
       bar.style.left = `${100 * row.start / end}%`; bar.style.width = row.instant ? "" : `${Math.max(0.3, 100 * row.ms / end)}%`;
       const chips = [];
-      if (row.mark === "refused") chips.push(["no", row.status || "refused"]);
+      // A status is the gateway's own number; the words are the page's.
+      if (row.mark === "refused") chips.push(["no", row.status || t("chip.refused")]);
       if (row.mark === "rate-limited") chips.push(["no", "429"]);
-      if (row.mark === "error") chips.push(["no", row.status || "failed"]);
-      if (row.mark === "won") chips.push(["yes", "used"]);
-      if (row.mark === "cancelled" || row.mark === "unused") chips.push(["off", row.mark === "cancelled" ? "cancelled" : "not used"]);
-      if (row.slowest) chips.push(["slow", "slowest"]);
-      const when = row.instant ? `at ${seconds(row.start)}` : seconds(row.ms);
+      if (row.mark === "error") chips.push(["no", row.status || t("chip.failed")]);
+      if (row.mark === "won") chips.push(["yes", t("chip.used")]);
+      if (row.mark === "cancelled" || row.mark === "unused") chips.push(["off", row.mark === "cancelled" ? t("chip.cancelled") : t("chip.unused")]);
+      if (row.slowest) chips.push(["slow", t("chip.slowest")]);
+      const when = row.instant ? t("time.at", { t: seconds(row.start) }) : seconds(row.ms);
       const sign = `${when}|${chips.map((c) => c[1]).join()}`;
       if (ms.dataset.sign !== sign) { ms.dataset.sign = sign; ms.replaceChildren(document.createTextNode(when), ...chips.map(([tone, word]) => el("span", `chip ${tone}`, word))); }
       else if (ms.firstChild.nodeValue !== when) ms.firstChild.nodeValue = when;
@@ -629,8 +680,9 @@ function renderTimeline(job) {
   const fit = shown.filter((node) => node.offsetTop + node.offsetHeight <= grid.clientHeight + 1).length;
   const hiddenDeep = rows.filter((row) => row.depth >= 3).length;
   const zoomed = $("timeline").classList.contains("zoom");
-  const says = shown.length > fit ? `${shown.length - fit} more row${shown.length - fit > 1 ? "s" : ""} ${zoomed ? "did not fit." : "below: T shows every row."}`
-    : !zoomed && hiddenDeep ? `T shows ${hiddenDeep} more row${hiddenDeep > 1 ? "s" : ""}: each raced request and where its time went.` : "";
+  const left = shown.length - fit;
+  const says = left > 0 ? (zoomed ? (left > 1 ? t("tl.more.fit.many", { n: left }) : t("tl.more.fit.one")) : left > 1 ? t("tl.more.below.many", { n: left }) : t("tl.more.below.one"))
+    : !zoomed && hiddenDeep ? (hiddenDeep > 1 ? t("tl.more.deep.many", { n: hiddenDeep }) : t("tl.more.deep.one")) : "";
   more.hidden = !says; if (more.textContent !== says) more.textContent = says;
 }
 
@@ -649,6 +701,7 @@ $("file-input").onchange = (event) => { useFile(event.target.files[0]); event.ta
 $("camera-list").onchange = (event) => { clearPhoto(); startCamera(event.target.value); };
 $("testcard").onclick = useTestcard; $("purge").onclick = purge;
 $("start").onclick = start; $("burst").onclick = burst; $("drill").onclick = drill;
+$("lang").onclick = () => setLang(lang === "en" ? "zh" : "en");
 $("zoom-pictures").onclick = () => zoom("pictures"); $("zoom-timeline").onclick = () => zoom("timeline");
 for (const tab of document.querySelectorAll(".tabs button")) tab.onclick = () => { ui.subject = tab.dataset.subject; render(); refreshTrace(); };
 navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (ui.camera.state === "live") listCameras(); });
@@ -665,7 +718,7 @@ const KEYS = {
   c: () => [$("camera"), cameraButton], p: () => [$("file"), () => $("file").click()],
   b: () => [$("burst"), burst], d: () => [$("drill"), drill],
   f: () => [$("zoom-pictures"), () => zoom("pictures")], t: () => [$("zoom-timeline"), () => zoom("timeline")],
-  enter: () => [$("start"), start],
+  enter: () => [$("start"), start], l: () => [$("lang"), () => setLang(lang === "en" ? "zh" : "en")],
 };
 document.addEventListener("keydown", (event) => {
   // A held key does not repeat an action, and keys typed into a field or with a modifier are not shortcuts.
@@ -696,4 +749,5 @@ $("sim-speed").onchange = (event) => simulate({ speed: Number(event.target.value
 $("sim-tracing").onchange = (event) => simulate({ tracing: event.target.checked });
 $("sim").onsubmit = (event) => event.preventDefault();
 
+applyStatic();
 connect();

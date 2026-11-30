@@ -8,47 +8,50 @@
 <link rel="stylesheet" href="/static/console.css">
 <script type="module" src="/static/console.js"></script>
 </head>
+<!-- Every text here is put in by console.js from /static/strings.<language>.json: an element
+     names its key in data-i18n (its text), data-i18n-title, data-i18n-aria or data-i18n-alt. -->
 <body>
 <header class="top">
-  <div class="brand">Agentic Infra Lab <span>live demo</span></div>
+  <div class="brand">Agentic Infra Lab <span data-i18n="brand.sub"></span></div>
   <div class="badges">
-    <span class="badge" id="b-backend">image backend</span>
-    <span class="badge" id="b-ready">sandbox</span>
-    <span class="badge" id="b-trace">tracing</span>
-    <span class="badge" id="b-link">connecting</span>
+    <span class="badge" id="b-backend"></span>
+    <span class="badge" id="b-ready"></span>
+    <span class="badge" id="b-trace"></span>
+    <span class="badge" id="b-link" data-i18n="badge.connecting"></span>
   </div>
   <form id="sim" class="sim" hidden autocomplete="off">
-    <strong title="No gateway, no model, no agent, no sandbox, no image provider: python -m ail_demo.simulate">SIMULATION: nothing real runs</strong>
-    <label title="What the simulated job does"><select id="sim-scenario" aria-label="Simulated job"></select></label>
-    <label title="What the simulated drill does"><select id="sim-drill" aria-label="Simulated drill"></select></label>
-    <label title="How fast the simulation runs"><select id="sim-speed" aria-label="Simulation speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select></label>
-    <label><input type="checkbox" id="sim-tracing"> trace</label>
+    <strong data-i18n="sim.title" data-i18n-title="sim.title.tip"></strong>
+    <label data-i18n-title="sim.scenario.tip"><select id="sim-scenario" data-i18n-aria="sim.scenario.tip"></select></label>
+    <label data-i18n-title="sim.drill.tip"><select id="sim-drill" data-i18n-aria="sim.drill.tip"></select></label>
+    <label data-i18n-title="sim.speed.tip"><select id="sim-speed" data-i18n-aria="sim.speed.tip"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select></label>
+    <label><input type="checkbox" id="sim-tracing"> <span data-i18n="sim.trace"></span></label>
   </form>
-  <div id="clock" class="clock">ready</div>
+  <button type="button" class="ghost lang" id="lang" data-i18n-title="lang.tip"><span data-lang="en">EN</span> / <span data-lang="zh" lang="zh">中文</span> <kbd>L</kbd></button>
+  <div id="clock" class="clock"></div>
 </header>
 
-<section id="pipeline" class="pipeline" aria-label="What the back end is doing, step by step"></section>
+<section id="pipeline" class="pipeline" data-i18n-aria="pipeline.aria"></section>
 
 <section class="middle">
   <div id="pictures" class="panel pictures">
     <div class="panel-head">
-      <h2>Photo and result</h2><span id="job-title" class="sub"></span>
-      <button type="button" class="ghost" id="zoom-pictures" title="Show the two pictures larger">Larger <kbd>F</kbd></button>
+      <h2 data-i18n="pictures.title"></h2><span id="job-title" class="sub"></span>
+      <button type="button" class="ghost" id="zoom-pictures" data-i18n-title="zoom.pictures.tip"><span data-i18n="zoom"></span> <kbd>F</kbd></button>
     </div>
     <div class="pair">
       <figure id="fig-photo">
         <div class="frame" id="frame-photo">
           <video id="video" playsinline muted hidden></video>
-          <img id="photo" hidden alt="The photo">
+          <img id="photo" hidden data-i18n-alt="photo.alt">
           <div class="placeholder" id="photo-empty"></div>
-          <div class="dropmark" hidden id="dropmark">Drop the photo here</div>
+          <div class="dropmark" hidden id="dropmark" data-i18n="drop"></div>
         </div>
-        <figcaption id="photo-caption">No photo yet</figcaption>
+        <figcaption id="photo-caption"></figcaption>
       </figure>
       <figure id="fig-result">
         <div class="frame" id="frame-result">
-          <img id="result" hidden alt="The result">
-          <div class="placeholder" id="result-empty">The edited photo appears here.</div>
+          <img id="result" hidden data-i18n-alt="result.alt">
+          <div class="placeholder" id="result-empty"></div>
         </div>
         <figcaption id="result-caption">&nbsp;</figcaption>
       </figure>
@@ -59,18 +62,18 @@
       <p id="prompt" class="prompt"></p>
       <p id="said-more" class="more" hidden></p>
     </div>
-    <p class="privacy">Photos are processed for this demo only and deleted afterwards. Results are AI-edited.</p>
+    <p class="privacy" data-i18n="privacy"></p>
   </div>
 
   <div id="timeline" class="panel timeline">
     <div class="panel-head">
-      <h2>Timeline</h2>
-      <div class="tabs" role="tablist" aria-label="Which timeline">
-        <button type="button" role="tab" data-subject="job">Job</button>
-        <button type="button" role="tab" data-subject="burst">Burst</button>
-        <button type="button" role="tab" data-subject="drill">Drill</button>
+      <h2 data-i18n="tl.title"></h2>
+      <div class="tabs" role="tablist" data-i18n-aria="tabs.aria">
+        <button type="button" role="tab" data-subject="job" data-i18n="tab.job"></button>
+        <button type="button" role="tab" data-subject="burst" data-i18n="tab.burst"></button>
+        <button type="button" role="tab" data-subject="drill" data-i18n="tab.drill"></button>
       </div>
-      <button type="button" class="ghost" id="zoom-timeline" title="Show the timeline larger, with every row">Larger <kbd>T</kbd></button>
+      <button type="button" class="ghost" id="zoom-timeline" data-i18n-title="zoom.timeline.tip"><span data-i18n="zoom"></span> <kbd>T</kbd></button>
     </div>
     <p id="t-source" class="source">&nbsp;</p>
     <div class="t-grid">
@@ -84,34 +87,34 @@
 
 <footer class="controls">
   <section class="group" id="g-photo" aria-labelledby="h-photo">
-    <h2 id="h-photo"><span class="n">1</span> Photo <span class="aside"><button type="button" class="link" id="testcard">test card</button> · <button type="button" class="link" id="purge">delete photos</button></span></h2>
+    <h2 id="h-photo"><span class="n">1</span> <span data-i18n="g.photo"></span> <span class="aside"><button type="button" class="link" id="testcard" data-i18n="link.testcard"></button> · <button type="button" class="link" id="purge"></button></span></h2>
     <div class="line">
-      <select id="camera-list" aria-label="Camera" disabled><option>Camera: not started</option></select>
+      <select id="camera-list" data-i18n-aria="cam.list.aria" disabled><option></option></select>
     </div>
     <div class="line">
-      <button type="button" id="camera" class="action"><span class="label">Camera</span> <kbd>C</kbd></button>
-      <button type="button" id="file" class="action"><span class="label">File</span> <kbd>P</kbd></button>
+      <button type="button" id="camera" class="action"><span class="label"></span> <kbd>C</kbd></button>
+      <button type="button" id="file" class="action"><span class="label"></span> <kbd>P</kbd></button>
       <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp,image/*" hidden>
     </div>
     <p class="hint" id="photo-hint" role="status"></p>
   </section>
 
   <section class="group" id="g-theme" aria-labelledby="h-theme">
-    <h2 id="h-theme"><span class="n">2</span> Theme</h2>
+    <h2 id="h-theme"><span class="n">2</span> <span data-i18n="g.theme"></span></h2>
     <div class="line themes" id="themes"></div>
     <div class="line">
-      <button type="button" id="start" class="action primary"><span class="label">Start</span> <kbd>Enter</kbd></button>
+      <button type="button" id="start" class="action primary"><span class="label"></span> <kbd>Enter</kbd></button>
     </div>
     <p class="hint" id="start-hint" role="status"></p>
   </section>
 
   <section class="group guard" id="g-burst" aria-labelledby="h-burst">
-    <h2 id="h-burst"><span class="n">3</span> Rate limit at the gateway</h2>
+    <h2 id="h-burst"><span class="n">3</span> <span data-i18n="g.burst"></span></h2>
     <div class="line guardline">
-      <button type="button" id="burst" class="action"><span class="label">Send 200 at once</span> <kbd>B</kbd></button>
+      <button type="button" id="burst" class="action"><span class="label"></span> <kbd>B</kbd></button>
       <div class="counts" aria-live="polite">
-        <div class="count ok"><b id="burst-passed">–</b><span>passed</span></div>
-        <div class="count bad"><b id="burst-rejected">–</b><span>rejected (429)</span></div>
+        <div class="count ok"><b id="burst-passed">–</b><span data-i18n="count.passed"></span></div>
+        <div class="count bad"><b id="burst-rejected">–</b><span data-i18n="count.rejected"></span></div>
       </div>
     </div>
     <div class="split" id="burst-split" hidden><i class="ok"></i><i class="bad"></i></div>
@@ -119,18 +122,18 @@
   </section>
 
   <section class="group guard" id="g-drill" aria-labelledby="h-drill">
-    <h2 id="h-drill"><span class="n">4</span> Egress from a sandbox</h2>
+    <h2 id="h-drill"><span class="n">4</span> <span data-i18n="g.drill"></span></h2>
     <div class="line guardline">
-      <button type="button" id="drill" class="action"><span class="label">Run the drill</span> <kbd>D</kbd></button>
-      <div class="verdict idle" id="drill-verdict" aria-live="polite">not run yet</div>
+      <button type="button" id="drill" class="action"><span class="label"></span> <kbd>D</kbd></button>
+      <div class="verdict idle" id="drill-verdict" aria-live="polite"></div>
     </div>
     <p class="hint wrap" id="drill-hint" role="status"></p>
   </section>
 </footer>
 
 <div id="locked" class="locked" hidden>
-  <div><h1>The presenter token is needed again.</h1>
-  <p>Open the link that <code>make demo PROFILE=local</code> prints. The page reloads itself once it may.</p></div>
+  <div><h1 data-i18n="locked.head"></h1>
+  <p><span data-i18n="locked.before"></span><code>make demo PROFILE=local</code><span data-i18n="locked.after"></span></p></div>
 </div>
 </body>
 </html>

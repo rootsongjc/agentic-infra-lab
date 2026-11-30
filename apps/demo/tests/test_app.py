@@ -99,7 +99,7 @@ def test_start_uploads_once_and_caps_hold(tmp_path):
     assert client.post("/api/control/photo", files={"photo": ("a.jpg", jpeg((1200, 1200)) * 3)}).status_code == 413
     assert client.post("/api/control/photo", files=photo).status_code == 200
     started = client.post("/api/control/start", json={"theme": "fly"})
-    assert started.status_code == 200 and started.json()["job"]["pipeline"][0]["text"].endswith("set by a presenter control")
+    assert started.status_code == 200 and started.json()["job"]["pipeline"][0]["text"]["k"] == "step.upload.control"
 
 
 def test_the_page_loads_nothing_from_elsewhere():
@@ -107,8 +107,9 @@ def test_the_page_loads_nothing_from_elsewhere():
     import re
 
     static = web.STATIC
-    assert sorted(p.name for p in static.iterdir()) == ["console.css", "console.html", "console.js", "testcard.jpg"]
-    for name in ("console.html", "console.css", "console.js"):
+    assert sorted(p.name for p in static.iterdir()) == [
+        "console.css", "console.html", "console.js", "strings.en.json", "strings.zh.json", "testcard.jpg"]
+    for name in ("console.html", "console.css", "console.js", "strings.en.json", "strings.zh.json"):
         text = (static / name).read_text()
         outside = [u for u in re.findall(r"""(?:https?:)?//[\w.-]+\.[a-z]{2,}[^\s"'`)]*""", text) if "127.0.0.1" not in u]
         assert not outside, (name, outside)

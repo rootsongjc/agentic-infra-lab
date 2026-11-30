@@ -11,7 +11,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from ail_demo import pipeline, simulate, telemetry, web
+from ail_demo import i18n, pipeline, simulate, telemetry, web
 from ail_demo.config import Settings
 from ail_demo.state import State
 
@@ -24,6 +24,19 @@ def jpeg(size=(64, 48)) -> bytes:
 
 def settings(tmp_path, **changes) -> Settings:
     return dataclasses.replace(Settings(), data_dir=tmp_path, presenter_token="secret-token", **changes)
+
+
+def en(message) -> str:
+    """A message as the page shows it in English (ail_demo/i18n.py)."""
+    return i18n.render(message, "en")
+
+
+def shown(rows: list[dict]) -> list[dict]:
+    return [{**row, "component": en(row["component"]), "label": en(row["label"])} for row in rows]
+
+
+def timeline(*arguments) -> list[dict]:
+    return shown(telemetry.timeline(*arguments))
 
 
 def states(job) -> dict:
@@ -46,19 +59,19 @@ def test_a_step_that_has_not_happened_is_not_shown_as_done(tmp_path):
     job.timings["sandbox"], job.stage, job.prepared = 400, "agent", {"sandbox_ms": 3100, "runtime_ms": 5200, "age_s": 9}
     seen = pipeline.steps(job)
     assert states(job) == dict(zip(order, ["done", "done", "active"] + ["pending"] * 4))
-    assert "started ahead in 3.1 s" in seen[1]["text"] and "agent turn" in seen[2]["text"] and seen[2]["since"] == 400
+    assert "started ahead in 3.1 s" in en(seen[1]["text"]) and "agent turn" in en(seen[2]["text"]) and seen[2]["since"] == 400
 
     job.steps.append(call("sandbox_command_run", "normalize", 2100))
     assert states(job)["normalize"] == "active" and states(job)["prompt"] == "pending"
     job.steps[-1]["returned"] = 2540          # the harness reported that the call came back: then the agent's turn
     seen = pipeline.steps(job)
     assert (seen[2]["state"], seen[2]["ms"]) == ("done", 440) and seen[3]["state"] == "active"
-    assert seen[3]["text"].startswith("agent turn") and seen[3]["since"] == 2540
+    assert en(seen[3]["text"]).startswith("agent turn") and seen[3]["since"] == 2540
     job.steps.append(call("image_edit_image", "make everyone float", 4300))
     job.has_source, job.prompt, job.edit_at, job.raced = True, "make everyone float", 4300, 3
     seen = {s["id"]: s for s in pipeline.steps(job)}
     assert [seen[i]["state"] for i in order] == ["done", "done", "done", "done", "active", "active", "pending"]
-    assert seen["finish"]["text"].startswith("agent turn")                           # the model is deciding its next call
+    assert en(seen["finish"]["text"]).startswith("agent turn")                           # the model is deciding its next call
     assert seen["image"]["since"] == 4300 and [r["outcome"] for r in seen["image"]["requests"]] == ["running"] * 3
     assert seen["normalize"]["at"] == 2100 and seen["normalize"]["ms"] == 440
 
@@ -72,14 +85,14 @@ def test_a_step_that_has_not_happened_is_not_shown_as_done(tmp_path):
     assert states(job)["image"] == "done" and states(job)["result"] == "pending"      # edited, not yet on the page
     job.timings["picture"], job.finished_by, job.status = 19400, "agent", "done"
     seen = {s["id"]: s for s in pipeline.steps(job)}
-    assert set(states(job).values()) == {"done"} and seen["result"]["text"] == "picture on screen at 19.4 s"
+    assert set(states(job).values()) == {"done"} and en(seen["result"]["text"]) == "picture on screen at 19.4 s"
     job.spans.append({"id": job.span_id, "name": "demo app: job"})                     # the job let go: the sandbox is gone
-    assert pipeline.steps(job)[6]["text"] == "picture on screen at 19.4 s; sandbox deleted"
+    assert en(pipeline.steps(job)[6]["text"]) == "picture on screen at 19.4 s; sandbox deleted"
     assert seen["finish"]["by"] is None and seen["image"]["ms"] == 13100
 
     (note,) = pipeline.notes(job)
     assert note["kind"] == "race" and note["tone"] == "warn"                           # a refusal is said, in plain words
-    assert note["text"] == ("3 identical requests raced at azure: request 2 answered first (13.0 s) and is used; "
+    assert en(note["text"]) == ("3 identical requests raced at azure: request 2 answered first (13.0 s) and is used; "
                             "request 1 was cancelled; request 3 was refused by the provider's safety system.")
 
 
@@ -97,17 +110,17 @@ def test_the_notes_say_who_did_what(tmp_path):
     job.steps.append({"tool": "reminder", "detail": "reminded", "at": 9000})
     job.edited, job.status, job.finished_by, job.timings["picture"] = True, "done", "application", 15000
     finish = pipeline.steps(job)[5]
-    assert (finish["state"], finish["by"], finish["component"]) == ("done", "application", "Demo app → sandbox")
+    assert (finish["state"], finish["by"], en(finish["component"])) == ("done", "application", "Demo app → sandbox")
     said = {n["kind"]: n for n in pipeline.notes(job)}
-    assert said["application"]["text"].startswith("The agent stopped before the last step, was reminded once and still skipped it")
+    assert en(said["application"]["text"]).startswith("The agent stopped before the last step, was reminded once and still skipped it")
 
     # the first provider gave no picture and the second edited
     job = done_job()
     job.race = [{"n": n, "outcome": "refused", "ms": 5000} for n in (1, 2, 3)]
     job.fallback, job.backend = {"from": "azure", "to": "dashscope", "reason": "all 3 requests failed"}, "dashscope"
     image = pipeline.steps(job)[4]
-    assert image["state"] == "active" and image["component"] == "Image model · dashscope" and "dashscope edits" in image["text"]
-    said = {n["kind"]: n["text"] for n in pipeline.notes(job)}
+    assert image["state"] == "active" and en(image["component"]) == "Image model · dashscope" and "dashscope edits" in en(image["text"])
+    said = {n["kind"]: en(n["text"]) for n in pipeline.notes(job)}
     assert said["race"] == ("3 identical requests raced at azure: none gave a picture; "
                             "requests 1, 2 and 3 were refused by the provider's safety system.")
     assert said["fallback"] == "azure gave no picture, so dashscope, the second provider, edited the photo instead."
@@ -129,8 +142,8 @@ def test_the_notes_say_who_did_what(tmp_path):
     # the stub and a re-imagining are named for what they are
     job = done_job()
     job.mode, job.backend = "stub", "stub"
-    assert pipeline.notes(job)[0]["text"].startswith("STUB image backend: no image model was called")
-    assert pipeline.steps(job)[4]["component"] == "Image STUB (no model)"
+    assert en(pipeline.notes(job)[0]["text"]).startswith("STUB image backend: no image model was called")
+    assert en(pipeline.steps(job)[4]["component"]) == "Image STUB (no model)"
 
 
 # -- the timeline: one row per hop, nested, the slow one and the refused ones marked
@@ -156,7 +169,7 @@ def test_timeline_rows_are_labelled_nested_and_marked():
         row("x", "POST /api/tap", 6000, 2, service="agentgateway", status="429"),
     ]
     reported = [(2050, "normalize"), (4250, "make everyone float"), (5880, "finish")]
-    out = {r["id"]: r for r in telemetry.timeline(rows, reported)}
+    out = {r["id"]: r for r in timeline(rows, reported)}
     assert list(out)[:4] == ["root", "sb", "ag", "m1"]                                  # reading order: a call under what it was made in
     assert [out[i]["depth"] for i in ("root", "sb", "ag", "m1", "t1", "im", "q2", "q2a", "co")] == [0, 1, 1, 2, 2, 2, 3, 4, 1]
     assert (out["m2"]["component"], out["m2"]["label"]) == ("Gateway → model", "agent turn 2")
@@ -170,12 +183,12 @@ def test_timeline_rows_are_labelled_nested_and_marked():
     assert [i for i, r in out.items() if r["slow_part"]] == ["q2", "q2a"]
     # a tool call in the trace that the harness did not report (the application's own) keeps a general label
     extra = rows + [row("op", "tool call: sandbox_command_run", 300, 90, **gateway)]
-    labels = {r["id"]: r["label"] for r in telemetry.timeline(extra, reported)}
+    labels = {r["id"]: r["label"] for r in timeline(extra, reported)}
     assert (labels["op"], labels["t1"], labels["t3"]) == ("tool call: a command", "tool call: normalize", "tool call: finish")
     # without times: in order, and only when the numbers match
-    assert {r["label"] for r in telemetry.timeline(rows, [(None, "normalize")]) if r["id"] in ("t1", "t3")} == {"tool call: a command"}
+    assert {r["label"] for r in timeline(rows, [(None, "normalize")]) if r["id"] in ("t1", "t3")} == {"tool call: a command"}
 
-    refused = telemetry.timeline([row("d", "demo app: egress drill", 0, 8000, parent=None),
+    refused = timeline([row("d", "demo app: egress drill", 0, 8000, parent=None),
                                   row("c", "tool call: sandbox_command_run", 2800, 5000, parent="d", **gateway),
                                   row("e", "egress refused: photo-drop.example.invalid", 3200, 3, parent="d",
                                       service="agentgateway", status="403")], [(None, "the upload")])
@@ -244,7 +257,11 @@ def simulated(tmp_path, scenario, tracing=False, drill=None):
         work.cancel()
         return snapshot, during, trace, picture
 
-    return asyncio.run(play())
+    first, during, trace, last = asyncio.run(play())
+    for answer in (during, trace):     # as the page shows them in English
+        if answer:
+            answer["rows"], answer["note"] = shown(answer["rows"]), en(answer["note"])
+    return first, during, trace, last
 
 
 def test_a_simulated_job_shows_every_step_and_says_it_is_simulated(tmp_path):
@@ -253,7 +270,7 @@ def test_a_simulated_job_shows_every_step_and_says_it_is_simulated(tmp_path):
     job = snapshot["job"]
     assert job["status"] == "done" and {s["state"] for s in job["pipeline"]} == {"done"}
     assert [r["outcome"] for r in job["pipeline"][4]["requests"]] == ["refused", "used", "cancelled"]
-    assert "refused by the provider's safety system" in job["notes"][0]["text"]
+    assert "refused by the provider's safety system" in en(job["notes"][0]["text"])
     assert picture.status_code == 200 and Image.open(io.BytesIO(picture.content)).size == (640, 480)
     # without a trace store the timeline is the application's own timings, and says so
     assert trace["source"] == "application" and "not a trace (tracing is off)" in trace["note"] and not trace["running"]

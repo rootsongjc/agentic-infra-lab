@@ -11,7 +11,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 
-from .config import Settings
+from .config import TAP_LIMIT, Settings
 
 STAGES = ("sandbox", "agent", "collect")
 
@@ -124,6 +124,7 @@ class State:
         latest = max(self.jobs.values(), key=lambda j: j.created, default=None)
         return {"has_stage_photo": self.stage_photo is not None, "taps": self.taps, "drop_hits": self.drop_hits,
                 "drill": self.drill, "tap_limit": self.settings.tap_limit,
+                "tap_limit_default": self.settings.tap_limit == TAP_LIMIT,
                 "themes": [{"id": t.id, "label": t.label, "instruction": t.instruction} for t in self.settings.themes],
                 "job": latest.public() if latest else None, "pipeline": pipeline.steps(None),
                 "busy": bool(self.waiting()), "queued": sum(1 for j in self.jobs.values() if j.status == "queued"),

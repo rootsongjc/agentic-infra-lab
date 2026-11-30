@@ -27,6 +27,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .config import Settings
+from .i18n import K, m
 from .state import QueueFull, State
 
 STATIC = Path(__file__).parent / "static"
@@ -37,16 +38,21 @@ PAGE_HEADERS = {
                                "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     "permissions-policy": "camera=(self), microphone=(), geolocation=()",
     "referrer-policy": "no-referrer", "cache-control": "no-store", "x-content-type-options": "nosniff"}
+# Served without the token, so without the page's script: in both languages at once.
 NO_TOKEN = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Agentic Infra Lab demo</title>
 <link rel="stylesheet" href="/static/console.css">
 <body><div class="locked"><div><h1>This page is the presenter's.</h1>
 <p>Open it with the link that <code>make demo PROFILE=local</code> prints: it carries the presenter token.
-There is no audience page.</p></div></div></body></html>"""
+There is no audience page.</p>
+<br><h1 lang="zh">这个页面只给主持人用。</h1>
+<p lang="zh">请用 <code>make demo PROFILE=local</code> 打印出来的链接打开，链接里带着主持人 token。没有给观众的页面。</p>
+</div></div></body></html>"""
 TOOL_CALLS = ("sandbox_command_run", "image_edit_image")
 
 
-def error(status: int, message: str) -> JSONResponse:
-    return JSONResponse({"error": message}, status_code=status)
+def error(status: int, message: str, code: str | None = None) -> JSONResponse:
+    """`error` is for scripts and logs; `code` is the key of the page's own sentence for it (i18n.py)."""
+    return JSONResponse({"error": message, **({"code": code} if code else {})}, status_code=status)
 
 
 def build(settings: Settings, state: State, worker=None, telemetry=None, extra_routes=()) -> Starlette:
@@ -68,16 +74,16 @@ def build(settings: Settings, state: State, worker=None, telemetry=None, extra_r
     async def read_photo(request: Request) -> tuple[bytes, dict] | JSONResponse:
         declared = int(request.headers.get("content-length") or 0)
         if declared > settings.max_upload_bytes:
-            return error(413, "the photo is too large")
+            return error(413, "the photo is too large", K("err.too_large"))
         form = await request.form(max_files=1, max_fields=8)
         upload = form.get("photo")
         if upload is None or isinstance(upload, str):
-            return error(400, "no photo")
+            return error(400, "no photo", K("err.no_photo"))
         data = await upload.read(settings.max_upload_bytes + 1)
         if len(data) > settings.max_upload_bytes:
-            return error(413, "the photo is too large")
+            return error(413, "the photo is too large", K("err.too_large"))
         if not data.startswith(MAGIC):
-            return error(415, "not a JPEG, PNG or WebP image")
+            return error(415, "not a JPEG, PNG or WebP image", K("err.not_image"))
         return data, {key: value for key, value in form.items() if isinstance(value, str)}
 
     async def console(request: Request) -> Response:
@@ -127,8 +133,7 @@ def build(settings: Settings, state: State, worker=None, telemetry=None, extra_r
         if job is None and drill is None:
             return error(404, "no such trace")
         tracing = bool(telemetry and settings.jaeger_url)
-        why = "the trace is not in Jaeger (yet)" if tracing else "tracing is off"
-        own = f"timings measured by the demo application, not a trace ({why})"
+        own = m("trace.note.own", why=m("trace.why.late") if tracing else m("trace.why.off"))
         if job is not None:
             # A job is under way until its own span has ended: the picture is shown before that.
             started = bool(job.started_ns)
@@ -157,7 +162,7 @@ def build(settings: Settings, state: State, worker=None, telemetry=None, extra_r
                 source = "application"
         else:
             running = drill["status"] == "running"
-            calls = [(None, "the upload")]
+            calls = [(None, m("tl.the_upload"))]
             raw = await telemetry.trace(trace_id) if telemetry else None
             if raw:
                 rows, source = simplify(raw), "trace"
@@ -181,7 +186,7 @@ def build(settings: Settings, state: State, worker=None, telemetry=None, extra_r
                                      "instant": True})
                 source = "application"
         rows = timeline(rows, calls)
-        return JSONResponse({"source": source, "note": getattr(telemetry, "source_note", "Jaeger, through the demo application") if source == "trace" else own,
+        return JSONResponse({"source": source, "note": m(getattr(telemetry, "source_note", K("trace.note.jaeger"))) if source == "trace" else own,
                              "rows": rows, "running": running, "spans": len(rows),
                              "total_ms": max((row["start"] + row["ms"] for row in rows), default=0)})
 
@@ -243,7 +248,7 @@ def build(settings: Settings, state: State, worker=None, telemetry=None, extra_r
         if not is_presenter(request):
             return error(403, "presenter only")
         if state.waiting():
-            return error(409, "a job is running: one at a time")
+            return error(409, "a job is running: one at a time", K("err.busy"))
         began = time.monotonic()
         read = await read_photo(request)
         if isinstance(read, JSONResponse):
@@ -251,13 +256,13 @@ def build(settings: Settings, state: State, worker=None, telemetry=None, extra_r
         photo, fields = read
         theme = settings.theme(fields.get("theme", ""))
         if theme is None:
-            return error(400, "choose a theme")
+            return error(400, "choose a theme", K("err.theme"))
         if state.waiting():   # another request got in while this one was being read
-            return error(409, "a job is running: one at a time")
+            return error(409, "a job is running: one at a time", K("err.busy"))
         try:
             job = state.submit(theme.instruction, theme.id, photo, origin="page")
         except QueueFull as exc:
-            return error(429, str(exc))
+            return error(429, str(exc), K("err.queue_full"))
         job.upload_ms = int((time.monotonic() - began) * 1000)
         state.publish()
         return JSONResponse({"id": job.id}, status_code=202)
@@ -305,11 +310,11 @@ def build(settings: Settings, state: State, worker=None, telemetry=None, extra_r
                 return error(429, str(exc))
         elif action == "drill":
             if worker is None:
-                return error(503, "no worker")
+                return error(503, "no worker", K("err.no_worker"))
             # The task itself is looked at, not what it has written yet: a second press
             # that arrives before the drill has said it is running must not start another.
             if drilling or (state.drill and state.drill["status"] == "running"):
-                return error(409, "a drill is running")
+                return error(409, "a drill is running", K("err.drill_busy"))
             task = asyncio.create_task(worker.drill())
             tasks.add(task)
             drilling.add(task)
