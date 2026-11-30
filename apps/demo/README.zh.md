@@ -1,6 +1,6 @@
 ---
 title: apps/demo
-source_hash: cf020168085660f4
+source_hash: 78c98ca5514d797d
 ---
 
 演示应用：手机页面、大屏页面、任务队列和 agent 循环。它是设计允许的两段自有代码之一（[`../../docs/demo.md`](../../docs/demo.md) 第 6 节）。这里是为 Local 方案做的精简版演示：第一幕（合影）和第三幕（限流、被拦下的出站请求、一个请求的 trace）。怎样把它作为一场演示来运行：见 [`../../docs/runbook.md`](../../docs/runbook.md)。
@@ -354,7 +354,7 @@ ail_demo/worker.py      the queue and the stages of a job; the edit_image tool
 ail_demo/agent.py       the harness: profile patch, system prompt, one runtime per job
 ail_demo/sandboxes.py   one sandbox per job (OpenSandbox SDK)
 ail_demo/gateway.py     the application's own MCP call through the gateway (operator key)
-ail_demo/imaging/       the backend interface, the stub, the editing adapters (Bailian is the default), Zhipu's re-imagining
+ail_demo/imaging/       the backend interface, the stub, the editing adapters (Azure when its settings are present, Bailian behind it), Zhipu's re-imagining
 ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application's own spans
 ail_demo/web.py         pages and API on 8080
 ail_demo/main.py        entry point; the MCP tool on 8081
