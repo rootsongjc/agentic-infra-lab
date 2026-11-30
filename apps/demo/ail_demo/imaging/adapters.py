@@ -56,6 +56,12 @@ from ..config import Settings
 from . import AVOID, BackendError
 
 
+def _cause(exc: Exception, url: str) -> str:
+    """What the transport said went wrong, without the signed URL: enough to tell a name
+    that did not resolve from a connection that was refused or timed out."""
+    return (str(exc).replace(url, "<url>").split("?")[0] or "no detail")[:80]
+
+
 def _data_url(image: bytes) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(image).decode()
 
@@ -64,6 +70,9 @@ class _Http:
     real = True
     mode = "edit"
     timeout = 120.0
+    FETCH_WAITS = (0, 1, 2, 4, 8, 8, 10)   # seconds before each try to download a result
+    WARM_WAITS = (0, 1, 2)                 # seconds before each try to look a name up ahead
+    result_host: str | None = None         # where the last result was served from
 
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings
@@ -88,22 +97,44 @@ class _Http:
             raise BackendError("image provider returned no image")
         # The picture exists and is paid for by now, so a passing failure to reach it is
         # retried rather than answered with a second paid request. Seen with the real
-        # provider (2026-11-29): the name of the result's host did not resolve in the
-        # cluster, twice within 20 s. The URL is signed: errors name the host only.
+        # provider twice: on 2026-11-29 the name of the result's host did not resolve in
+        # the cluster, twice within 20 s; on 2026-11-30, in the owner's rehearsal, four
+        # tries over 7 s all failed to connect, and 90 s later the same pod reached the
+        # host in 0.1 s. So the tries now span FETCH_WAITS (33 s: longer than the 30 s for
+        # which the cluster's DNS keeps an answer, a failed one included), and the error
+        # says what kind of failure it was. The URL is signed: errors name the host only.
         host, problem = httpx.URL(url).host, ""
-        for wait in (0, 1, 2, 4):
+        self.result_host = host
+        for wait in self.FETCH_WAITS:
             await asyncio.sleep(wait)
             try:
                 got = await client.get(url)
             except httpx.TransportError as exc:
-                problem = type(exc).__name__
+                problem = f"{type(exc).__name__} ({_cause(exc, url)})"
                 continue
             if got.status_code < 500:
                 if got.status_code >= 400:
                     raise BackendError(f"fetching the result from {host} failed: HTTP {got.status_code}")
                 return got.content
             problem = f"HTTP {got.status_code}"
-        raise BackendError(f"fetching the result from {host} failed four times: {problem}")
+        raise BackendError(f"fetching the result from {host} failed {len(self.FETCH_WAITS)} times "
+                           f"over {sum(self.FETCH_WAITS)} s: {problem}")
+
+    async def _resolve(self, host: str) -> None:
+        await asyncio.get_running_loop().getaddrinfo(host, 443)
+
+    async def warm_names(self, hosts: list[str]) -> None:
+        """Looks the names up ahead of their use, so that the cluster's DNS holds them when
+        the request is made. A lookup that fails is tried again; nothing here raises."""
+        async def one(host: str) -> None:
+            for wait in self.WARM_WAITS:
+                await asyncio.sleep(wait)
+                try:
+                    await self._resolve(host)
+                    return
+                except OSError:
+                    continue
+        await asyncio.gather(*(one(host) for host in dict.fromkeys(h for h in hosts if h)))
 
 
 class GatewayBackend(_Http):
@@ -293,6 +324,12 @@ def dashscope_size(image: bytes, pixels: int) -> str:
 
 class DashScopeBackend(_Http):
     name = "dashscope"
+
+    async def warm(self) -> None:
+        """The provider's name, and the name its last result was served from (results come
+        from a storage host of their own; it is not known before the first result)."""
+        base = self.settings.image_base_url or "https://dashscope.aliyuncs.com/api/v1"
+        await self.warm_names([httpx.URL(base).host, self.result_host])
 
     async def edit(self, image: bytes, prompt: str) -> bytes:
         base = self.settings.image_base_url or "https://dashscope.aliyuncs.com/api/v1"

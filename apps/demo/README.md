@@ -469,8 +469,21 @@ people; the owner's key, used with his permission):
 - **One failure, not the provider's:** in one job the name of the result's host did not
   resolve in the cluster, twice within 20 s, after the provider had answered both
   times, so two paid pictures were lost and the job failed. The name resolved from the
-  same pod minutes later and the cause was not established. The download is now tried
+  same pod minutes later and the cause was not established. The download was then tried
   four times over 7 s before a paid picture is given up, and the error names the host.
+- **The same failure in the owner's rehearsal (2026-11-30),** the only time that evening
+  that Bailian was used: Azure refused a close-up portrait three times of three, Bailian
+  answered, and the four tries over 7 s all failed to connect, so the paid picture was
+  never shown. 90 s later the same pod reached that host in 0.1 s, eight times of eight;
+  the cluster's DNS logged no error. The cause is again not established: the error then
+  carried only its class (`ConnectError`), which does not tell a name that did not
+  resolve from a connection that was refused. Changed for it, and tested only with unit
+  tests and a stand-in, not against the provider: the download is tried seven times
+  over 33 s (the cluster's DNS keeps an answer, a failed one too, for at most 30 s),
+  still with one paid request; the error says what the transport reported; and when a
+  job starts, the provider's name and the host of its last result are looked up ahead
+  (also when Bailian only stands behind Azure). The host of the first result after a
+  start is not known ahead, so that lookup helps from the second result on.
 - **Signed URLs** of results were being written to the application's log by the HTTP
   library; that is off now.
 - Not tried: `prompt_extend` on, `qwen-image-2.0-pro`, the per-workspace address, a

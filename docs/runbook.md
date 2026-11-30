@@ -243,6 +243,9 @@ The day before, at home:
 
 - [ ] **First: everything else on this Mac stopped** ("A Mac with nothing else on it").
       `python3 hack/host_check.py` must print no `FAIL`.
+- [ ] **No proxy on the Tailscale network service, on this Mac and on the MacBook**
+      ("A proxy application and the tailnet", below). Do it again after the proxy
+      application was restarted.
 - [ ] `make provision bootstrap deploy verify PROFILE=local TRACING=on`. Allow 15 minutes.
 - [ ] `make demo PROFILE=local` in a terminal that stays open (`tmux`, or `caffeinate -i`).
       Its check must end with `GO`; `NO-GO` names what failed. Watch that terminal: it
@@ -272,6 +275,37 @@ A job started too early still works; it takes about 8 s longer. After `hack/pres
 or `make verify`, wait a minute before Act 1: their model check pushes the agent's prompt
 out of the model server's cache, and the application puts it back within 40 s.
 
+### A proxy application and the tailnet
+
+Seen in the rehearsal of 2026-11-30: for 24 minutes the owner could not open the demo's
+tailnet address, while the stack was healthy and answered on `127.0.0.1`.
+
+- **Symptom.** `https://<tailnet name>:8446/...` does not load in the browser (the
+  connection is closed), on a machine where a proxy application sets a system proxy
+  (here one listening on `127.0.0.1:7890`). `tailscale status` looks normal.
+- **Cause.** The application sets its proxy on every macOS network service, the one
+  named `Tailscale` included. macOS takes the proxy settings for the tailnet's `ts.net`
+  domain from that service, so the browser hands the request to the proxy, which cannot
+  reach a tailnet address and closes it.
+- **Check.** `scutil --proxy`: a proxy entry whose `SupplementalMatchDomains` lists the
+  tailnet's domain is the fault. Per service: `networksetup -getwebproxy Tailscale`
+  (and `-getsecurewebproxy`, `-getsocksfirewallproxy`) must say `Enabled: No`.
+- **Fix,** on the Mac at home and on the MacBook, each on its own:
+
+  ```sh
+  networksetup -setwebproxystate Tailscale off
+  networksetup -setsecurewebproxystate Tailscale off
+  networksetup -setsocksfirewallproxystate Tailscale off
+  ```
+
+  This switches the proxy off for that one service and leaves the others as they are.
+  The proxy application may switch it on again when it starts: check after every start
+  of it, and on the day at the venue.
+
+Not verified: the MacBook (only the Mac at home was affected and fixed that evening),
+the phone, and whether the application re-applies the setting. The owner ran the three
+commands; the faulty state of `scutil --proxy` was described by him and not captured.
+
 ## What can go wrong
 
 | Risk | Sign | Before | During |
@@ -281,9 +315,11 @@ out of the model server's cache, and the application puts it back within 40 s.
 | The Mac restarted or OrbStack stopped | Not reachable, or `model`/`sandbox` FAIL | Run `preshow.sh` early enough to phone home | Recording, unless someone at home runs `make demo` (and `make bootstrap deploy` if the machine is gone: 10 minutes) |
 | The Mac under memory pressure | A job fails at "sandbox", or takes over a minute; `preshow.sh --job` takes much longer than the day before | **The risk seen most often.** Twice the stack stalled and K3s restarted, both times within minutes of a fresh deploy on a Mac that was swapping; once half the jobs failed at sandbox creation (`local.md`, "Observed"). Stop other work on the Mac; bring the stack up the day before and leave it | One retry, then recording |
 | The venue's network blocks Tailscale | Not reachable from the venue Wi-Fi, reachable from a hotspot | Test on venue Wi-Fi on arrival | The MacBook and the phone on a hotspot |
+| A proxy application has put its proxy on the Tailscale network service | The tailnet address does not load in the browser; the Mac itself answers on `127.0.0.1` | "A proxy application and the tailnet", above: three `networksetup` commands on each Mac | The same three commands; they take effect at once |
 | Tailscale connects through a relay abroad | Reachable, but slow | Check the latency line of `preshow.sh` | Carry on if a job stays under about a minute |
 | The agent stops short | The screen says the agent was reminded of the last step, or that the application did it, or that the job failed | - | A reminder or the application's step needs nothing. A failed job: start it again once. Act 3 a and b do not need the agent |
 | Azure refuses the photo (it refused 4 of 19 test pictures, once without a visible cause) | Three identical requests go out at once: if one or two are refused or dropped, a line on the screen says so and the picture comes from the one that answered. If all three fail, with a Bailian key present: a line on the screen, "azure: refused ... Edited by dashscope instead", and the picture comes anyway. Without one: the job fails | Keep the Bailian key in `.env.local`; rehearse with a real group photo | Start again; or switch to Bailian for the show |
+| Azure refused, Bailian edited, and the picture could not be fetched (rehearsal of 2026-11-30: all three Azure requests refused a close-up portrait, Bailian answered, the download failed four times in 7 s) | The job fails with "fetching the result from ... failed" | The download is now tried seven times over 33 s and the error says what kind of failure it was; not proven against the provider. A group photo of a room passed Azure 9 times of 9 that evening: do not use a close-up of one face | Start again |
 | The image provider is slow, or refuses a photo of people or a prompt | The job fails at "agent", or takes long | Rehearse with the real key and a real group photo; time it | Start again with another theme; then the recording of Act 1 |
 | The edit changes faces more than the room likes | - | Rehearse the themes with a real group photo and keep the ones that read well | Carry on; the point of the act is the path |
 | Tracing lost the trace | The trace view says "timings measured by the demo application" | - | Say so; it is on the screen |

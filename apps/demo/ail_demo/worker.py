@@ -217,6 +217,10 @@ class Worker:
         if hasattr(self.backend, "warm"):
             # The connection to the image provider is opened now; the edit uses it seconds later.
             self._warming = asyncio.create_task(self.backend.warm())   # kept, so the task is not collected
+        second = getattr(self.backend, "fallback", None)
+        if hasattr(second, "warm"):
+            # The second provider's names are looked up now, in case the first one refuses the picture.
+            self._warming_second = asyncio.create_task(second.warm())
         try:
             await self._stage(job, "sandbox", take_and_fill)
             watcher = asyncio.create_task(self._watch(job, box))
