@@ -265,21 +265,35 @@ What to stop, the day before, and leave stopped:
 
 **The threshold: the show does not start below it.** `hack/preshow.sh`, run on this Mac,
 checks it and says `NO-GO` with the reason; `make demo` repeats the check every minute
-and prints `NO-GO` when the Mac stops being fit, and again when it is fit once more.
+and says `NO-GO` when the Mac stops being fit, once, and `GO: fit again` after three
+checks in a row without a failure. A figure that hovers at its line gives one line, not
+one a minute.
 
-| Check | The show needs | What it was on 2026-11-30 |
-| --- | --- | --- |
-| `mac memory` | At least **25 % free** (`memory_pressure`; `AIL_MIN_MAC_FREE_PERCENT`) | 29 to 34 % while it worked (once 20 %); 17 to 19 % when it stalled |
-| `vm memory` | At least **1500 MB available** in `ail-local`, and its load at most twice its processors (`AIL_MIN_VM_AVAILABLE_MB`) | About 5000 MB of 10000 healthy; about 580 MB and load 165 when the cluster died |
-| `orbstack` | `ail-local` running, and no other machine running | - |
-| `containers` | No other container running in OrbStack | 28, from two Supabase stacks |
-| `cluster api` | `/readyz` answered within 5 s | Timed out |
-| `reachable` | The demo answers through the entry within 10 s | Accepted connections and never answered |
+| Check | The show needs | 2026-11-30, morning (the stall) | 2026-11-30, evening (the rehearsal) |
+| --- | --- | --- | --- |
+| `vm memory` | **The one that decides.** At least **1500 MB available** in `ail-local` (`AIL_MIN_VM_AVAILABLE_MB`), and its load at most twice its processors. A warning below 3000 MB (`AIL_WARN_VM_AVAILABLE_MB`) | About 5000 MB of 10000 healthy; about 580 MB and load 165 when the cluster died | 6160 to 6470 MB from bring-up to teardown, load 1 to 5; no pod restarted, K3s did not restart, the entry was never reopened |
+| `mac memory` | **A warning only,** below **15 % free** (`memory_pressure`; `AIL_MIN_MAC_FREE_PERCENT`). Never `NO-GO` by itself | 29 to 34 % while it worked (once 20 %); 17 to 19 % when it stalled | 19 to 28 % with nothing but the stack on the Mac; 55 % after teardown. Swap 12 to 16 GB |
+| `orbstack` | `ail-local` running, and no other machine running | - | Passed |
+| `containers` | No other container running in OrbStack | 28, from two Supabase stacks | Failed while the four image caches of the bring-up ran, passed once they were stopped |
+| `cluster api` | `/readyz` answered within 5 s | Timed out | Passed |
+| `reachable` | The demo answers through the entry within 10 s | Accepted connections and never answered | Passed throughout |
 
-The two memory figures come from one morning: they are where it worked and where it
-did not, not a studied limit. If a rehearsal on a quiet Mac shows more room, keep the
-thresholds; do not lower them to get a `GO`. Swap in use is printed and not judged: it
-was above 24 GB the whole morning, working or not.
+**Owner's decision, 2026-11-30, after the rehearsal: the machine's own memory decides,
+and the Mac's figure is a warning at 15 %.** Until then the Mac's free percentage was a
+`NO-GO` below 25 %. That evening it sat at that line for an hour (19 to 28 %) with only
+the stack running, `make demo` said `NO-GO` and "fit again" every minute or two, and
+every job ran normally: four of the owner's and four checks, 19.5 to 26.1 s. The same
+figure was 17 to 19 % on the morning the cluster died. So it does not tell the two
+apart; the stack itself takes about 30 points of it (55 % free after teardown). What did
+tell them apart is the memory available inside `ail-local`: above 6000 MB all evening,
+about 580 MB when it died.
+
+Why these numbers: 15 % is under the lowest figure of an evening that worked (19 %).
+1500 MB is unchanged. Nothing between 580 MB and 5000 MB was ever observed, so that
+line and the warning at 3000 MB (half of a healthy evening) are choices inside a gap,
+not measured limits: if the machine is ever seen working below 3000 MB, or failing
+above 1500 MB, move them to what was seen. Swap in use is printed and not judged: it
+was above 24 GB the whole morning and 12 to 16 GB in the evening, working or not.
 
 From the venue the MacBook cannot see the Mac's memory. There `hack/preshow.sh --job`
 is the check: a Mac in this state does not finish a stage job. Someone at home, or a
@@ -302,10 +316,26 @@ The day before, at home:
 
 - [ ] **First: everything else on this Mac stopped** ("A Mac with nothing else on it").
       `python3 hack/host_check.py` must print no `FAIL`.
+- [ ] **No proxy on the Tailscale network service, on this Mac and on the MacBook**
+      ("A proxy application and the tailnet", below). Do it again after the proxy
+      application was restarted.
 - [ ] `make provision bootstrap deploy verify PROFILE=local TRACING=on`. Allow 15 minutes.
 - [ ] `make demo PROFILE=local` in a terminal that stays open (`tmux`, or `caffeinate -i`).
       Its check must end with `GO`; `NO-GO` names what failed. Watch that terminal: it
       says when the entry had to be opened again, and when the Mac stops being fit.
+- [ ] **The tool list, on the cluster of the show.** The stage camera's target, rule
+      and Secret were taken out of the gateway's manifest on 2026-11-30. **Verified on a
+      running Local stack that evening** ("What was run"): `tools/list` with the `agent`
+      key offered exactly `image_edit_image` and `sandbox_command_run`. Once more after
+      the bring-up for the show, because it is a new cluster. After `make deploy`:
+      `kubectl -n inference get agentgatewaybackend tools -o jsonpath='{.spec.mcp.targets[*].name}'`
+      must print `sandbox image`, and one stage job must show its three steps
+      (`normalize`, `edit_image`, `finish`): that is the agent finding exactly its two
+      tools, `sandbox_command_run` and `image_edit_image`, through the gateway. Neither
+      `make verify` nor `hack/preshow.sh` asks `tools/list` by itself; they check that
+      `/mcp` refuses a request without a key, and run a job. On a cluster deployed before
+      that day the Secret is left over and harmless:
+      `kubectl -n inference delete secret stage-camera-key --ignore-not-found`.
 - [ ] Act 1 three times, each theme, **with a real group photo**: nothing so far says how
       well real faces come through (only drawn and synthetic figures were tried). Note
       the times, and which themes keep people best.
@@ -332,6 +362,37 @@ A job started too early still works; it takes about 8 s longer. After `hack/pres
 or `make verify`, wait a minute before Act 1: their model check pushes the agent's prompt
 out of the model server's cache, and the application puts it back within 40 s.
 
+### A proxy application and the tailnet
+
+Seen in the rehearsal of 2026-11-30: for 24 minutes the owner could not open the demo's
+tailnet address, while the stack was healthy and answered on `127.0.0.1`.
+
+- **Symptom.** `https://<tailnet name>:8446/...` does not load in the browser (the
+  connection is closed), on a machine where a proxy application sets a system proxy
+  (here one listening on `127.0.0.1:7890`). `tailscale status` looks normal.
+- **Cause.** The application sets its proxy on every macOS network service, the one
+  named `Tailscale` included. macOS takes the proxy settings for the tailnet's `ts.net`
+  domain from that service, so the browser hands the request to the proxy, which cannot
+  reach a tailnet address and closes it.
+- **Check.** `scutil --proxy`: a proxy entry whose `SupplementalMatchDomains` lists the
+  tailnet's domain is the fault. Per service: `networksetup -getwebproxy Tailscale`
+  (and `-getsecurewebproxy`, `-getsocksfirewallproxy`) must say `Enabled: No`.
+- **Fix,** on the Mac at home and on the MacBook, each on its own:
+
+  ```sh
+  networksetup -setwebproxystate Tailscale off
+  networksetup -setsecurewebproxystate Tailscale off
+  networksetup -setsocksfirewallproxystate Tailscale off
+  ```
+
+  This switches the proxy off for that one service and leaves the others as they are.
+  The proxy application may switch it on again when it starts: check after every start
+  of it, and on the day at the venue.
+
+Not verified: the MacBook (only the Mac at home was affected and fixed that evening),
+the phone, and whether the application re-applies the setting. The owner ran the three
+commands; the faulty state of `scutil --proxy` was described by him and not captured.
+
 ## What can go wrong
 
 | Risk | Sign | Before | During |
@@ -342,9 +403,11 @@ out of the model server's cache, and the application puts it back within 40 s.
 | The Mac under memory pressure | A job fails at "sandbox", or takes over a minute; `preshow.sh --job` takes much longer than the day before | **The risk seen most often.** Twice the stack stalled and K3s restarted, both times within minutes of a fresh deploy on a Mac that was swapping; once half the jobs failed at sandbox creation (`local.md`, "Observed"). Stop other work on the Mac; bring the stack up the day before and leave it | One retry, then recording |
 | The venue's network blocks Tailscale | Not reachable from the venue Wi-Fi, reachable from a hotspot | Test on venue Wi-Fi on arrival | The MacBook on a hotspot |
 | The camera is not there: the browser was not allowed, or the iPhone does not appear in the list | The left picture says "The camera is not allowed", "No camera found" or "The camera did not start" | "The camera": try it in the browser of the show, the day before and on arrival | A file: take the picture with the iPhone, AirDrop it, `P` or drop it on the left picture. The MacBook's own camera is the other way |
+| A proxy application has put its proxy on the Tailscale network service | The tailnet address does not load in the browser; the Mac itself answers on `127.0.0.1` | "A proxy application and the tailnet", above: three `networksetup` commands on each Mac | The same three commands; they take effect at once |
 | Tailscale connects through a relay abroad | Reachable, but slow | Check the latency line of `preshow.sh` | Carry on if a job stays under about a minute |
 | The agent stops short | A note under the pictures says the agent was reminded of the last step, or that the application ran it (that step is then amber), or the step where the job failed is red | - | A reminder or the application's step needs nothing. A failed job: start it again once. Act 3 a and b do not need the agent |
 | Azure refuses the photo (it refused 4 of 19 test pictures, once without a visible cause) | Three identical requests go out at once: if one or two are refused or dropped, their lines in the image model's step turn red, a note says so, and the picture comes from the one that answered. If all three fail, with a Bailian key present: the step says "azure failed: dashscope edits", a note says the second provider edited the photo, and the picture comes anyway. Without one: the job fails at that step | Keep the Bailian key in `.env.local`; rehearse with a real group photo | Start again; or switch to Bailian for the show |
+| Azure refused, Bailian edited, and the picture could not be fetched (rehearsal of 2026-11-30: all three Azure requests refused a close-up portrait, Bailian answered, the download failed four times in 7 s) | The job fails with "fetching the result from ... failed" | The download is now tried seven times over 33 s and the error says what kind of failure it was; not proven against the provider. A group photo of a room passed Azure 9 times of 9 that evening: do not use a close-up of one face | Start again |
 | The image provider is slow, or refuses a photo of people or a prompt | The job fails at "agent", or takes long | Rehearse with the real key and a real group photo; time it | Start again with another theme; then the recording of Act 1 |
 | The edit changes faces more than the room likes | - | Rehearse the themes with a real group photo and keep the ones that read well | Carry on; the point of the act is the path |
 | Tracing lost the trace | The timeline says "OWN TIMINGS: timings measured by the demo application, not a trace" | - | Say so; it is on the page |
@@ -451,6 +514,21 @@ run on the Mac as it was (28 other containers found, `NO-GO`), `hack/preshow.sh`
 against a port that accepts and never answers (`NO-GO: ..., reachable`), and
 `make demo`'s watchdog against a stand-in entry that goes mute (opened again within
 seconds). Not run on a live stack: the watchdog and the host check with everything up.
+
+Later on 2026-11-30, **the stage camera's configuration removed, without a cluster**
+(the owner had cancelled runs for the day): the gateway's MCP manifest lost the `camera`
+target, its rule and its Secret, and the local profile's own copy of the manifest went
+with them. Checked by `make virtual-test` (render, schema, references, and the new
+`mcp-tools`: the rule allows the agent exactly `sandbox_command_run` and
+`image_edit_image`, the two tools the application's agent calls) and the unit tests.
+Not run at that point: `make deploy`, `tools/list` and a stage job with the new manifest.
+
+**That was run the same evening, on a running Local stack**, with the change as it then
+stood (commit `1e9639a`): `make deploy` and `make verify` (13 passed, 1 skipped);
+`tools/list` on the gateway's `/mcp` with the `agent` key offered exactly
+`image_edit_image` and `sandbox_command_run`; the leftover Secret `stage-camera-key`
+was deleted; one stage job, done in 25 s. The manifests, `hack/local/deploy.py` and the
+virtual test's check are unchanged since that commit.
 
 After that on 2026-11-29, **three requests at once** (42 billed Azure requests, three for
 each job; synthetic test card; the Mac otherwise idle): `make verify` 12 passed, 2

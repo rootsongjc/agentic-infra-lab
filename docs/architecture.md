@@ -124,8 +124,9 @@ Harness -> Agentgateway (MCP) -> OpenSandbox MCP server -> OpenSandbox -> sandbo
 ```
 
 The harness runs code through an MCP tool backed by OpenSandbox, and since the owner's
-decision of 2026-11-27 it reaches that tool, like its other two (the stage camera and
-image editing), through Agentgateway: one endpoint, a static key, a rule per tool. It
+decision of 2026-11-27 it reaches that tool, like image editing (and the stage camera of the
+design, dropped on 2026-11-28 and removed from the gateway's configuration on
+2026-11-30), through Agentgateway: one endpoint, a static key, a rule per tool. It
 was `Harness -> MCP -> OpenSandbox`, directly. OpenSandbox creates a
 sandbox pod on demand, and the pod runs under the selected sandbox runtime: gVisor by
 default, Kata Containers as an opt-in. A sandbox pod has one way out: Agentgateway's

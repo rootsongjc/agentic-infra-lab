@@ -9,24 +9,41 @@ what stalled the demo on 2026-11-30, when the cluster died beside two other stac
 the same OrbStack while the Mac was short of memory:
 
   mac memory     `memory_pressure`: the system-wide free percentage, and the swap in use
+                 (a warning only)
   mac load       the one-minute load average against the number of processors
   orbstack       machines other than the demo's that are running
   containers     containers running in OrbStack's Docker (other projects' stacks)
-  vm memory      MemAvailable and the load inside the demo's machine
+  vm memory      MemAvailable and the load inside the demo's machine: the primary signal
   cluster api    the Kubernetes API's /readyz, answered within 5 s
 
+What decides is the demo's own machine, not the Mac (owner decision, 2026-11-30, after
+the rehearsal of that evening). The Mac's free percentage did not tell a healthy evening
+from the morning of the stall: 19 to 28 % all evening with every job normal, 17 to 19 %
+when the cluster died. The machine's available memory did: 6160 to 6470 MB all evening,
+about 5000 on the healthy morning, about 580 when it died.
+
 Thresholds, from the environment:
-  AIL_MIN_MAC_FREE_PERCENT   default 25. On 2026-11-30 the demo ran at 29 to 34 %
-                             (and once at 20 %) and stalled at 17 to 19 %.
-  AIL_MIN_VM_AVAILABLE_MB    default 1500. Healthy: about 5000 of 10000; when the
-                             cluster died: about 580.
+  AIL_MIN_VM_AVAILABLE_MB    default 1500: below it `vm memory` is FAIL. Nothing between
+                             580 (dead) and 5000 (healthy) was ever observed, so this
+                             line is a choice inside that gap, not a measured limit.
+  AIL_WARN_VM_AVAILABLE_MB   default 3000: below it `vm memory` is WARN. Half of what the
+                             machine had on a healthy evening: a state not yet seen.
+  AIL_MIN_MAC_FREE_PERCENT   default 15: below it `mac memory` is WARN, never FAIL. Under
+                             the lowest figure of a working evening (19 %).
   AIL_ALLOW_NEIGHBOURS=1     other machines and containers are a warning, not a failure
                              (for development; never for the show).
+
+`--state <file>` is for a check that repeats (`make demo`, once a minute): it prints only
+when the verdict changes. NO-GO is said at once, with the names of the checks that fail,
+and again only when those names change, not when their figures do; "fit again" is said
+after CLEAN_ROUNDS rounds without a failure in a row. So a figure that hovers at a
+threshold gives one line, not one a minute.
 It starts, stops and changes nothing.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -50,8 +67,9 @@ def run(*command: str, timeout: float = 10.0) -> str | None:
 def check(run=run, machine: str = "ail-local", kubeconfig: str = "", env: dict | None = None,
           load: float | None = None, cpus: int | None = None) -> list[Result]:
     env = os.environ if env is None else env
-    min_free = int(env.get("AIL_MIN_MAC_FREE_PERCENT") or 25)
+    min_free = int(env.get("AIL_MIN_MAC_FREE_PERCENT") or 15)
     min_vm = int(env.get("AIL_MIN_VM_AVAILABLE_MB") or 1500)
+    warn_vm = max(min_vm, int(env.get("AIL_WARN_VM_AVAILABLE_MB") or 3000))
     neighbour = "WARN" if env.get("AIL_ALLOW_NEIGHBOURS") == "1" else "FAIL"
     out: list[Result] = []
 
@@ -63,9 +81,11 @@ def check(run=run, machine: str = "ail-local", kubeconfig: str = "", env: dict |
         out.append(("WARN", "mac memory", "memory_pressure gave no figure" + swap_text))
     else:
         free = int(found.group(1))
-        out.append(("FAIL" if free < min_free else "PASS", "mac memory",
-                    f"{free} % free" + (f", below the {min_free} % the show needs: stop other work on this Mac" if free < min_free
-                                        else f" (the show needs {min_free} %)") + swap_text))
+        # A warning, never a failure: this figure was 19 to 28 % on an evening when every
+        # job ran, and 17 to 19 % when the cluster died. The machine's own memory decides.
+        out.append(("WARN" if free < min_free else "PASS", "mac memory",
+                    f"{free} % free" + (f", below {min_free} %: look at vm memory, which decides" if free < min_free
+                                        else f" (a warning below {min_free} %)") + swap_text))
 
     load = os.getloadavg()[0] if load is None else load
     cpus = (os.cpu_count() or 1) if cpus is None else cpus
@@ -104,9 +124,11 @@ def check(run=run, machine: str = "ail-local", kubeconfig: str = "", env: dict |
         tail = inside.strip().splitlines()
         vm_cpus, vm_load = int(tail[-1]), float(tail[-2].split()[0])
         bad = megabytes < min_vm or vm_load > 2 * vm_cpus
-        why = (f", below the {min_vm} MB the show needs" if megabytes < min_vm else "") + \
+        low = megabytes < warn_vm
+        why = (f", below the {min_vm} MB the show needs" if megabytes < min_vm
+               else f", below {warn_vm} MB: less than on any evening it worked" if low else "") + \
               (f"; load {vm_load:.0f} on {vm_cpus} processors: the machine is thrashing" if vm_load > 2 * vm_cpus else f"; load {vm_load:.1f}")
-        out.append(("FAIL" if bad else "PASS", "vm memory", f"{megabytes} MB available in {machine}{why}"))
+        out.append(("FAIL" if bad else "WARN" if low else "PASS", "vm memory", f"{megabytes} MB available in {machine}{why}"))
 
     if kubeconfig:
         ready = run("kubectl", "--kubeconfig", kubeconfig, "get", "--raw", "/readyz", "--request-timeout=5s", timeout=8.0)
@@ -115,13 +137,45 @@ def check(run=run, machine: str = "ail-local", kubeconfig: str = "", env: dict |
     return out
 
 
+CLEAN_ROUNDS = 3   # rounds without a failure before a repeating check says "fit again"
+
+
+def transition(state: dict, results: list[Result]) -> tuple[dict, list[str]]:
+    """One round of a repeating check: the new state, and the lines to print (mostly none).
+    `state` is {"failing": [names], "clean": rounds without a failure since the last NO-GO}."""
+    failing = [name for level, name, _ in results if level == "FAIL"]
+    was = state.get("failing") or []
+    if failing:
+        lines = [] if failing == was else \
+            ["NO-GO: " + ", ".join(failing)] + [f"{level:<5} {name:<22} {text}" for level, name, text in results if level == "FAIL"]
+        return {"failing": failing, "clean": 0}, lines
+    if not was:
+        return {"failing": [], "clean": 0}, []
+    clean = int(state.get("clean") or 0) + 1
+    if clean < CLEAN_ROUNDS:
+        return {"failing": was, "clean": clean}, []
+    return {"failing": [], "clean": 0}, [f"GO: fit again ({CLEAN_ROUNDS} checks in a row without a failure)"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--machine", default="ail-local")
     parser.add_argument("--kubeconfig", default="")
-    parser.add_argument("--failures-only", action="store_true", help="print only what is FAIL (for a check that repeats)")
+    parser.add_argument("--failures-only", action="store_true", help="print only what is FAIL")
+    parser.add_argument("--state", default="", help="a file that remembers the last verdict: print only when it changes")
     args = parser.parse_args()
     results = check(machine=args.machine, kubeconfig=args.kubeconfig)
+    if args.state:
+        try:
+            with open(args.state) as kept:
+                state = json.load(kept)
+        except (OSError, ValueError):
+            state = {}
+        state, lines = transition(state if isinstance(state, dict) else {}, results)
+        with open(args.state, "w") as kept:
+            json.dump(state, kept)
+        print("\n".join(lines), end="\n" if lines else "")
+        return 1 if state["failing"] else 0
     for level, name, text in results:
         if level == "FAIL" or not args.failures_only:
             print(f"{level:<5} {name:<22} {text}")

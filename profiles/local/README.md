@@ -18,9 +18,11 @@ What differs from `minimal`:
   The EPP's decisions are real; the tokens and latencies are synthetic.
 - **Kata, when selected, needs two overrides** under nested virtualization
   ([`kata-values.yaml`](kata-values.yaml)).
-- **The stage camera is on the Mac.** The local variant of the Gateway's tool endpoint
-  ([`manifests/mcp.yaml`](manifests/mcp.yaml)) reaches the camera tool as a native
-  process on the Mac, the way it reaches the model server.
+- **No stage camera.** The design had the camera tool as a native process on the Mac,
+  reached by a local variant of the Gateway's tool endpoint (`manifests/mcp.yaml`). The
+  tool was dropped on 2026-11-28 and that variant removed on 2026-11-30: the profile
+  uses the shared
+  [`mcp.yaml`](../../components/agentgateway/manifests/mcp.yaml), with two tool servers.
 - **Tracing is off by default** (owner decision, 2026-11-27). `TRACING=on` installs
   Jaeger with a smaller store ([`jaeger-values.yaml`](jaeger-values.yaml)) and the
   gateway's tracing policy.
@@ -42,6 +44,6 @@ time, with gVisor and with tracing on. **PowerContext is not deployed**: it has 
 published image and the build was not tried, so the step is skipped. The demo
 application and the OpenSandbox MCP server are deployed from the image built from
 [`../../apps/demo`](../../apps/demo/README.md); the camera tool was dropped and is not
-written. The image-editing step is an external provider when its credentials are set,
+written, and its configuration was removed on 2026-11-30. The image-editing step is an external provider when its credentials are set,
 and a stub without them. The Kata opt-in is not automated.
 Optional settings: [`env.example`](env.example).

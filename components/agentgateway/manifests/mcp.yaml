@@ -1,37 +1,34 @@
-# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test`. Its local
-# variant (profiles/local/manifests/mcp.yaml, identical except for the `camera` target) was
+# UNVALIDATED ON REAL HARDWARE. Rendered and schema-checked by `make virtual-test`, which
+# also holds the targets below and the rule of `tools-authz` to each other (`mcp-tools`).
+# One manifest for every profile. An earlier version of it, with a third target, was
 # applied once, with stand-in MCP servers, in a throwaway OrbStack machine on the Mac Mini
-# (docs/compatibility.md, section N). The `camera` target below, a TLS host behind a tunnel,
-# was not.
+# (docs/compatibility.md, section N); in the local profile it runs with the two servers of
+# the demo application's image (docs/local.md).
 # Design rationale: docs/demo.md section 3, docs/design.md section 3.5a.
 #
 # All tool calls of the agent go through Agentgateway (owner decision, 2026-11-27). One MCP
-# endpoint, http://inference-gateway.inference.svc.cluster.local/mcp, multiplexes three MCP
+# endpoint, http://inference-gateway.inference.svc.cluster.local/mcp, multiplexes two MCP
 # servers ("targets"). The gateway prefixes tool names with the target name and "_", so the
-# agent sees exactly: camera_capture_frame, sandbox_command_run, image_edit_image.
+# agent sees exactly: sandbox_command_run, image_edit_image.
 #
 #   sandbox  the OpenSandbox MCP server (opensandbox-mcp 1.2.1, Streamable HTTP, /mcp). It
 #            has no published image; it runs from the demo application's image, in
 #            namespace opensandbox-system, and does not exist until that image does.
 #   image    the demo application's own `edit_image` tool (apps/demo, port 8081).
-#   camera   the stage-camera tool. It runs on the machine the camera is plugged into, not
-#            in the cluster (docs/demo.md section 11).
-#            Cloud: reached through an outbound tunnel from the stage machine.
-#            DROPPED on 2026-11-28 and not written: the room photo is uploaded from a
-#            phone. The target and its rule are kept as the design stood; without a
-#            backend the target is skipped (FailOpen), so the agent as built sees two
-#            tools, sandbox_command_run and image_edit_image. Removing the target
-#            changes the backend, the rule and the Secret below, not only this text.
+#
+# History: the design had a third target, `camera`, for a stage-camera tool outside the
+# cluster (docs/demo.md section 11), with a rule for its `capture_frame` and a Secret
+# `stage-camera-key`; the local profile had its own copy of this file for it
+# (profiles/local/manifests/mcp.yaml). The tool was dropped on 2026-11-28 and never
+# written: the room photo is uploaded from a phone. Its target, rule, Secret and the local
+# copy were removed on 2026-11-30 (owner decision; docs/design.md section 10).
 #
 # `failureMode: FailOpen`: a target that cannot be reached is skipped and the others keep
-# working. That is what lets Act 1 fall back to an uploaded photo when the camera is down,
-# and it is also why this manifest can be applied before the three servers exist.
+# working. That is why this manifest can be applied before the two servers exist.
 #
-# Secrets created at deploy time, not in this repository:
+# Secret created at deploy time, not in this repository:
 #   mcp-api-keys      the keys the gateway accepts on /mcp. Each entry is a JSON object
 #                     {"key": "...", "metadata": {"role": "agent"}} or "operator".
-#   stage-camera-key  key `Authorization`: what the gateway presents to the camera tool, so
-#                     that the tool answers the gateway and nobody else.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayBackend
 metadata:
@@ -54,24 +51,6 @@ spec:
           # application serves MCP on a second port that no public route points at.
           port: 8081
           protocol: StreamableHTTP
-      - name: camera
-        static:
-          # Cloud: the camera is on a machine on stage, which publishes the tool through
-          # an outbound tunnel. The host below is a placeholder that keeps the manifest
-          # schema-valid; the tunnel's hostname replaces it at deploy time.
-          host: stage-camera.invalid
-          port: 443
-          protocol: StreamableHTTP
-          policies:
-            tls: {}
-            # A camera that does not answer must not hold up the other tools: in the probe
-            # a target that accepted no connection cost 10 s on every `initialize` and
-            # `tools/list`. Untested: whether this setting is what shortens it.
-            tcp:
-              connectTimeout: 2s
-            auth:
-              secretRef:
-                name: stage-camera-key
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -117,7 +96,7 @@ spec:
 # and a call to it is rejected. The OpenSandbox MCP server offers 21 tools; the agent gets
 # one of them. One expression on purpose: with several entries it is not obvious from the
 # API whether they are combined with "and" or "or".
-#   role "agent"     the harness: the three tools of docs/demo.md section 3.
+#   role "agent"     the harness: the two tools above.
 #   role "operator"  the demo application's scripted guardrail drill (Act 3b): it may run
 #                    a command in a sandbox, and nothing else.
 apiVersion: agentgateway.dev/v1alpha1
@@ -138,7 +117,6 @@ spec:
           matchExpressions:
             - >-
               (apiKey.role == "agent" && (
-              (mcp.tool.target == "camera" && mcp.tool.name == "capture_frame") ||
               (mcp.tool.target == "sandbox" && mcp.tool.name == "command_run") ||
               (mcp.tool.target == "image" && mcp.tool.name == "edit_image")))
               || (apiKey.role == "operator" &&

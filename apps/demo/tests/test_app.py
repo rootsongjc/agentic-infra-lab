@@ -185,8 +185,91 @@ def test_a_paid_result_is_fetched_again_before_it_is_given_up(tmp_path, monkeypa
     backend = adapters.DashScopeBackend(conf, transport=httpx.MockTransport(handler(99)))
     with pytest.raises(BackendError) as failure:
         asyncio.run(backend.edit(jpeg(), "fly"))
-    assert calls == {"POST": 1, "GET": 4}
+    assert calls == {"POST": 1, "GET": len(backend.FETCH_WAITS)}
+    assert sum(backend.FETCH_WAITS) > 30   # longer than the cluster's DNS keeps a failed answer
     assert "result.invalid" in str(failure.value) and "SECRET" not in str(failure.value)
+    assert "Name or service not known" in str(failure.value)   # what kind of failure it was
+
+
+def test_a_result_host_that_comes_up_late_is_still_reached(tmp_path, monkeypatch):
+    """A stand-in for the rehearsal of 2026-11-30, on real sockets: nothing listens at the
+    result's address when the provider answers, and something does a moment later. The
+    picture is fetched, with one paid request."""
+    import http.server
+    import socket
+    import threading
+    import time
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+
+    class Result(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.send_header("content-length", "6"); self.end_headers()
+            self.wfile.write(b"EDITED")
+
+        def log_message(self, *_):
+            pass
+
+    server: list[http.server.HTTPServer] = []
+
+    def come_up_late() -> None:
+        time.sleep(0.6)
+        server.append(http.server.HTTPServer(("127.0.0.1", port), Result))
+        server[0].serve_forever()
+    late = threading.Thread(target=come_up_late, daemon=True)
+    posts = []
+
+    class Provider(httpx.AsyncBaseTransport):
+        """The provider's answer is canned; the download goes over the network for real."""
+        real = httpx.AsyncHTTPTransport(trust_env=False)
+
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            if request.method == "POST":
+                posts.append(request.url.host)
+                return httpx.Response(200, json={"output": {"choices": [{"message": {"content": [
+                    {"image": f"http://127.0.0.1:{port}/x.png?Signature=SECRET"}]}}]}})
+            return await self.real.handle_async_request(request)
+
+    monkeypatch.setattr(adapters.DashScopeBackend, "FETCH_WAITS", (0, 0.2, 0.2, 0.4, 0.5, 0.5))
+    backend = adapters.DashScopeBackend(settings(tmp_path, image_backend="dashscope", image_api_key="KEY-123"),
+                                        transport=Provider())
+    late.start()
+    try:
+        assert asyncio.run(backend.edit(jpeg(), "fly")) == b"EDITED"
+    finally:
+        for running in server:
+            running.shutdown(); running.server_close()
+        late.join(timeout=5)
+    assert len(posts) == 1 and backend.result_host == "127.0.0.1"
+
+
+def test_the_second_providers_names_are_looked_up_ahead(tmp_path, monkeypatch):
+    """warm() looks up the provider's name and the host of the last result, tries a failed
+    lookup again, and never raises: it must not fail the job it runs beside."""
+    async def no_sleep(_):
+        return None
+    monkeypatch.setattr(adapters.asyncio, "sleep", no_sleep)
+    backend = adapters.DashScopeBackend(settings(tmp_path, image_backend="dashscope", image_api_key="KEY-123"))
+    asked: list[str] = []
+
+    async def resolve(host: str) -> None:
+        asked.append(host)
+        if host == "result.invalid" and asked.count(host) < 3:
+            raise OSError(-2, "Name or service not known")
+        if host == "never.invalid":
+            raise OSError(-2, "Name or service not known")
+    monkeypatch.setattr(backend, "_resolve", resolve)
+
+    asyncio.run(backend.warm())
+    assert asked == ["dashscope.aliyuncs.com"]          # no result yet: only the provider's name
+    asked.clear(); backend.result_host = "result.invalid"
+    asyncio.run(backend.warm())
+    assert asked.count("dashscope.aliyuncs.com") == 1 and asked.count("result.invalid") == 3
+    asked.clear(); backend.result_host = "never.invalid"
+    asyncio.run(backend.warm())                         # gives up quietly
+    assert asked.count("never.invalid") == len(backend.WARM_WAITS)
 
 
 def test_adapter_error_never_carries_the_key(tmp_path):

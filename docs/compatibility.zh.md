@@ -1,6 +1,6 @@
 ---
 title: 兼容性矩阵
-source_hash: 0996ec9fc0bb6652
+source_hash: 2ff60c6f25d37100
 ---
 
 !!! note "表格内容保留英文"
@@ -324,7 +324,7 @@ source_hash: 0996ec9fc0bb6652
 
 ## N. 三幕演示：经网关的 MCP、护栏、链路追踪、舞台摄像头
 
-[`demo.md`](demo.md) 第二版的背景材料。本节里 "Local probe" 的各行于 2026-11-27 在同一台 Mac Mini 上执行，用的是第三台一次性的 **OrbStack 虚拟机**（Ubuntu 24.04，arm64），带 K3s `v1.37.2+k3s1`：Gateway API CRD v1.6.3，用本仓库 values 的 Agentgateway v1.7.0，用本仓库 values 及其 `local` overlay 的 Jaeger，带 `runc` 运行时文件的 OpenSandbox 1.2.1，以及仓库里原样的这些清单：Gateway、`profiles/local/manifests/mcp.yaml`、`components/demo/manifests/demo-entry.yaml`、`components/jaeger/manifests/tracing-wiring.yaml` 和沙箱的 `NetworkPolicy`。有三样东西代替了当时还不存在的代码：一个 40 行的、带两个工具的 MCP server 充当演示应用；同一个 server 作为 Mac 上的原生进程运行，充当摄像头工具；以及在 `python:3.12-slim` Pod 里启动的 `opensandbox-mcp==1.2.1`。虚拟机事后已删除。这次验证里没有模型、没有 llm-d EPP、没有 gVisor，也没有 PowerContext。限制与 K 节和 M 节相同：只运行了一次，arm64，不是 Vultr 目标环境，没有一个数字是基准测试结果。
+[`demo.md`](demo.md) 第二版的背景材料。本节里 "Local probe" 的各行于 2026-11-27 在同一台 Mac Mini 上执行，用的是第三台一次性的 **OrbStack 虚拟机**（Ubuntu 24.04，arm64），带 K3s `v1.37.2+k3s1`：Gateway API CRD v1.6.3，用本仓库 values 的 Agentgateway v1.7.0，用本仓库 values 及其 `local` overlay 的 Jaeger，带 `runc` 运行时文件的 OpenSandbox 1.2.1，以及当时仓库里原样的这些清单：Gateway、`profiles/local/manifests/mcp.yaml`（已在 2026-11-30 随 camera target 一起删除；共用的 `mcp.yaml` 现在有两个 target）、`components/demo/manifests/demo-entry.yaml`、`components/jaeger/manifests/tracing-wiring.yaml` 和沙箱的 `NetworkPolicy`。有三样东西代替了当时还不存在的代码：一个 40 行的、带两个工具的 MCP server 充当演示应用；同一个 server 作为 Mac 上的原生进程运行，充当摄像头工具；以及在 `python:3.12-slim` Pod 里启动的 `opensandbox-mcp==1.2.1`。虚拟机事后已删除。这次验证里没有模型、没有 llm-d EPP、没有 gVisor，也没有 PowerContext。限制与 K 节和 M 节相同：只运行了一次，arm64，不是 Vultr 目标环境，没有一个数字是基准测试结果。
 
 除非点名了别的仓库，源码路径都在 `agentgateway/agentgateway` 的 `v1.7.0` 里。
 

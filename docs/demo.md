@@ -276,13 +276,17 @@ Either would need a new owner decision.
 camera tool was dropped on 2026-11-28, so the agent has `sandbox_command_run` and
 `image_edit_image`, and a job is three calls of them through the gateway: `normalize` in
 the sandbox, `edit_image`, `finish` in the sandbox
-([`apps/demo`](../apps/demo/README.md), "What a job does"). The manifests still declare
-the third target, `camera`, and its rule: it has no backend, and the gateway is set to
-skip a target it cannot reach (`failureMode: FailOpen`). It was left in on purpose.
-Taking it out is more than a change of text: it changes the gateway's backend and its
-authorisation rule, the Secret `make deploy` creates for it and what the virtual test
-renders, and none of that was re-run. The rest of this section is the design with three
-tools, as it stood.
+([`apps/demo`](../apps/demo/README.md), "What a job does"). Until 2026-11-30 the
+manifests still declared the third target, `camera`, with its rule and a Secret; it had
+no backend, and the gateway skipped it (`failureMode: FailOpen`). That configuration was
+removed on 2026-11-30 by the owner's decision ([`design.md`](design.md), section 10):
+the manifest, one for every profile, now declares the two targets and a rule for the two
+tools. The removal was checked by rendering and tests (the virtual test's
+`mcp-tools`: the tools the rule allows the agent are the two the agent calls, and every
+target and rule entry match) and then on a running Local stack on 2026-11-30:
+`tools/list` with the agent's key offered exactly those two, and a job ran. The
+rest of this section is the design with three tools, as it stood: it is not what the
+manifest holds now.
 
 **Decided by the owner on 2026-11-27: all tool calls go through Agentgateway**
 ([`design.md`](design.md), section 10). This closes the question the first iteration left
