@@ -49,7 +49,8 @@ Two Vultr servers in one region, joined by one Vultr VPC, forming one K3s cluste
 | K3s role | server (control plane, datastore) and worker | agent (worker) |
 | Carries the GPU | No | **Yes** |
 | Runs sandbox pods (gVisor by default, Kata if selected) | **Yes** | No |
-| Other workloads | Monitoring, Agentgateway, OpenSandbox control plane, PowerContext, kagent (full) | The two vLLM replicas, the image model, speech to text, the HAMi device plugin |
+| Pinned to it by the manifests | PowerContext (node label; the only node that holds its locally built image). Sandbox pods, counted in the row above (RuntimeClass). The demo application, where it is deployed (node label; the `local` profile only so far) | The two vLLM replicas, the image model, speech to text (node selector `gpu=on`), the HAMi device plugin |
+| Not pinned | Monitoring, Agentgateway, the llm-d EPP, Jaeger, the OpenSandbox control plane, kagent (full): their values and manifests carry no node constraint. `minimal`: either node. `full`: here, because `gpu-0` is tainted | In `minimal` they may land here too. In `full` the taint `nvidia.com/gpu=present:NoSchedule` keeps off every pod that does not tolerate it (3.10a) |
 | Node labels | `agentic-infra-lab/node=cp-0`, `agentic-infra-lab/gvisor=true`; with the Kata opt-in also `agentic-infra-lab/kata=true` | `agentic-infra-lab/node=gpu-0`, `gpu=on` (HAMi's default device-plugin selector [D10]) |
 | Profiles | all three | `minimal`, `full` |
 
@@ -67,8 +68,9 @@ Why this split:
 - **VKE is not used** because it cannot take bare-metal workers (unchanged from the
   architecture document).
 
-Pods without a node constraint (Agentgateway, the llm-d EPP, monitoring) may land on
-either node. Nothing in the plan depends on where they land. Pods that do depend on a
+Pods without a node constraint (Agentgateway, the llm-d EPP, monitoring, Jaeger, the
+OpenSandbox control plane, kagent) may land on either node in `minimal`; in `full`,
+`gpu-0` is tainted and they stay on `cp-0`. Nothing in the plan depends on where they land. Pods that do depend on a
 node are pinned: vLLM, the image model and speech to `gpu=on`, sandboxes through the RuntimeClass of the selected runtime, and
 PowerContext to `cp-0`, the only node that holds its locally built image.
 

@@ -1,6 +1,6 @@
 ---
 title: 设计
-source_hash: 9d003d0904f8f21e
+source_hash: c9004a620da842aa
 ---
 
 状态：**纸面上的计划**。这里描述的内容都没有部署，其中任何部分都没有在 GPU 上、在 KVM 下或在真实集群里运行过。已固定的版本对照上游来源检查过，也用离线渲染（`make virtual-test`）检查过；每一条版本结论背后的依据，以及仍然未知的事项，见 [`compatibility.md`](compatibility.md)。本文陈述上游项目的某个事实时，方括号里的行 ID（例如 [B3]）指向那条依据。
@@ -25,7 +25,8 @@ source_hash: 9d003d0904f8f21e
 | K3s 角色 | server（控制面、数据存储）兼 worker | agent（worker） |
 | 带 GPU | 否 | **是** |
 | 运行沙箱 Pod（默认 gVisor，选了 Kata 则用 Kata） | **是** | 否 |
-| 其他工作负载 | 监控、Agentgateway、OpenSandbox 控制面、PowerContext、kagent（full） | 两个 vLLM 副本、图像模型、语音转文字、HAMi device plugin |
+| 由清单固定在这个节点上 | PowerContext（节点标签；只有这个节点上有它在本地构建的镜像）。沙箱 Pod，已计入上一行（RuntimeClass）。演示应用，在部署了它的地方（节点标签；目前只有 `local` profile） | 两个 vLLM 副本、图像模型、语音转文字（节点选择器 `gpu=on`）、HAMi device plugin |
+| 不固定 | 监控、Agentgateway、llm-d EPP、Jaeger、OpenSandbox 控制面、kagent（full）：它们的 values 和清单里没有节点约束。`minimal`：任一节点。`full`：在这里，因为 `gpu-0` 带污点 | 在 `minimal` 里它们也可能落在这里。在 `full` 里，污点 `nvidia.com/gpu=present:NoSchedule` 把所有不容忍它的 Pod 挡在外面（3.10a） |
 | 节点标签 | `agentic-infra-lab/node=cp-0`、`agentic-infra-lab/gvisor=true`；选用 Kata 时还有 `agentic-infra-lab/kata=true` | `agentic-infra-lab/node=gpu-0`、`gpu=on`（HAMi device plugin 的默认选择器 [D10]） |
 | Profile | 全部三个 | `minimal`、`full` |
 
@@ -36,7 +37,7 @@ source_hash: 9d003d0904f8f21e
 - **控制面放在更便宜、寿命更长的节点上**。GPU 实例是贵的那部分，可以销毁重建而不丢集群状态。这样 `external-api` profile 只需要 `cp-0`。
 - **不用 VKE**，因为它不能接入裸金属 worker（与架构文档相同，没有变化）。
 
-没有节点约束的 Pod（Agentgateway、llm-d EPP、监控）可能落在任一节点上。计划里没有任何东西依赖它们落在哪里。确实依赖节点的 Pod 都做了固定：vLLM、图像模型和语音固定到 `gpu=on`，沙箱通过所选运行时的 RuntimeClass 固定，PowerContext 固定到 `cp-0`，只有这个节点上有它在本地构建的镜像。
+没有节点约束的 Pod（Agentgateway、llm-d EPP、监控、Jaeger、OpenSandbox 控制面、kagent）在 `minimal` 里可能落在任一节点上；在 `full` 里 `gpu-0` 带污点，它们留在 `cp-0`。计划里没有任何东西依赖它们落在哪里。确实依赖节点的 Pod 都做了固定：vLLM、图像模型和语音固定到 `gpu=on`，沙箱通过所选运行时的 RuntimeClass 固定，PowerContext 固定到 `cp-0`，只有这个节点上有它在本地构建的镜像。
 
 ### 规格、价格和供应情况：待确认
 
