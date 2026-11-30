@@ -290,7 +290,7 @@ the agent **exactly three tools**
 | --- | --- | --- | --- |
 | `camera_capture_frame()` | The camera tool, on the machine on stage (section 11) | Takes one still frame, uploads it to the demo application, returns a reference to it | Act 1 only |
 | `sandbox_command_run(sandbox_id, command)` | The OpenSandbox MCP server, `opensandbox-mcp` 1.2.1 | Runs a command in the job's sandbox | Everything that touches image bytes with ordinary code: decoding the upload, checking and normalising it, and finishing the result (label, thumbnail) |
-| `image_edit_image(prompt)` | The demo application | Asks the image model to edit the session's current image; the application forwards to Agentgateway's `/v1/images/edits` | The edit itself |
+| `image_edit_image(prompt)` | The demo application | Asks the image model to edit the session's current image; the application forwards to Agentgateway's `/v1/images/edits` (the design; as built it calls the provider itself, see "Image editing" below) | The edit itself |
 
 How the gateway does it, with the evidence:
 
@@ -435,7 +435,8 @@ Notes on individual hops:
   holds the provider's key; neither the demo app nor the sandbox sees it. **Temporarily not so**
   (owner decision, 2026-11-29): with the provider adapters the demo application holds the
   key and calls the provider itself ([`design.md`](design.md), section 10). The provider
-  the owner chose for Local is Alibaba Model Studio (Bailian), which edits the photo.
+  for Local is Azure (`gpt-image-2.5-flare`), with Alibaba Model Studio (Bailian) behind
+  it when Azure refuses or fails; both edit the photo.
 - **`image_edit_image` loops through the gateway twice**: once as a tool call to the
   demo application, once as the application's model call. The owner's decision names the
   camera tool and the sandbox tool; this design sends the third tool the same way, so

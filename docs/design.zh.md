@@ -1,6 +1,6 @@
 ---
 title: 设计
-source_hash: 997cf855972246aa
+source_hash: 9d003d0904f8f21e
 ---
 
 状态：**纸面上的计划**。这里描述的内容都没有部署，其中任何部分都没有在 GPU 上、在 KVM 下或在真实集群里运行过。已固定的版本对照上游来源检查过，也用离线渲染（`make virtual-test`）检查过；每一条版本结论背后的依据，以及仍然未知的事项，见 [`compatibility.md`](compatibility.md)。本文陈述上游项目的某个事实时，方括号里的行 ID（例如 [B3]）指向那条依据。
@@ -533,6 +533,8 @@ DeepSeek Harness (MacBook)
 Gateway 按一条 `HTTPRoute` 路由，其后端是 `InferencePool`；这个 pool 把 EPP 指定为它的 endpoint picker（端口 9002），并选择端口 8000 上的 vLLM Pod。EPP 读取每个副本在端口 8000 上的 `/metrics` 来给它们打分 [C3]。
 
 图像编辑和转写请求从同一个 Gateway 进入，直接到各自唯一的 Pod：`POST /v1/images/edits` 到 `svc/flux2-klein-edit:8000`（18 GiB 切片），`POST /v1/audio/transcriptions` 到 `svc/whisper-turbo:8000`（3 GiB 切片），各由一条精确路径的 `HTTPRoute` 路由，不经过 EPP。
+
+**这是设计；对图像编辑来说，它还没有实现。** 今天唯一真正运行图像编辑的地方是 Local 方案里的演示应用，在那里应用自己通过 HTTPS 调用外部服务商，密钥放在应用自己的 Secret 里（Azure，后备是阿里云百炼；`apps/demo/ail_demo/imaging/`）。这次调用不经过网关：没有网关的 span、指标或策略作用于它，应用改为发出自己的 span。Local profile 确实在网关上声明了一条 `image-edit` 模型路由，配一个占位 Secret，应用里也为它写了一个 `gateway` 后端；但没有任何东西调用这条路由，那个后端也从未运行过。经过网关的路径仍是记录在案的设计（负责人 2026-11-29 的决定，第 10 节：一次有意的、暂时的偏离）；改回去需要做什么，见 [`../apps/demo/README.md`](../apps/demo/README.md) 的“密钥放在哪里”。
 
 在 `external-api` 里，路径止于 Agentgateway，它用 Secret 里的密钥，通过 HTTPS 调用外部 provider。
 

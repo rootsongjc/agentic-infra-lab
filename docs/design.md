@@ -662,6 +662,18 @@ pod: `POST /v1/images/edits` to `svc/flux2-klein-edit:8000` (18 GiB slice) and
 `POST /v1/audio/transcriptions` to `svc/whisper-turbo:8000` (3 GiB slice), each by an
 exact-path `HTTPRoute`, without the EPP.
 
+**That is the design, and for image edits it is not built.** In the one place where an
+image edit runs today, the demo application in the Local option, the application calls
+the external provider itself over HTTPS, with the key in its own Secret (Azure, with
+Alibaba Model Studio behind it; `apps/demo/ail_demo/imaging/`). The call does not pass
+the gateway: no gateway span, metric or policy applies to it, and the application sends
+its own span instead. The Local profile does declare an `image-edit` model route on the
+gateway, with a placeholder Secret, and the application has a `gateway` backend written
+for it; nothing calls the route, and that backend was never run. The route through the
+gateway stays the recorded design (owner decision of 2026-11-29, section 10: a
+deliberate, temporary deviation); what moving back takes is in
+[`../apps/demo/README.md`](../apps/demo/README.md), "The key's place".
+
 In `external-api` the path ends at Agentgateway, which calls the external provider over
 HTTPS using a key held in a Secret.
 
