@@ -168,10 +168,11 @@ the site. The exports are committed, so neither CI nor a reader needs draw.io.
 | `overview` | `README.md`, `site/index.md` | Yes | `overview-zh.svg` |
 | `architecture` | `docs/architecture.md`, `site/how-it-works.md` | Yes | `architecture-zh.svg` |
 | `demo-act1`, `demo-act3` | `docs/demo.md`, `apps/demo/README.md`, `site/demo.md` | Yes | `demo-act1-zh.svg`, `demo-act3-zh.svg` |
-| `topology` | `docs/deployment-options.md`, `docs/local.md`, `site/stack.md` | Yes | `topology-zh.svg` |
+| `topology-public` | `site/stack.md`: the visitor's version, the two Cloud servers named for what they are (control node, GPU node), without profile names | Yes | `topology-public-zh.svg` |
+| `topology` | `docs/deployment-options.md`, `docs/local.md`: with the node names `cp-0` and `gpu-0` and where each profile places the unpinned components | No | `topology-zh.svg` |
 | `sandbox-runtimes` | `docs/sandbox-options.md`, `experiments/README.md`, `site/how-it-works.md` | Yes | The English image |
 | `one-trace` | `docs/observability-options.md`, `site/how-it-works.md` | Yes | The English image |
-| `roadmap-public` | `site/roadmap.md`: the visitor's version, three columns (runs today, next, later), without internal labels | Yes | `roadmap-public-zh.svg` |
+| `roadmap-public` | `site/roadmap.md`: the visitor's version, three columns (runs today, next, later), without internal labels, with the projects' logos | Yes | `roadmap-public-zh.svg` |
 | `roadmap` | `docs/roadmap.md`: the phases as the long document has them | No | The English image |
 | `telemetry` | `docs/observability-options.md` | No | The English image |
 | `install-order`, `gpu-budget` | `docs/design.md` | No | The English image |
@@ -223,6 +224,17 @@ by the build and by [`check_site.py`](check_site.py); the logos embedded in it a
 left out of that search, being images. A diagram is published when a page of `site/`
 shows it, and only then; **a diagram that an external page shows must hold nothing
 internal**, since it is published whole.
+
+**A published diagram speaks to a visitor** (owner, 2026-11-30). Its labels say what a
+thing is, not what the repository calls it: "control node" and "GPU node", not `cp-0`
+and `gpu-0`; "baseline for comparison", not the number of an experiment; no priority
+levels, no profile names (`minimal`, `full`), no path into the repository, no name of a
+long document, and "llm-d" or "endpoint picker", not "EPP". Settings a visitor types,
+as "Try it yourself" lists them, may stand as they are (`TRACING=on`,
+`SANDBOX_RUNTIME=`). The `forbidden` list catches the first kinds. Where a long document
+needs the internal labels, the site gets a variant of its own, `name-public.drawio`, and
+the long document keeps `name.drawio`: the roadmap and the topology are such pairs, and
+a change of fact has to be made in both.
 
 ## Chinese and English
 
@@ -281,8 +293,8 @@ has a `page.zh.md`. In
 `docs/compatibility.zh.md` only the headings and the text between the tables are
 Chinese: its 452 rows are the English ones, unchanged, because the other pages cite
 their IDs and status names; a note at the top of the page says so. The overview, the
-architecture, the two demo diagrams, the topology and the visitor's roadmap have
-Chinese-labelled versions;
+architecture, the two demo diagrams, the topology (both versions) and the visitor's
+roadmap have Chinese-labelled versions;
 the other diagrams are shown with their English labels, and their captions say so. A heading that rows
 or other pages link to by its English anchor keeps it, as in
 `## Unknown 列表 { #unknowns }`. Diagrams, code blocks and quoted screen texts stay as

@@ -72,6 +72,14 @@ forbidden:
   - '尾网|家里|家中|在家|住处|住所|家用宽带|家庭(网络|宽带|路由)'
   - '负责人(部署|发布)(时)?(所)?用的(检出|仓库|目录)'
   - '(合影|合照).{0,12}负责人|负责人.{0,12}(合影|合照)|45 ?(人|位|个人)'
+  # Internal labels (owner, 2026-11-30: a page or a diagram of the public site says what
+  # a thing is, not what the repository calls it): the Cloud nodes' names, experiment
+  # numbers, priority levels, the Cloud profiles, the long documents.
+  - '\b(cp|gpu)-0\b'
+  - 'experiment [0-9]|实验 ?[0-9]'
+  - '\bP[0-3]\b'
+  - 'profiles? (minimal|full)\b|minimal, full|full profile|profile[:：] ?(minimal|full)'
+  - '\b(design|compatibility)\.md\b'
   # Markers that should be gone.
   - 'internal:(start|end)'
   # The shapes of provider keys, as in hack/local/selfcheck.sh.

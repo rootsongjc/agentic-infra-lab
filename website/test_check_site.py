@@ -78,6 +78,15 @@ class Event(unittest.TestCase):
         svg = "<svg><text>AA&#73;F</text><text>12 &#26376; 12 &#26085;</text></svg>"
         self.assertEqual(len(search("diagrams/a.svg", svg, self.RULES)), 2)
 
+    def test_internal_labels_are_caught(self):
+        for text in ("bare-metal server cp-0", "gpu-0 is tainted", "BASELINE OF EXPERIMENT 2", "实验 2 的基线",
+                     "P0: the Local option", "profiles minimal, full", "optional (full profile)",
+                     "profile：minimal、full", "see design.md"):
+            self.assertTrue(search("diagrams/a.svg", f"<svg><text>{text}</text></svg>", self.RULES), text)
+        for text in ("a control node and a GPU node", "baseline for comparison", "three experiments",
+                     "make deploy PROFILE=local", "profiles/local/profile.yaml", "for every profile"):
+            self.assertEqual(search("demo/index.html", f"<p>{text}</p>", self.RULES), [], text)
+
     def test_a_meetup_talk_is_allowed(self):
         for text in ("a live demo in a meetup talk", "一次 meetup 的分享", "Kubernetes 1.37.2", "12 checks"):
             self.assertEqual(search("demo/index.html", f"<p>{text}</p>", self.RULES), [], text)
