@@ -2,9 +2,9 @@
 
 The phases are ordered by priority, not by date. No date is promised for any of them.
 
-![The phases of the roadmap: what is done, the P0 phases, P1 and P2](../docs/assets/diagrams/roadmap.svg)
+![The roadmap in three columns: what runs today in the Local option, what comes next, and what comes later](../docs/assets/diagrams/roadmap-public.svg)
 
-*The phases at a glance. Solid: done, or partly done where tagged. Dashed: not started.*
+*The roadmap at a glance. Solid: runs today. Dashed: not started.*
 
 ## Where it stands
 

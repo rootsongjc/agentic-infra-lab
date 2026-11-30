@@ -171,7 +171,8 @@ the site. The exports are committed, so neither CI nor a reader needs draw.io.
 | `topology` | `docs/deployment-options.md`, `docs/local.md`, `site/stack.md` | Yes | `topology-zh.svg` |
 | `sandbox-runtimes` | `docs/sandbox-options.md`, `experiments/README.md`, `site/how-it-works.md` | Yes | The English image |
 | `one-trace` | `docs/observability-options.md`, `site/how-it-works.md` | Yes | The English image |
-| `roadmap` | `docs/roadmap.md`, `site/roadmap.md` | Yes | The English image |
+| `roadmap-public` | `site/roadmap.md`: the visitor's version, three columns (runs today, next, later), without internal labels | Yes | `roadmap-public-zh.svg` |
+| `roadmap` | `docs/roadmap.md`: the phases as the long document has them | No | The English image |
 | `telemetry` | `docs/observability-options.md` | No | The English image |
 | `install-order`, `gpu-budget` | `docs/design.md` | No | The English image |
 | `experiment-1`, `experiment-3` | `experiments/README.md` | No | The English image |
@@ -280,7 +281,8 @@ has a `page.zh.md`. In
 `docs/compatibility.zh.md` only the headings and the text between the tables are
 Chinese: its 452 rows are the English ones, unchanged, because the other pages cite
 their IDs and status names; a note at the top of the page says so. The overview, the
-architecture, the two demo diagrams and the topology have Chinese-labelled versions;
+architecture, the two demo diagrams, the topology and the visitor's roadmap have
+Chinese-labelled versions;
 the other diagrams are shown with their English labels, and their captions say so. A heading that rows
 or other pages link to by its English anchor keeps it, as in
 `## Unknown 列表 { #unknowns }`. Diagrams, code blocks and quoted screen texts stay as

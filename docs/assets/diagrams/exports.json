@@ -57,6 +57,13 @@
     },
     "sha256": "2581fefb0319d2949a8bf4e20a8a98beaa40a93de43a7518e03d6158e67dfee2"
   },
+  "roadmap-public.drawio": {
+    "exports": {
+      "roadmap-public-zh.svg": "f1c17170b9811e4154154e1a6a4d4ba902bc0f887807e26835e4a4df7bbaad76",
+      "roadmap-public.svg": "cf19b4b26f312e9e07c9b934b198e6a166a4622c15f5e8921592ba6fd2a718d6"
+    },
+    "sha256": "6a194d1dbe823bd3a9396f7f7cc13c361f7e5f6a581a90a6d81fae302cbcea70"
+  },
   "roadmap.drawio": {
     "exports": {
       "roadmap.svg": "0b92d422861745eead39a9a735c1fabfe369f605c38547a627b432627e8a8c8d"
