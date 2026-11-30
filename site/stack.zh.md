@@ -1,11 +1,11 @@
 ---
 title: 技术栈
-source_hash: 45c2a00fc79825c3
+source_hash: c5ea739164c1df27
 ---
 
 一层只用一个项目。每一层都由一个现有的开源项目承担，按固定的版本用它的官方 chart 或发行包安装，层与层之间走标准协议。这个项目不写适配器，自己写的代码只有一个很小的演示应用。
 
-![各部分运行在哪里：Local 是一台 Mac Mini，上面有 llama.cpp 和 OrbStack 虚拟机里的一个 K3s 节点；Cloud 是同一 VPC 中的两台 Vultr 服务器](../docs/assets/diagrams/topology-zh.svg)
+![各部分运行在哪里：Local 是一台 Mac Mini，上面有 llama.cpp 和 OrbStack 虚拟机里的一个 K3s 节点；Cloud 是同一 VPC 中的两台 Vultr 服务器](../docs/assets/diagrams/topology-public-zh.svg)
 
 *每个项目运行在哪里。左边是 Local，今天可以运行；右边是 Cloud，只是设计，尚未部署。*
 

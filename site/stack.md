@@ -5,7 +5,7 @@ project, installed from its official chart or release at a pinned version and jo
 its neighbours by standard protocols. The lab writes no adapters. Its only own code is
 one small demo application.
 
-![Where things run: Local, a Mac Mini with llama.cpp and one K3s node in an OrbStack machine; Cloud, two Vultr servers in one VPC](../docs/assets/diagrams/topology.svg)
+![Where things run: Local, a Mac Mini with llama.cpp and one K3s node in an OrbStack machine; Cloud, two Vultr servers in one VPC](../docs/assets/diagrams/topology-public.svg)
 
 *Where each project runs. Left: Local, which runs today. Right: Cloud, which is the design and is not deployed.*
 
