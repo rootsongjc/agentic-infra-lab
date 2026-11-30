@@ -228,7 +228,14 @@ remote shell over Tailscale, can run `hack/host_check.py` on the Mac itself.
 
 **The entry repairs itself.** `make demo` asks the demo for `/healthz` through the entry
 every 5 s and opens the entry again after two misses (same address, same token). That
-covers a port-forward gone dead; it does not make a starved cluster answer.
+covers a port-forward gone dead or killed; it does not make a starved cluster answer.
+Why a watchdog and not a NodePort in place of the port-forward: a NodePort takes
+kubectl and the API server out of the path, which is sturdier in principle, but the
+entry would then be the machine's address instead of 127.0.0.1 (the `tailscale serve`
+command and the "this Mac only" default would both change), and it could not be tried
+without a cluster. The watchdog was proven on a stand-in for both cases, a forward that
+goes mute and one that is killed: back within about 5 to 10 s. A NodePort remains the
+option to try at a bring-up if the forward keeps needing to be reopened.
 
 ## Before the show
 
