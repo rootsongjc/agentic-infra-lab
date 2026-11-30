@@ -30,11 +30,13 @@ token="$(k -n demo get secret demo-app -o jsonpath='{.data.presenter-token}' | b
 # 2026-11-30, after a load spike on the Mac, it accepted connections and answered nothing
 # for 52 minutes, with the node Ready and nothing restarted. So it is watched: when the
 # demo does not answer through it twice in a row, it is closed and opened again.
-forward=""
+forward=""; kubectl="$(kubectl_bin)"
 answers() { curl -fsS --noproxy '*' --max-time "${1:-4}" "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; }
 open_entry() {
   [ -z "$forward" ] || { kill "$forward" 2>/dev/null || true; wait "$forward" 2>/dev/null || true; }
-  k -n inference port-forward --address "$BIND" svc/inference-gateway "$PORT:8080" >/dev/null 2>>"$OUT/entry.log" &
+  # kubectl itself, not the function `k`: in the background that is a subshell, and
+  # stopping the subshell leaves kubectl holding the port.
+  "$kubectl" -n inference port-forward --address "$BIND" svc/inference-gateway "$PORT:8080" >/dev/null 2>>"$OUT/entry.log" &
   forward=$!
   for _ in $(seq 30); do answers 2 && return 0; sleep 0.5; done
   return 1
@@ -82,8 +84,18 @@ $ts_text
   Listening on $BIND:$PORT.$([ "$BIND" = 127.0.0.1 ] || echo " REACHABLE FROM OTHER MACHINES on that network.")
   Ctrl-C closes the entry.
 MSG
-misses=0
+misses=0; rounds=0; host_was=""
 while sleep "${AIL_ENTRY_CHECK_SECONDS:-5}"; do
+  # Once a minute: is this Mac still fit for the show? Said when it changes, not every minute.
+  rounds=$((rounds + 1))
+  if [ $((rounds % 12)) = 0 ]; then
+    host_now="$(python3 "$ROOT/hack/host_check.py" --kubeconfig "$KUBECONFIG" --failures-only 2>&1 | cut -c1-200)" || true
+    if [ "$host_now" != "$host_was" ]; then
+      [ -n "$host_now" ] && printf '\n[local] %s NO-GO, this Mac is not fit for the show:\n%s\n' "$(date +%H:%M:%S)" "$host_now" >&2 \
+        || log "$(date +%H:%M:%S) this Mac is fit for the show again"
+      host_was="$host_now"
+    fi
+  fi
   if answers; then misses=0; continue; fi
   misses=$((misses + 1))
   [ "$misses" -ge 2 ] || continue
