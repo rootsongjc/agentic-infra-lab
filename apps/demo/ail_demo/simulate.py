@@ -132,6 +132,7 @@ class SimWorker(Worker):
             self._record(job, {"tool": tool, "detail": detail})
             start = telemetry.now_ns()
             await self._nap(seconds)
+            self._record(job, {"returned": True})
             tele.hop(job.trace_id, job.span_id, f"tool call: {tool}", start)
 
         async def sandbox() -> None:
@@ -162,6 +163,7 @@ class SimWorker(Worker):
             await self._nap(0.02)
             job.edit_task = asyncio.create_task(self._edit_scripted(job, scenario, source))
             await self._nap(0.04)
+            self._record(job, {"returned": True})
             tele.hop(job.trace_id, job.span_id, "tool call: image_edit_image", called)
             if scenario.skip_finish:
                 await turn(1.2)
@@ -176,6 +178,7 @@ class SimWorker(Worker):
                     if done and job.edited:
                         await self._nap(0.3)
                         self._publish_picture(job, self._final, "agent")
+                    self._record(job, {"returned": True})
                     tele.hop(job.trace_id, job.span_id, "tool call: sandbox_command_run", start)
                     if done:
                         break

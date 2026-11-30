@@ -260,7 +260,9 @@ async function refreshTrace() {
       const tracing = server.simulation ? server.simulation.tracing : server.tracing;
       const rounds = same ? (known.rounds ?? 0) + 1 : 0;
       traces[subject] = { id: target.trace_id, status: target.status, data, at: performance.now(), rounds,
-        settled: !running && (data.source === "trace" ? rounds >= 1 : !tracing || rounds >= 8) };
+        // The gateway's spans reach Jaeger some seconds after the application's: a trace counts as whole
+        // only when it has not changed for 12 answers in a row.
+        settled: !running && (data.source === "trace" ? rounds >= 12 : !tracing || rounds >= 12) };
       render();
     }
   } catch { /* the next round */ }
@@ -489,7 +491,9 @@ function renderGuardrails() {
   if (!run) hint($("burst-hint"), `Limit in force: ${server.tap_limit}.`, "");
   else if (run.running) hint($("burst-hint"), `${run.passed + run.rejected + run.other} of ${run.total} answered…`, "");
   else {
-    const moved = (key) => (run.before?.[key] != null && run.after?.[key] != null ? `+${Math.round(run.after[key] - run.before[key])}` : null);
+    // Until the gateway's counters have moved (its next scrape), the page says it is waiting, not "+0".
+    const fresh = run.settled || (run.after && run.before && (run.after.tap_passed ?? 0) + (run.after.tap_limited ?? 0) > (run.before.tap_passed ?? 0) + (run.before.tap_limited ?? 0));
+    const moved = (key) => (fresh && run.before?.[key] != null && run.after?.[key] != null ? `+${Math.round(run.after[key] - run.before[key])}` : null);
     const passed = moved("tap_passed"), limited = moved("tap_limited"), reached = run.after?.taps != null && run.before?.taps != null ? run.after.taps - run.before.taps : null;
     const own = passed == null ? (run.settled ? "The gateway's own count: no data from Prometheus." : "The gateway's own count follows (Prometheus, every 5 s)…")
       : `The gateway's own count (Prometheus): ${passed} passed, ${limited} rejected${reached != null ? `; reached the app: ${reached}` : ""}.`;
@@ -558,7 +562,8 @@ function renderTimeline(job) {
       total = Math.max(0, ...rows.map((row) => row.start + row.ms));
       floor = running ? (subject === "drill" ? 10000 : 30000) : 0;
       text = `${subject === "drill" ? "The egress drill" : running ? "The job, so far" : "The job"}: ${seconds(total)}. Source: ${data.note}.`;
-      if (subject === "drill" && target.command) rawText = `$ ${target.command}\n${target.output ?? "running…"}`;
+      // The command as it was run, with the trace context it carried shortened.
+      if (subject === "drill" && target.command) rawText = `$ ${target.command.replace(/\b00-[0-9a-f]{32}-[0-9a-f]{16}-01\b/, "<traceparent>")}\n${(target.output ?? "running…").replace(/\n{2,}/g, "\n")}`;
     }
   }
   source.replaceChildren(...(real == null ? [] : [el("b", real ? "real" : "own", real ? "TRACE " : "OWN TIMINGS ")]), document.createTextNode(text)); source.title = text;

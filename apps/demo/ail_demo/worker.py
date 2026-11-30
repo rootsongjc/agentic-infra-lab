@@ -331,6 +331,13 @@ class Worker:
         return runtime
 
     def _record(self, job: Job, step: dict) -> None:
+        if step.get("returned"):
+            # The harness says a tool call has come back: noted on that call, with the time.
+            last = next((s for s in reversed(job.steps) if s.get("tool") in ("sandbox_command_run", "image_edit_image")), None)
+            if last is not None and "returned" not in last:
+                last["returned"] = int((time.monotonic() - job.started) * 1000)
+                self.state.publish()
+            return
         job.steps.append({**step, "attempt": job.attempts, "at": int((time.monotonic() - job.started) * 1000)})
         if agent.is_finish(step):
             job.finish_called = True

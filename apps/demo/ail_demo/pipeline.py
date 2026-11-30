@@ -77,8 +77,11 @@ def steps(job: Job | None) -> list[dict]:
         if not mine:
             return
         target["at"], target["count"] = mine[0].get("at"), len(mine)
-        if settled or mine[-1] is not last or not in_agent:
-            target["state"] = "done" if settled or job.status != "failed" or mine[-1] is not last else "stopped"
+        back = mine[-1].get("returned")
+        if len(mine) == 1 and back is not None and mine[0].get("at") is not None:
+            target["ms"] = back - mine[0]["at"]       # the harness reported the call and its return
+        if settled or back is not None or mine[-1] is not last or not in_agent:
+            target["state"] = "done" if settled or back is not None or job.status != "failed" or mine[-1] is not last else "stopped"
         else:
             target["state"], target["since"], target["text"] = "active", mine[-1].get("at"), waiting
 
@@ -96,7 +99,8 @@ def steps(job: Job | None) -> list[dict]:
     if in_agent and (last is None or all(s["state"] != "active" for s in (normalize, prompt, finish))):
         for target, mine in ((normalize, normalized), (prompt, prompted), (finish, finished)):
             if not mine:
-                target["state"], target["since"] = "active", last.get("at") if last else job.timings.get("sandbox")
+                target["state"] = "active"
+                target["since"] = (last.get("returned") or last.get("at")) if last else job.timings.get("sandbox")
                 target["text"] = "agent turn: the small model decides, through the gateway"
                 break
 

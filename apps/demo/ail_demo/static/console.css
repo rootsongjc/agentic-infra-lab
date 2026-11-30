@@ -153,7 +153,7 @@ figcaption { color: var(--dim); font-size: .8rem; padding-top: .2rem; white-spac
 .timeline.zoom .t-row { font-size: min(1rem, calc(var(--row, 1.72rem) * .62)); } .timeline.zoom .t-comp { font-size: .78rem; }
 .timeline.zoom .source { font-size: .9rem; }
 .more { font-size: .72rem; color: var(--warn); font-weight: 600; }
-.raw { font: .72rem/1.35 ui-monospace, "SF Mono", Menlo, monospace; background: #05080b; border: 1px solid var(--line-soft); border-radius: .3rem; padding: .3rem .5rem; margin-top: .25rem; white-space: pre-wrap; word-break: break-all; color: var(--dim); max-height: 5.4rem; overflow: hidden; }
+.raw { font: .72rem/1.35 ui-monospace, "SF Mono", Menlo, monospace; background: #05080b; border: 1px solid var(--line-soft); border-radius: .3rem; padding: .3rem .5rem; margin-top: .25rem; white-space: pre-wrap; word-break: break-all; color: var(--dim); max-height: 7.2rem; overflow: hidden; }
 .timeline.zoom .raw { font-size: .9rem; max-height: 12rem; }
 
 /* -- controls --------------------------------------------------------------------------- */

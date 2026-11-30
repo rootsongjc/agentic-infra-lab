@@ -1,6 +1,6 @@
 ---
 title: Agentic Infra Lab
-source_hash: 4acc0516cfc0c619
+source_hash: 046cbb2d93ee1d48
 ---
 
 Agentic AI 基础设施的参考实现：小、可复现、模块化。思路和 "Kubernetes The Hard Way" 一样，只是对象换成了 agentic 基础设施。
@@ -182,7 +182,7 @@ website/          The documentation site: how the two editions are built, and ho
 | Local 方案 | 在一台 Mac Mini 的一次性虚拟机里做过可行性验证：整套栈在 Lima 加 Kata 下跑过一次，沙箱路径在 OrbStack 加 gVisor（现在的默认）下跑过一次，三幕演示的网关一侧在 OrbStack 下跑过一次（经网关的工具调用、限流、链路追踪）。自 2026-11-28 起，`make provision` 到 `make verify` 可以在一台带 gVisor 的 OrbStack 虚拟机里把它拉起来（[`docs/local.md`](docs/local.md)）；PowerContext 被跳过（没有构建）。演示的第一幕和第三幕可以在这里端到端跑通，图像由外部服务商编辑（见 "演示应用" 一行） |
 | 真实验证（服务器、GPU、运行中的云上集群） | 未开始 |
 | 基础设施自动化（`provision` 到 `destroy`）、harness 配置 | Local：已实现，不含 PowerContext。Cloud 和 harness 配置：计划中 |
-| 演示应用 | 第一版：第一幕和第三幕可以在 Local 方案里、在 localhost 上端到端跑通（[`apps/demo`](apps/demo/)，`docs/runbook.md`）。图像这一步用 Azure（`gpt-image-2.5-flare`）：每次编辑同时发三个相同的请求，取最先返回的图片；三个都被拒绝或失败时，由阿里云百炼（Bailian）接手；没有凭证时运行的是桩。一个舞台任务耗时 17.5 到 21 秒（八个任务，中位数 18.4 秒；2026-11-29，空闲的 Mac，合成测试图片）。自 2026-11-30 起，已实现的演示是主持人笔记本上的一个页面，同时投在大屏上：他在页面里拍照、选主题（没有观众投票，也不用手机），页面实时显示任务的每一步、trace 的时间线和两个护栏控件。当晚负责人用真人照片彩排过一次，用的还是这个页面之前的版本（每个任务 19 到 26 秒，据他本人反馈）。还没做的：这个页面对接真实环境并使用真实摄像头的运行，从这台 Mac 之外发起的运行，记忆 |
+| 演示应用 | 第一版：第一幕和第三幕可以在 Local 方案里、在 localhost 上端到端跑通（[`apps/demo`](apps/demo/)，`docs/runbook.md`）。图像这一步用 Azure（`gpt-image-2.5-flare`）：每次编辑同时发三个相同的请求，取最先返回的图片；三个都被拒绝或失败时，由阿里云百炼（Bailian）接手；没有凭证时运行的是桩。一个舞台任务耗时 17.5 到 21 秒（八个任务，中位数 18.4 秒；2026-11-29，空闲的 Mac，合成测试图片）。自 2026-11-30 起，已实现的演示是主持人笔记本上的一个页面，同时投在大屏上：他在页面里拍照、选主题（没有观众投票，也不用手机），页面实时显示任务的每一步、trace 的时间线和两个护栏控件。当晚负责人用真人照片彩排过一次，用的还是这个页面之前的版本（每个任务 19 到 26 秒，据他本人反馈）。2026-12-01，这个页面在这台 Mac 上对接真实环境跑过一次：用合成测试图片跑了两个任务，分别用时 17.9 和 18.5 秒，另有一次突发和一次演练。还没做的：在页面里使用真实摄像头，从这台 Mac 之外发起的运行，记忆 |
 | 文档站点 | 有两个版本（[`website/README.md`](website/README.md)）。对外的版本是写给访客的七个短页面，有英文和中文（[`site/`](site/)），由 `make docs` 构建，用 `make docs-publish` 手动发布。内部版本包含这个仓库里的全部文档，包括这些长文档，用 `DOCS_AUDIENCE=internal` 构建，从不发布 |
 | 实验、仪表盘 | 计划中 |
 | 摄像头工具 | 已取消（2026-11-28）：会场照片在主持人的页面里拍摄 |

@@ -114,7 +114,7 @@ def test_the_page_loads_nothing_from_elsewhere():
         assert not outside, (name, outside)
         assert "@import" not in text and "<script>" not in text and " style=" not in text   # the policy allows no inline code
     page = (static / "console.html").read_text()
-    assert set(re.findall(r'(?:src|href)="([^"]+)"', page)) == {"/static/console.css", "/static/console.js"}
+    assert set(re.findall(r'(?:src|href)="([^"]+)"', page)) == {"/static/console.css", "/static/console.js", "data:,"}
 
 
 # -- without a key the stub runs, whatever was configured, and says what it is
@@ -515,6 +515,22 @@ def test_provider_refusals_are_reported(tmp_path):
     refuse = httpx.MockTransport(lambda r: httpx.Response(200, json={"error": {"code": "x", "message": "sensitive"}}))
     with pytest.raises(Exception, match="sensitive"):
         asyncio.run(adapters.ArkBackend(conf, transport=refuse).edit(jpeg(), "x"))
+
+
+def test_a_tool_call_that_came_back_is_noted_on_the_call(tmp_path):
+    from ail_demo.worker import Worker
+
+    state = State(settings(tmp_path))
+    worker = Worker.__new__(Worker)
+    worker.state = state
+    job = state.submit("x", None, b"p")
+    job.started = __import__("time").monotonic()
+    worker._record(job, {"returned": True})                       # nothing was called yet: ignored
+    worker._record(job, {"tool": "sandbox_command_run", "detail": "normalize"})
+    worker._record(job, {"returned": True})
+    worker._record(job, {"returned": True})                       # once per call
+    (step,) = job.steps
+    assert step["returned"] >= step["at"] and not job.finish_called
 
 
 def test_agent_is_reminded_only_when_it_stopped_after_the_edit():

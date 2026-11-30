@@ -50,13 +50,17 @@ def test_a_step_that_has_not_happened_is_not_shown_as_done(tmp_path):
 
     job.steps.append(call("sandbox_command_run", "normalize", 2100))
     assert states(job)["normalize"] == "active" and states(job)["prompt"] == "pending"
+    job.steps[-1]["returned"] = 2540          # the harness reported that the call came back: then the agent's turn
+    seen = pipeline.steps(job)
+    assert (seen[2]["state"], seen[2]["ms"]) == ("done", 440) and seen[3]["state"] == "active"
+    assert seen[3]["text"].startswith("agent turn") and seen[3]["since"] == 2540
     job.steps.append(call("image_edit_image", "make everyone float", 4300))
     job.has_source, job.prompt, job.edit_at, job.raced = True, "make everyone float", 4300, 3
     seen = {s["id"]: s for s in pipeline.steps(job)}
     assert [seen[i]["state"] for i in order] == ["done", "done", "done", "done", "active", "active", "pending"]
     assert seen["finish"]["text"].startswith("agent turn")                           # the model is deciding its next call
     assert seen["image"]["since"] == 4300 and [r["outcome"] for r in seen["image"]["requests"]] == ["running"] * 3
-    assert seen["normalize"]["at"] == 2100 and seen["normalize"]["ms"] is None       # when it was called; not how long it took
+    assert seen["normalize"]["at"] == 2100 and seen["normalize"]["ms"] == 440
 
     job.steps += [call("sandbox_command_run", "finish", 6200), call("sandbox_command_run", "finish", 13900)]
     seen = {s["id"]: s for s in pipeline.steps(job)}
@@ -255,7 +259,8 @@ def test_a_simulated_job_shows_every_step_and_says_it_is_simulated(tmp_path):
     assert trace["source"] == "application" and "not a trace (tracing is off)" in trace["note"] and not trace["running"]
     kinds = [(r["component"], r["label"]) for r in trace["rows"]]
     assert kinds[0] == ("Demo app", "the whole job") and ("Gateway → sandbox", "tool call: normalize") in kinds
-    assert [r["instant"] for r in trace["rows"] if r["label"].startswith("tool call")] == [True] * 3   # when; not how long
+    calls = [r for r in trace["rows"] if r["component"].startswith("Gateway")]
+    assert len(calls) >= 3 and not any(r["instant"] for r in calls) and all(r["ms"] > 0 for r in calls)   # call to return, as the harness reported
     # while it ran: the hops under way run to now and are marked, and nothing is called the slowest yet by the page
     assert during["running"] and {r["label"] for r in during["rows"] if r["live"]} >= {"the whole job", "the agent at work", "azure"}
 

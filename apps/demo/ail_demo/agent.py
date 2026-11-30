@@ -166,6 +166,8 @@ class Runtime:
             if notification.method == "session.event":
                 kind = str((notification.payload.get("event") or {}).get("type", "?"))
                 kinds[kind] = kinds.get(kind, 0) + 1
+                if kind == "tool/result" and on_step:
+                    on_step({"returned": True})   # the call made last has come back
                 step = tool_step(notification.payload.get("event") or {})
                 if step:
                     seen.append(step)

@@ -145,11 +145,13 @@ def build(settings: Settings, state: State, worker=None, telemetry=None, extra_r
                 rows += [row for row in waiting if row["id"] not in known]
                 source = "trace"
             else:
-                # The same spans the application would send to Jaeger, and each tool call the
-                # harness reported: when it was made. How long it took is not known here.
+                # The same spans the application would send to Jaeger, and each tool call as
+                # the harness reported it: from the call to its return. One that has not come
+                # back yet (or whose return was not reported) is a mark at the moment it was made.
                 rows = (own_rows(job.spans, job.started_ns, now_ns()) if started else []) + waiting
                 rows += [{"service": "harness", "name": f"tool call: {step['tool']}", "id": f"step-{n}", "parent": None,
-                          "start": float(step["at"]), "ms": 0.0, "status": "", "outcome": "", "instant": True}
+                          "start": float(step["at"]), "ms": float(step.get("returned", step["at"]) - step["at"]), "status": "",
+                          "outcome": "", "instant": "returned" not in step}
                          for n, step in enumerate(job.steps) if step.get("tool") in TOOL_CALLS and step.get("at") is not None]
                 calls = [call for call in calls if call[0] is not None]
                 source = "application"

@@ -19,7 +19,8 @@ stood and is not built. **The stage camera tool was dropped** (2026-11-28), so w
 document says about the camera tool (sections 6 and 11, and the camera step elsewhere)
 is likewise the design as it stood. **Not built or not run:** Act 2, the memory
 close-out with PowerContext, the Cloud option, anything on a real GPU. **Not done yet:**
-a run of the one page against the live stack and with a real camera, and a run over the
+a real camera in the one page (it ran against the live stack with the test card on
+2026-12-01: [`runbook.md`](runbook.md), "What was run"), and a run over the
 path from the venue. The rest of this document is the design of 2026-11-27, unchanged. Latencies are
 estimates unless a row in
 [`compatibility.md`](compatibility.md) says otherwise; bracketed IDs such as [L1], [K9] or

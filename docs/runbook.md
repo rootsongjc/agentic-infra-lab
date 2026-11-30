@@ -14,9 +14,10 @@ the owner has to do".
 after that evening's rehearsal, [`design.md`](design.md), section 10): no audience vote,
 no phone in the flow. The photo is taken in the page with the browser's camera; the
 theme, the job, the timeline and both guardrail controls are on the same page, which is
-what the big screen shows. That page was built and looked at against a stand-in for the
-stack ("What was run", last entry); **it has not yet run against the live stack, and the
-camera has not been tried with an iPhone.**
+what the big screen shows. That page was built against a stand-in for the stack and then
+run once against the live stack on the Mac itself, with the synthetic test card ("What
+was run", the last two entries). **The camera has not been tried with a real camera or
+an iPhone, and nothing was run over Tailscale.**
 
 ## The show, reduced
 
@@ -591,6 +592,40 @@ page against the live stack; a real camera, the iPhone included; anything over
 Tailscale; the real gateway's refusal and counters under the page's burst; a real trace
 from Jaeger in the new timeline** (its reading of Jaeger's answer is tested against a
 written example of that answer only).
+
+On 2026-12-01, 00:03 to 00:24, **the one page against the live stack** (6 billed Azure
+requests: two jobs of three; no Bailian; the synthetic test card; on 127.0.0.1, tracing
+on; driven in headless Chromium and photographed at both sizes). Bring-up from a clean
+Mac took 6 minutes with the model file and a package index set in `.env.local`
+(the evening before, without them, the model was fetched again and the image build
+alone took 50 minutes, and that attempt was torn down unused). `make demo`: every check
+passed except `containers` (the four registry caches, left running on purpose), so it
+said `NO-GO: containers`; `vm memory` 6315 MB available.
+Two jobs through the page, **18.5 and 17.9 s to the picture**, both edited by Azure, both
+finished by the agent: the seven steps lit up in order from the application's reports
+(agent turn, `normalize` at 2.4 s, the prompt at 5.1 s, three requests racing for 13.1 s,
+`finish` asked twice); the timeline was the real trace from Jaeger while the job ran and
+after: five model turns, four tool calls with the harness's commands on the right rows,
+the image model marked as the slow hop and inside it the request that was used.
+The burst from the page: **40 passed, 160 answered 429**; the gateway's refusal as
+received (`retry-after: 1`, `x-ratelimit-limit: 40`); Prometheus then gave +40 and +160,
+and 40 reached the application. The drill from the page: refused by the gateway with
+403, no connection around the proxy, 0 arrived, the counter 0 to 1, and the refused
+request in the drill's trace. The camera refused by the browser, then a file instead:
+as against the stand-in. The token was not in the address.
+What differed from the stand-in, and was fixed: the harness does report when a tool
+call returns (`tool/result`), so a step now ends at the return and shows how long the
+call took, and the agent's next turn is shown on the next step (seen in the second job,
+after a redeploy: `normalize` 0.5 s, as in the gateway's span); a finished trace was
+taken for whole after two equal answers, but the gateway's spans reach Jaeger seconds
+after the application's, so the drill's timeline kept only its first row (now twelve
+equal answers); the gateway's own count read "+0" until its next scrape (now it says it
+is waiting); the drill's answer did not fit its box. `make demo` opened the entry again
+by itself when the application was restarted. **Not run again after those fixes: the
+burst and the drill** (one of each was the limit), and the timeline from the
+application's own timings on a live stack (tracing was on). Not run: a real camera,
+anything over Tailscale. Outside `make demo`, `hack/host_check.py` reported the cluster's
+API as not answering in a shell with proxy variables set; inside `make demo` it passed.
 
 Not run: a photo of real people; any image provider other than Alibaba Model Studio; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
 provider; a photo of people; a full show from start to end in one go; the recorded run.
