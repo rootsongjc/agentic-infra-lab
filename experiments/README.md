@@ -323,7 +323,7 @@ gVisor.
 and what does it change in token usage and turns to completion?
 
 **What the new workload changes.** The task is a follow-up edit. Session 1 is a job with
-a full instruction ("make everyone fly"). Session 2 is a job in the same audience
+a full instruction ("put everyone on the Moon"). Session 2 is a job in the same audience
 session, started with an empty conversation, whose instruction is only a modifier ("more
 dramatic", "undo the last change", "same, but at night"); it is submitted either from the
 same phone or from a second device that joins the session, which is the new form of

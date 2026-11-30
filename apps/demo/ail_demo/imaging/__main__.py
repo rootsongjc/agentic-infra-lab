@@ -1,6 +1,6 @@
 """Try the configured image backend once, outside the cluster:
 
-    python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"       (settings from the environment)
+    python -m ail_demo.imaging in.jpg out.jpg "put everyone on the Moon"       (settings from the environment)
     IMAGE_API_KEY=... python -m ail_demo.imaging --probe-image-input in.jpg out.jpg
 
 The first runs the backend once: with a key that is billed (Zhipu: one vision call and one

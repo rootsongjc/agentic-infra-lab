@@ -52,7 +52,7 @@ def test_a_step_that_has_not_happened_is_not_shown_as_done(tmp_path):
     order = ["upload", "sandbox", "normalize", "prompt", "image", "finish", "result"]
     assert [s["id"] for s in pipeline.steps(None)] == order and set(states(None).values()) == {"pending"}
 
-    job = State(settings(tmp_path)).submit("make everyone float", "fly", b"p" * 2048, origin="page")
+    job = State(settings(tmp_path)).submit("put everyone on the Moon", "space", b"p" * 2048, origin="page")
     assert states(job) == dict(zip(order, ["done"] + ["pending"] * 6))              # queued: only the upload happened
     job.status, job.stage, job.backend, job.mode = "running", "sandbox", "azure", "edit"
     assert states(job)["sandbox"] == "active" and states(job)["normalize"] == "pending"
@@ -67,8 +67,8 @@ def test_a_step_that_has_not_happened_is_not_shown_as_done(tmp_path):
     seen = pipeline.steps(job)
     assert (seen[2]["state"], seen[2]["ms"]) == ("done", 440) and seen[3]["state"] == "active"
     assert en(seen[3]["text"]).startswith("agent turn") and seen[3]["since"] == 2540
-    job.steps.append(call("image_edit_image", "make everyone float", 4300))
-    job.has_source, job.prompt, job.edit_at, job.raced = True, "make everyone float", 4300, 3
+    job.steps.append(call("image_edit_image", "put everyone on the Moon", 4300))
+    job.has_source, job.prompt, job.edit_at, job.raced = True, "put everyone on the Moon", 4300, 3
     seen = {s["id"]: s for s in pipeline.steps(job)}
     assert [seen[i]["state"] for i in order] == ["done", "done", "done", "done", "active", "active", "pending"]
     assert en(seen["finish"]["text"]).startswith("agent turn")                           # the model is deciding its next call
@@ -98,7 +98,7 @@ def test_a_step_that_has_not_happened_is_not_shown_as_done(tmp_path):
 
 def test_the_notes_say_who_did_what(tmp_path):
     def done_job():
-        job = State(settings(tmp_path)).submit("x", "fly", b"p")
+        job = State(settings(tmp_path)).submit("x", "space", b"p")
         job.status, job.stage, job.backend, job.mode, job.attempts = "running", "agent", "azure", "edit", 1
         job.timings["sandbox"] = 400
         job.steps += [call("sandbox_command_run", "normalize", 2000), call("image_edit_image", "x", 4000)]
@@ -135,7 +135,7 @@ def test_the_notes_say_who_did_what(tmp_path):
     assert [n["tone"] for n in pipeline.notes(job) if n["kind"] == "refusal"] == ["bad"]
 
     # the sandbox did not start: the job failed there, though the stage has a duration
-    job = State(settings(tmp_path)).submit("x", "fly", b"p")
+    job = State(settings(tmp_path)).submit("x", "space", b"p")
     job.status, job.stage, job.error, job.timings["sandbox"] = "failed", "sandbox", "sandbox: did not start", 60000
     assert states(job)["sandbox"] == "failed" and set(list(states(job).values())[2:]) == {"pending"}
 
@@ -168,7 +168,7 @@ def test_timeline_rows_are_labelled_nested_and_marked():
         row("m3", "model call", 4400, 1500, **gateway), row("t3", "tool call: sandbox_command_run", 5900, 7000, **gateway),
         row("x", "POST /api/tap", 6000, 2, service="agentgateway", status="429"),
     ]
-    reported = [(2050, "normalize"), (4250, "make everyone float"), (5880, "finish")]
+    reported = [(2050, "normalize"), (4250, "put everyone on the Moon"), (5880, "finish")]
     out = {r["id"]: r for r in timeline(rows, reported)}
     assert list(out)[:4] == ["root", "sb", "ag", "m1"]                                  # reading order: a call under what it was made in
     assert [out[i]["depth"] for i in ("root", "sb", "ag", "m1", "t1", "im", "q2", "q2a", "co")] == [0, 1, 1, 2, 2, 2, 3, 4, 1]

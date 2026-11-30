@@ -30,9 +30,9 @@ class Theme:
 # every word it writes takes time on stage. `detail` is what the application adds to the
 # agent's prompt for this theme, and imaging.KEEP_PEOPLE is added to every prompt: what
 # must not change does not depend on the small model's wording. The page shows both parts.
+# The first theme is the one the page starts with (owner, 2026-12-01: the Moon; a theme of
+# people in the air was removed, another speaker had shown that on the same stage).
 THEMES = (
-    Theme("fly", "Flying", "make everyone float in the air above their seats",
-          "Every person hovers in mid-air with both feet clearly off the floor, at different heights, in the same room."),
     # In their own clothes, a helmet under the arm: asking for spacesuits made the image
     # model redraw the people, and fewer of them came out as themselves (apps/demo/README.md).
     Theme("space", "On the Moon", "put everyone on the Moon, helmets off",

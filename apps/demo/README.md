@@ -173,7 +173,7 @@ under the application's stage during which it began; that is a grouping by time,
 claim about who called whom.
 
 Keys, shown on the buttons: `C` camera on, take the picture, retake; `P` pick a file;
-`1` `2` `3` the theme; `Enter` start; `B` the burst; `D` the drill; `F` the two pictures
+`1` `2` the theme (the Moon, which is chosen when the page opens, and ink painting); `Enter` start; `B` the burst; `D` the drill; `F` the two pictures
 large; `T` the timeline large, with every row; `Esc` closes either; `L` switches the language. A held key does not
 repeat, and a button pressed with the mouse gives the keyboard back to the page, so
 `Enter` always means Start.
@@ -601,10 +601,12 @@ was used.** Two test pictures: eight plainly different drawn figures in a drawn 
 and a photo-like picture of eight different synthetic people that the provider made
 from that drawing. 16 calls outside the cluster, then the jobs of the timing runs.
 
+**A third theme, Flying (everyone in the air above their seats), was measured with these and removed on 2026-12-01** (owner: another speaker had already shown that on stage). Its row here and the mentions of it in the measurements above stay as what was measured; the application has the Moon, which the page starts with, and ink painting.
+
 | Theme, final wording | Drawn figures | Synthetic people |
 | --- | --- | --- |
 | On the Moon: "change only what is around them", own clothes, a helmet under the arm | 8 of 8 unchanged, each with a helmet | 8 of 8 recognisable (face, hair, clothes) in 4 of the 5 runs looked at, two or three of them holding a helmet; in the fifth, 6 of 8, one of them altered |
-| Flying | not run | 8 of 8 recognisable; the room unchanged; some float above the table, some barely leave the floor |
+| Flying (removed 2026-12-01) | not run | 8 of 8 recognisable; the room unchanged; some float above the table, some barely leave the floor |
 | Ink painting | not run | 7 of 8 in each of 2 runs: one person at the edge is left out |
 
 What did worse, on the same synthetic picture:
@@ -760,7 +762,7 @@ To try a backend once without the cluster (one billed call; without credentials 
 the stub):
 
 ```sh
-python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
+python -m ail_demo.imaging in.jpg out.jpg "put everyone on the Moon"
 ```
 
 ### The key's place
@@ -823,7 +825,7 @@ The application has one user, the presenter.
 ## Layout
 
 ```text
-ail_demo/config.py      settings from the environment; the three themes
+ail_demo/config.py      settings from the environment; the themes
 ail_demo/state.py       jobs, the counters of Act 3, the WebSocket hub (in memory)
 ail_demo/pipeline.py    what the page shows of a job: its steps and its notes, read off the job's record
 ail_demo/i18n.py        messages: a key and its values, which the page turns into a sentence in its language

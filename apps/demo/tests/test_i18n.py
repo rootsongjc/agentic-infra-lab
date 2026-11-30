@@ -48,6 +48,7 @@ def test_both_languages_have_the_same_keys_and_take_the_same_values():
 
 
 def test_every_key_the_code_uses_is_in_the_tables_and_every_key_is_used():
+    assert [theme.id for theme in THEMES] == ["space", "ink"]                # the Moon first: it is what the page starts with
     used = keys_in_python() | keys_in_page() | {f"theme.{theme.id}" for theme in THEMES}
     assert len(keys_in_python()) > 80 and len(keys_in_page()) > 150          # the searches found what they are for
     assert sorted(used - set(EN)) == [], "used in the code, missing from the tables"
@@ -98,7 +99,7 @@ def test_everything_the_application_reports_can_be_said(tmp_path, lang):
             ("edit", [{"n": n, "outcome": "refused", "ms": 4000} for n in (1, 2)], {"edit_error": "refused by the provider", "status": "failed"}),
             ("stub", None, {"finished_by": "application"}), ("reimagine", None, {"edit_error": "no answer", "status": "failed"})):
         for stage in ("sandbox", "agent", "collect", "done"):
-            job = state.submit("x", "fly", b"p" * 4096, origin="page" if race else "control")
+            job = state.submit("x", "space", b"p" * 4096, origin="page" if race else "control")
             job.status, job.backend, job.mode, job.stage, job.raced = "running", "azure", mode, stage if stage != "done" else "collect", 3
             if stage != "sandbox":
                 job.timings["sandbox"], job.prepared = 300, {"sandbox_ms": 3000, "runtime_ms": 5000, "age_s": 5} if race else None
@@ -106,7 +107,7 @@ def test_everything_the_application_reports_can_be_said(tmp_path, lang):
                               call("sandbox_command_run", "finish", 6000), call("sandbox_command_run", "finish", 14000),
                               {"tool": "reminder", "detail": "reminded"}, {"tool": "application", "kind": "sandbox-retry", "detail": "again"},
                               {"tool": "application", "detail": "something else"}]
-                job.has_source, job.prompt, job.edit_at, job.race = True, "make everyone float", 4000, race
+                job.has_source, job.prompt, job.edit_at, job.race = True, "put everyone on the Moon", 4000, race
             if stage == "done":
                 job.status, job.edited, job.timings["picture"], job.finished_by = "done", True, 15000, "agent"
                 job.spans.append({"id": job.span_id})
@@ -154,10 +155,10 @@ def test_the_page_can_say_what_the_application_refused(tmp_path):
     picture = io.BytesIO()
     Image.new("RGB", (64, 48)).save(picture, "JPEG")
     photo = {"photo": ("a.jpg", picture.getvalue())}
-    answers = [client.post("/api/jobs", files={"photo": ("a.txt", b"<html>")}, data={"theme": "fly"}),
-               client.post("/api/jobs", files={"photo": ("a.jpg", b"\xff\xd8\xff" + b"0" * 30_000)}, data={"theme": "fly"}),
-               client.post("/api/jobs", data={"theme": "fly"}), client.post("/api/jobs", files=photo, data={"theme": "none"}),
-               client.post("/api/jobs", files=photo, data={"theme": "fly"}), client.post("/api/jobs", files=photo, data={"theme": "fly"}),
+    answers = [client.post("/api/jobs", files={"photo": ("a.txt", b"<html>")}, data={"theme": "space"}),
+               client.post("/api/jobs", files={"photo": ("a.jpg", b"\xff\xd8\xff" + b"0" * 30_000)}, data={"theme": "space"}),
+               client.post("/api/jobs", data={"theme": "space"}), client.post("/api/jobs", files=photo, data={"theme": "none"}),
+               client.post("/api/jobs", files=photo, data={"theme": "space"}), client.post("/api/jobs", files=photo, data={"theme": "space"}),
                client.post("/api/control/drill")]
     assert [(a.status_code, a.json().get("code")) for a in answers] == [
         (415, "err.not_image"), (413, "err.too_large"), (400, "err.no_photo"), (400, "err.theme"), (202, None), (409, "err.busy"),

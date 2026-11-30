@@ -1,6 +1,6 @@
 ---
 title: apps/demo
-source_hash: fa3c15fa00e56328
+source_hash: 2d66cfdde9bcfb69
 ---
 
 演示应用：主讲人的页面、任务队列和 agent 循环。它是设计允许的两段自有代码之一（[`../../docs/demo.md`](../../docs/demo.md) 第 6 节）。这里是为 Local 方案做的精简版演示：第一幕（合影）和第三幕（限流、被拦下的出站请求、一个请求的 trace）。怎样把它作为一场演示来运行：见 [`../../docs/runbook.md`](../../docs/runbook.md)。
@@ -94,7 +94,7 @@ source_hash: fa3c15fa00e56328
 
 页面拿到的内容不由页面做动画或计时：同一个任务看两次，画面相同。网关的 span 全都直接挂在任务之下（harness 把任务的 span 作为每次调用的父上下文发出去），所以时间线把每个 span 放在它开始时所处的应用阶段之下；这是按时间做的归组，不是在说谁调用了谁。
 
-按键都写在按钮上：`C` 打开摄像头、拍照、重拍；`P` 选一个文件；`1` `2` `3` 选主题；`Enter` 开始；`B` 突发；`D` 演练；`F` 放大两张图片；`T` 放大时间线并显示所有行；`Esc` 关闭放大；`L` 切换语言。按住不放不会重复触发；用鼠标点过按钮之后，键盘焦点会还给页面，所以 `Enter` 永远表示 Start。
+按键都写在按钮上：`C` 打开摄像头、拍照、重拍；`P` 选一个文件；`1` `2` 选主题（月球，页面打开时已经选好；以及水墨画）；`Enter` 开始；`B` 突发；`D` 演练；`F` 放大两张图片；`T` 放大时间线并显示所有行；`Esc` 关闭放大；`L` 切换语言。按住不放不会重复触发；用鼠标点过按钮之后，键盘焦点会还给页面，所以 `Enter` 永远表示 Start。
 
 每个控件都有反馈：悬停、按下（按快捷键时也一样）、聚焦、选中、忙碌和禁用，各有不同的样子；每组控件旁边有一行字，说明它在等什么或者出了什么问题。**Start 不可能发出两次**：从按下到任务结束，按钮一直是忙碌状态；只要有任务在排队或运行，应用就拒绝第二个任务（`409`），不管它是谁发的。演练在运行期间也以同样的方式被拒绝。
 
@@ -263,10 +263,12 @@ deployment 的容量就是它每分钟的请求数：已从 3 提高到 9，即�
 
 测量了什么，**只用了手绘和合成的人物：没有用过任何真人的照片**。两张测试图片：一张是手绘会场里八个明显不同的手绘人物，另一张是提供方根据那张画生成的、像照片的图片，里面是八个不同的合成人物。在集群之外做了 16 次调用，之后是计时测试里的那些任务。
 
+**当时还测过第三个主题“飞行”（所有人飘在座位上方），它已在 2026-12-01 移除**（负责人：另一位讲者已经在台上演示过这个效果）。这里它那一行以及前面测量记录里提到它的地方，作为当时的测量结果保留；应用里现在是月球（页面打开时的默认主题）和水墨画。
+
 | 主题，最终措辞 | 手绘人物 | 合成人物 |
 | --- | --- | --- |
 | 在月球上："change only what is around them"，自己的衣服，胳膊下夹着头盔 | 8 个里 8 个没变，每人一个头盔 | 在看过的 5 次运行里，有 4 次 8 个里 8 个认得出来（脸、头发、衣服），其中两三个人拿着头盔；第五次是 8 个里 6 个，其中一个被改动了 |
-| 飞行 | 没有运行 | 8 个里 8 个认得出来；会场没变；有的人飘在桌子上方，有的人几乎没离地 |
+| 飞行（2026-12-01 已移除） | 没有运行 | 8 个里 8 个认得出来；会场没变；有的人飘在桌子上方，有的人几乎没离地 |
 | 水墨画 | 没有运行 | 2 次运行里都是 8 个里 7 个：边上的一个人被漏掉 |
 
 在同一张合成图片上，效果更差的做法：
@@ -349,7 +351,7 @@ make verify PROFILE=local       # its stage job goes through the provider: bille
 不用集群，把某个后端试一次（一次计费的调用；没有凭据时运行的是桩）：
 
 ```sh
-python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
+python -m ail_demo.imaging in.jpg out.jpg "put everyone on the Moon"
 ```
 
 ### 密钥放在哪里
@@ -377,7 +379,7 @@ python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
 ## 目录结构
 
 ```text
-ail_demo/config.py      settings from the environment; the three themes
+ail_demo/config.py      settings from the environment; the themes
 ail_demo/state.py       jobs, the counters of Act 3, the WebSocket hub (in memory)
 ail_demo/pipeline.py    what the page shows of a job: its steps and its notes, read off the job's record
 ail_demo/i18n.py        messages: a key and its values, which the page turns into a sentence in its language

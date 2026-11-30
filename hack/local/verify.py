@@ -279,7 +279,7 @@ def check_demo_job(kube: Kube):
             health = client.get("/healthz").json()
             client.post("/api/control/testcard").raise_for_status()   # a synthetic group picture, nobody real
             started = time.time()
-            client.post("/api/control/start", json={"theme": "fly"}).raise_for_status()
+            client.post("/api/control/start", json={"theme": "space"}).raise_for_status()
             job: dict = {}
             while time.time() - started < 240:
                 job = client.get("/api/state").json()["job"] or {}

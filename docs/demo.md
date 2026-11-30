@@ -72,7 +72,7 @@ concurrency) are all still exercised; section 5 maps them.
 
 **Act 1, the group photo (about 1 min 45 s).** The presenter asks the agent to look at the
 room. While a QR code is on the screen, the audience votes on their phones for a theme:
-flying, space, ink painting. The vote closes, the agent takes one picture with the camera
+space or ink painting, for example. The vote closes, the agent takes one picture with the camera
 on stage, edits it in the winning theme, and the big screen shows the room, transformed.
 One request, prepared and rehearsed: the reliable opener.
 
@@ -418,8 +418,8 @@ The stage job is the same job, started by the presenter instead of a phone, with
 more tool call at the front:
 
 1. The vote closes. The demo application builds the instruction from the winning theme
-   (section 11): "Take a picture of the room with the stage camera, then make everyone
-   fly."
+   (section 11): "Take a picture of the room with the stage camera, then put everyone
+   on the Moon."
 2. It creates the job and its sandbox, and runs the harness.
 3. The model's first tool call is `camera_capture_frame`. The gateway forwards it to the
    camera tool on stage. The tool takes one frame and uploads it to the demo application
@@ -1035,8 +1035,8 @@ model. The GPU budget stays at 43 of 48 GiB.
 No model is involved.
 
 - **The choices** are a short, fixed list prepared before the show (proposed: three):
-  a label for the button and an instruction for the agent, for example "Flying" and
-  "make everyone fly". Each instruction is tried in rehearsal.
+  a label for the button and an instruction for the agent, for example "On the Moon" and
+  "put everyone on the Moon". Each instruction is tried in rehearsal.
 - **Collecting.** The phone page shows one button per theme. A tap sends
   `POST /api/vote`; the demo application keeps one vote per browser session, in memory,
   and a later tap changes it. The vote is open from the moment the presenter opens it

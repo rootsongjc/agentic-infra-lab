@@ -223,7 +223,7 @@ The representative workload is a live, interactive demo in three acts of about e
 minutes. **Act 1:** the agent takes a picture of the room with a camera on stage, the
 audience votes on a theme with their phones, and the edited group photo appears on the
 big screen. **Act 2:** anyone scans a QR code, photographs something, says or types an
-instruction ("make everyone fly"), and the result joins a gallery wall beside a live view
+instruction ("put everyone on the Moon"), and the result joins a gallery wall beside a live view
 of the infrastructure. **Act 3:** two deliberate interceptions and a trace: the room taps
 and the gateway rate-limits, an attempt to send a photo out of a sandbox fails, and the
 trace of one request shows the time per hop. The close uses memory: "more dramatic"

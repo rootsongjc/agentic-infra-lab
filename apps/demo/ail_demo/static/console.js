@@ -87,7 +87,8 @@ function accept(next) {
   const before = server;
   server = next;
   if (ui.hiddenJob === undefined) ui.hiddenJob = null;
-  if (ui.theme === null) ui.theme = next.themes.find((t) => t.id === localStorage.getItem("ail-theme"))?.id ?? null;
+  // The theme chosen last time in this browser, if it still exists; else the first one, which is the show's.
+  if (ui.theme === null) ui.theme = (next.themes.find((item) => item.id === localStorage.getItem("ail-theme")) ?? next.themes[0])?.id ?? null;
   const job = shownJob();
   if (job && job.id !== before?.job?.id) { ui.subject = "job"; traces.job = null; }
   if (next.drill && next.drill.trace_id !== ui.drillSeen) { ui.drillSeen = next.drill.trace_id; if (before) ui.subject = "drill"; traces.drill = null; }

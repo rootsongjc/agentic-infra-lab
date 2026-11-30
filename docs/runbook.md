@@ -24,7 +24,7 @@ an iPhone, and nothing was run over Tailscale.**
 | | What the room sees, on the one page | What the presenter does, on the MacBook | Observed on the Mac Mini |
 | --- | --- | --- | --- |
 | Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook, over Tailscale; then the page, opened with the link `make demo` prints | Check: about 3 s; with `--job`, 29 to 35 s with Azure (on the Mac itself) |
-| Act 1 | The live camera in the left picture, then the still. After Start: the clock, and the seven steps lighting up one after another, each with its component, a few words and its time; the three raced requests in the image model's step; the normalised photo from about 5 s; the timeline filling in beside it; then the edited photo beside the photo | `C` camera on, `C` again takes the picture (`C` once more retakes). `1`, `2` or `3` chooses the theme. `Enter` starts. During the wait: talk through the steps as they light up; `T` shows the timeline large, `T` or `Esc` back. `F` shows the two pictures large | **25 to 28 s from "Start" to the picture with Azure** (2026-11-29, synthetic group pictures, a sandbox and a runtime standing ready; 29 and 35 s in the two checks later that day). About 8 s more when nothing stood ready. The owner's rehearsal with real photos on the evening of 2026-11-30, on the page before this one: 19 to 26 s a job (his report) |
+| Act 1 | The live camera in the left picture, then the still. After Start: the clock, and the seven steps lighting up one after another, each with its component, a few words and its time; the three raced requests in the image model's step; the normalised photo from about 5 s; the timeline filling in beside it; then the edited photo beside the photo | `C` camera on, `C` again takes the picture (`C` once more retakes). The Moon is the theme and is chosen when the page opens (`1`); `2` is ink painting. `Enter` starts. During the wait: talk through the steps as they light up; `T` shows the timeline large, `T` or `Esc` back. `F` shows the two pictures large | **25 to 28 s from "Start" to the picture with Azure** (2026-11-29, synthetic group pictures, a sandbox and a runtime standing ready; 29 and 35 s in the two checks later that day). About 8 s more when nothing stood ready. The owner's rehearsal with real photos on the evening of 2026-11-30, on the page before this one: 19 to 26 s a job (his report) |
 | Act 3 a | Passed and rejected, counted up as the answers come in; the gateway's refusal as the page received it; a few seconds later the gateway's own count from Prometheus. In the timeline: when each of the 200 was answered | `B` | 200 requests at once: 40 passed, 160 answered 429 |
 | Act 3 b | "REFUSED · 403", what the second attempt around the proxy got, how many arrived outside (0), the gateway's counter going up. In the timeline: the drill's rows, the refused request marked, and the command with its answer | `D` | Refused at once; the attempt around the proxy gives up after 4 s; counter on the page after the next scrape, at most about 5 s |
 | Act 3 c | The timeline of the job, large: one row per hop, the slow one marked | `T`; the tabs Job, Burst and Drill choose which timeline | 16 rows for a job with an 18 s image step (seen against a stand-in, in the earlier trace view): the image model's long bar, and the agent asking for the last step three times |
@@ -62,7 +62,7 @@ Rehearse it with a stopwatch.
 | --- | --- | --- |
 | before | The page is open, in the language of the talk (`L`), and says "sandbox ready"; `C`: the camera is on, the right one is chosen in the list | The camera's permission question is answered before the talk, not during it |
 | 0:00 | Turn the iPhone (or the MacBook) to the room; `C` takes the picture. It stays on the left; `C` again retakes | Nothing has left the MacBook yet: the page says "Not uploaded yet" |
-| 0:30 | Name the theme (`1`, `2`, `3`), press `Enter` | One request: the photo and the theme. Upload: a second or two on the Mac itself; over Tailscale not measured |
+| 0:30 | Name the theme (the Moon, already chosen; `2` for ink painting), press `Enter` | One request: the photo and the theme. Upload: a second or two on the Mac itself; over Tailscale not measured |
 | 0:30 to 1:00 | **The wait, about 18 s (17.5 to 21 s)** | See below |
 | 1:00 | The edited photo beside the room photo; the clock turns green. `F` shows both large | Read out the prompt: the agent's short sentence, and what the application added to keep the people (`F` shows it whole) |
 | 1:30 | Optional second theme: another number, `Enter` (the same photo), or `C` for a new one | 15 s for a sandbox to stand ready ("sandbox ready" at the top), then another 18 to 21 s: about 40 s in all. Skip it if the first took long |
@@ -342,7 +342,7 @@ The day before, at home:
       `/mcp` refuses a request without a key, and run a job. On a cluster deployed before
       that day the Secret is left over and harmless:
       `kubectl -n inference delete secret stage-camera-key --ignore-not-found`.
-- [ ] Act 1 three times, each theme, **with a real group photo**: nothing so far says how
+- [ ] Act 1 three times, the Moon at least twice and ink painting once, **with a real group photo**: nothing so far says how
       well real faces come through (only drawn and synthetic figures were tried). Note
       the times, and which themes keep people best.
 - [ ] The burst (`B`) and the drill (`D`), on the page.
@@ -641,7 +641,12 @@ and back, the job ran on and no second job started; no key without a sentence wa
 reported by the page. Texts that were cut in English at 1366x768 were shortened (the
 captions under the photo, the theme buttons). **Not run: the Chinese page against the
 live stack**; the texts a real job produces are the same messages the stand-in
-produces, and the unit tests render each of them in both languages.
+produces, and the unit tests render each of them in both languages. The same morning
+the Flying theme was removed (owner: another speaker had shown people in the air on
+that stage): the page has two themes, the Moon first and chosen when it opens, ink
+painting second; the checks' job (`hack/preshow.sh --job`, `make verify`) now uses the
+Moon. The two jobs of the real run above were Flying jobs; **a Moon job has not run
+through the one page on the live stack** (it ran in the rehearsals before it).
 
 Not run: a photo of real people; any image provider other than Alibaba Model Studio; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
 provider; a photo of people; a full show from start to end in one go; the recorded run.
