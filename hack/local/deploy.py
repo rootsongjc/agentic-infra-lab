@@ -90,8 +90,6 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
     if "mcp" in step_ids:
         keys = {role: json.dumps({"key": token(), "metadata": {"role": role}}) for role in ("agent", "operator")}
         made += [cluster.put_secret("inference", "mcp-api-keys", keys) and "inference/mcp-api-keys"]
-        made += [cluster.put_secret("inference", "stage-camera-key", {"Authorization": "Bearer " + token()})
-                 and "inference/stage-camera-key"]
     if "gateway" in step_ids:
         # The gateway's own Secret for the `image-edit` route gets the key only when the
         # route is what is used (AIL_IMAGE_BACKEND=gateway). Otherwise a placeholder, so

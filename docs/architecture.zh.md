@@ -1,6 +1,6 @@
 ---
 title: 架构
-source_hash: e48e366233d1463c
+source_hash: 202b50096f4b3fd4
 ---
 
 状态：计划中的设计。这里描述的内容都还没有部署。本页是概览；具体方案（哪台服务器跑什么、版本、端口、安装顺序）在[`design.md`](design.md)，已固定版本的依据在 [`compatibility.md`](compatibility.md)。
@@ -77,7 +77,7 @@ harness 把模型请求发给 Agentgateway。Agentgateway 询问 llm-d 的端点
 Harness -> Agentgateway (MCP) -> OpenSandbox MCP server -> OpenSandbox -> sandbox pod (selected sandbox runtime)
 ```
 
-harness 通过一个由 OpenSandbox 支撑的 MCP 工具运行代码。按负责人 2026-11-27 的决定，它访问这个工具和另外两个工具（舞台摄像头和图像编辑）都经过 Agentgateway：一个端点，一个静态密钥，每个工具一条规则。此前是直连：`Harness -> MCP -> OpenSandbox`。OpenSandbox 按需创建沙箱 Pod，Pod 运行在所选的沙箱运行时上：默认 gVisor，可选 Kata Containers。沙箱 Pod 只有一条出路：Agentgateway 的 `egress` 监听器。沙箱把它当作 HTTP 代理，凡是没有路由放行的目的地，它一律拒绝（演示里一个都不放行）。这次拒绝是网关做出的决定，有状态码、计数器、日志行和 span。Kubernetes 的 `NetworkPolicy` 封住其余所有出口，并防止绕过代理（负责人 2026-11-27 的决定；此前只有 `NetworkPolicy`）。其他 Pod 使用默认运行时。
+harness 通过一个由 OpenSandbox 支撑的 MCP 工具运行代码。按负责人 2026-11-27 的决定，它访问这个工具和图像编辑工具（以及设计里的舞台摄像头，已在 2026-11-28 取消，并在 2026-11-30 从网关的配置里删除）都经过 Agentgateway：一个端点，一个静态密钥，每个工具一条规则。此前是直连：`Harness -> MCP -> OpenSandbox`。OpenSandbox 按需创建沙箱 Pod，Pod 运行在所选的沙箱运行时上：默认 gVisor，可选 Kata Containers。沙箱 Pod 只有一条出路：Agentgateway 的 `egress` 监听器。沙箱把它当作 HTTP 代理，凡是没有路由放行的目的地，它一律拒绝（演示里一个都不放行）。这次拒绝是网关做出的决定，有状态码、计数器、日志行和 span。Kubernetes 的 `NetworkPolicy` 封住其余所有出口，并防止绕过代理（负责人 2026-11-27 的决定；此前只有 `NetworkPolicy`）。其他 Pod 使用默认运行时。
 
 ### 上下文
 

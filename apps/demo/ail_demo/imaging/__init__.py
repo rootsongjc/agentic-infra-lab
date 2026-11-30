@@ -1,9 +1,12 @@
 """The image-editing backend: one small interface, a local stub, and provider adapters.
 
 `edit(image, prompt)` takes JPEG bytes and an editing prompt and returns image bytes.
-Which implementation runs is configuration (AIL_IMAGE_BACKEND); with a key and nothing
-configured it is Alibaba Model Studio (`dashscope`), the provider the owner chose. Without a key the stub runs,
-whatever was configured: nothing here calls a paid API unless a key was supplied.
+Which implementation runs is configuration (AIL_IMAGE_BACKEND). With nothing configured
+it is Azure (`azure`) when its settings are present, else Alibaba Model Studio
+(`dashscope`) when there is a key, else the stub; with Azure and a key, Model Studio
+steps in when Azure refuses or fails (`resolve_kind`, `make_backend`). A backend whose
+credentials are missing never runs, the stub does instead: nothing here calls a paid API
+unless credentials were supplied.
 """
 from __future__ import annotations
 

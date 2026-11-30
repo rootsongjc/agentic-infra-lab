@@ -23,6 +23,6 @@ carry the image model and speech to text of [`../docs/demo.md`](../docs/demo.md)
 profile carries the Gateway's side of the demo (steps `mcp` and `demo-entry`: the tool
 endpoint, the public routes, the rate limits); the demo app itself
 is deployed by the `local` profile only (step `demo-app`), and the camera tool was
-dropped and is not written.
+dropped and is not written (its target in the tool endpoint was removed on 2026-11-30).
 
 Status: each profile has a `profile.yaml` listing its install steps in order. `make virtual-test` renders and checks them; nothing deploys them yet, and none has run on its target hardware. Most steps of `local` were run once in a throwaway VM on the Mac Mini as a feasibility probe (`docs/deployment-options.md`, section 9).

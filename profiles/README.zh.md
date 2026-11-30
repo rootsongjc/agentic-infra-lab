@@ -1,6 +1,6 @@
 ---
 title: profiles
-source_hash: 17f0fbeb7ac0f584
+source_hash: 677bf818822ddb43
 ---
 
 profile 决定部署哪些组件。用 `make <target> PROFILE=<name>` 选择；默认是 `minimal`。
@@ -16,6 +16,6 @@ profile 决定部署哪些组件。用 `make <target> PROFILE=<name>` 选择；�
 
 Cloud 的各 profile 始终安装链路追踪（Jaeger）。在 `local` 里它默认关闭，以节省内存，用 `TRACING=on` 加上；其他 profile 不提供这个开关。
 
-两种部署方案以及各自能展示什么，见 [`../docs/deployment-options.md`](../docs/deployment-options.md)。`minimal` 和 `full` 带有 [`../docs/demo.md`](../docs/demo.md) 里的图像模型和语音转文字。每个 profile 都带有 Gateway 这一侧的演示配置（步骤 `mcp` 和 `demo-entry`：工具端点、公开路由、限流）；演示应用本身只由 `local` profile 部署（步骤 `demo-app`），摄像头工具已取消，没有写。
+两种部署方案以及各自能展示什么，见 [`../docs/deployment-options.md`](../docs/deployment-options.md)。`minimal` 和 `full` 带有 [`../docs/demo.md`](../docs/demo.md) 里的图像模型和语音转文字。每个 profile 都带有 Gateway 这一侧的演示配置（步骤 `mcp` 和 `demo-entry`：工具端点、公开路由、限流）；演示应用本身只由 `local` profile 部署（步骤 `demo-app`），摄像头工具已取消，没有写（它在工具端点里的 target 已在 2026-11-30 删除）。
 
 状态：每个 profile 都有一份 `profile.yaml`，按顺序列出它的安装步骤。`make virtual-test` 渲染并检查它们；目前还没有东西部署它们，也没有一个在它的目标硬件上运行过。`local` 的大部分步骤在 Mac Mini 上的一台一次性虚拟机里运行过一次，作为可行性验证（`docs/deployment-options.md` 第 9 节）。

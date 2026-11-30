@@ -1,6 +1,6 @@
 ---
 title: 演示：照片编辑 agent 的三幕现场演示
-source_hash: 463182689045c6dc
+source_hash: 7ed34ab20449a7fc
 ---
 
 状态：**这是一份设计，其中一个精简版本已经构建并能运行**。演示应用已有第一版（[`apps/demo`](../apps/demo/README.md)）：第一幕和第三幕在 Local 方案里可以端到端运行。图像这一步是 Azure 上的真实编辑（`gpt-image-2.5-flare`）：每次编辑同时发出三个相同的请求，采用最先返回的图片；三个请求都被拒绝或失败时，由阿里云百炼（Bailian）接手。一个舞台任务用时 17.5 到 21 s，是在一台空闲的 Mac 上用合成的测试卡测得的。**舞台摄像头工具已经取消**（2026-11-28）：会场照片改为从手机上传，所以本文关于摄像头工具的内容（第 6 节和第 11 节，以及其他地方的摄像头步骤）是当时的设计，不会去实现。**没有构建或没有运行过的**：第二幕、用 PowerContext 做的记忆收尾、Cloud 方案、任何真实 GPU 上的运行。**还没有做的**：负责人用真人照片做的彩排，以及从会场接入这条路径上的一次运行。本文其余部分是 2026-11-27 的设计，没有改动。时延都是估计值，除非 [`compatibility.md`](compatibility.md) 里有对应的行另有说明；方括号里的 ID，如 [L1]、[K9] 或 [N22]，指的就是那些行；用演示应用测得的数据在它的 README 里。本设计的网关一侧（经 Agentgateway 的工具调用、限流、公开监听器、链路追踪、沙箱经网关出站）已经写成清单，并在一次性的本地虚拟机里应用过，缺失的代码用替身代替（`compatibility.md` 的 N 节和 P 节）。它运行在哪里，见 [`deployment-options.md`](deployment-options.md)。
@@ -181,7 +181,7 @@ harness 原本设计为开发者 MacBook 上的终端程序。这个位置已经
 
 ### 三个工具，全部经过 Agentgateway
 
-**已实现的情况（Local 方案里的精简版演示）：两个工具，三次调用。** 舞台摄像头工具已在 2026-11-28 取消，所以 agent 拥有的是 `sandbox_command_run` 和 `image_edit_image`，一个任务就是经网关对它们的三次调用：沙箱里的 `normalize`、`edit_image`、沙箱里的 `finish`（[`apps/demo`](../apps/demo/README.md) 的“一个任务做什么”）。清单里仍然声明着第三个目标 `camera` 及其规则：它没有后端，而网关被设置为跳过无法访问的目标（`failureMode: FailOpen`）。这是有意保留的。把它去掉不只是改文字：会改变网关的 backend 和授权规则、`make deploy` 为它创建的 Secret，以及 virtual test 渲染的内容，而这些都没有重新运行过。本节其余部分是带三个工具的设计，保持原样。
+**已实现的情况（Local 方案里的精简版演示）：两个工具，三次调用。** 舞台摄像头工具已在 2026-11-28 取消，所以 agent 拥有的是 `sandbox_command_run` 和 `image_edit_image`，一个任务就是经网关对它们的三次调用：沙箱里的 `normalize`、`edit_image`、沙箱里的 `finish`（[`apps/demo`](../apps/demo/README.md) 的“一个任务做什么”）。在 2026-11-30 之前，清单里仍然声明着第三个目标 `camera`、它的规则和一个 Secret；它没有后端，网关会跳过它（`failureMode: FailOpen`）。这些配置已在 2026-11-30 按负责人的决定删除（[`design.md`](design.md) 第 10 节）：清单现在只有一份，各 profile 共用，声明两个目标和针对这两个工具的规则。这次删除只通过渲染和测试检查过（virtual test 的 `mcp-tools`：规则允许 agent 使用的工具正是 agent 调用的那两个，每个目标和规则条目都对得上）；没有在运行中的集群上重新调用 `tools/list`。本节其余部分是带三个工具的设计，保持原样：它不是清单现在的内容。
 
 **负责人 2026-11-27 的决定：所有工具调用都经过 Agentgateway**（[`design.md`](design.md) 第 10 节）。第一版留下的那个问题就此了结；当时 harness 直接访问 OpenSandbox MCP server 和演示应用。
 

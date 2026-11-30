@@ -1,6 +1,6 @@
 ---
 title: Agentic Infra Lab
-source_hash: b08ce55ca8e0b101
+source_hash: a1733c1ce4e6c79b
 ---
 
 Agentic AI 基础设施的参考实现：小、可复现、模块化。思路和 "Kubernetes The Hard Way" 一样，只是对象换成了 agentic 基础设施。
@@ -75,7 +75,7 @@ Agentic Infra Lab 用现有的开源项目搭出一套 agentic AI 技术栈，�
 观众用手机打开一个网页，网页由集群里一个很薄的演示应用提供。应用把每个请求交给 agent 循环，agent 循环走三条路径：
 
 - **推理**：Harness → Agentgateway → llm-d EPP → vLLM 副本 → GPU 切片（HAMi）。图像编辑和语音转文字走同一个网关。
-- **执行**：Harness → Agentgateway（MCP）→ OpenSandbox → 运行在所选沙箱运行时上的沙箱 Pod（默认 gVisor，可选 Kata Containers）。agent 的三个工具（舞台摄像头、沙箱、图像编辑）都经网关访问，这是负责人 2026-11-27 的决定；此前 harness 直接和 OpenSandbox 的 MCP server 通信。
+- **执行**：Harness → Agentgateway（MCP）→ OpenSandbox → 运行在所选沙箱运行时上的沙箱 Pod（默认 gVisor，可选 Kata Containers）。agent 的工具（沙箱和图像编辑；设计里的第三个工具，即舞台摄像头，已在 2026-11-28 取消，它的配置已在 2026-11-30 删除）都经网关访问，这是负责人 2026-11-27 的决定；此前 harness 直接和 OpenSandbox 的 MCP server 通信。
 - **上下文**：Harness → PowerContext → seekdb。
 
 这取代了早先的做法：由一个人在开发者 MacBook 的终端里驱动 harness。集群内的三条路径没有变。agent 循环就是 DeepSeek Harness，通过 SDK 运行在集群里。手机如何访问这个页面，还是一个待定事项（[`docs/demo.md`](docs/demo.md)）。操作者仍然用 `kubectl` 访问集群，kubeconfig 从 K3s server 取回。

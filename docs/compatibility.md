@@ -384,7 +384,8 @@ section were executed on 2026-11-27 on the same Mac Mini, in a third throwaway *
 machine** (Ubuntu 24.04, arm64) with K3s `v1.37.2+k3s1`: Gateway API CRDs v1.6.3,
 Agentgateway v1.7.0 with this repository's values, Jaeger with this repository's values and
 its `local` overlay, OpenSandbox 1.2.1 with the `runc` runtime file, and these manifests as
-they are in the repository: the Gateway, `profiles/local/manifests/mcp.yaml`,
+they were in the repository then: the Gateway, `profiles/local/manifests/mcp.yaml` (removed on
+2026-11-30 with the camera target; the shared `mcp.yaml` now has two targets),
 `components/demo/manifests/demo-entry.yaml`, `components/jaeger/manifests/tracing-wiring.yaml`
 and the sandbox `NetworkPolicy`. Three things stood in for code that did not exist then: a
 40-line MCP server with two tools playing the demo application, the same server run as a
