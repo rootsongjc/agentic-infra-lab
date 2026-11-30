@@ -206,21 +206,35 @@ What to stop, the day before, and leave stopped:
 
 **The threshold: the show does not start below it.** `hack/preshow.sh`, run on this Mac,
 checks it and says `NO-GO` with the reason; `make demo` repeats the check every minute
-and prints `NO-GO` when the Mac stops being fit, and again when it is fit once more.
+and says `NO-GO` when the Mac stops being fit, once, and `GO: fit again` after three
+checks in a row without a failure. A figure that hovers at its line gives one line, not
+one a minute.
 
-| Check | The show needs | What it was on 2026-11-30 |
-| --- | --- | --- |
-| `mac memory` | At least **25 % free** (`memory_pressure`; `AIL_MIN_MAC_FREE_PERCENT`) | 29 to 34 % while it worked (once 20 %); 17 to 19 % when it stalled |
-| `vm memory` | At least **1500 MB available** in `ail-local`, and its load at most twice its processors (`AIL_MIN_VM_AVAILABLE_MB`) | About 5000 MB of 10000 healthy; about 580 MB and load 165 when the cluster died |
-| `orbstack` | `ail-local` running, and no other machine running | - |
-| `containers` | No other container running in OrbStack | 28, from two Supabase stacks |
-| `cluster api` | `/readyz` answered within 5 s | Timed out |
-| `reachable` | The demo answers through the entry within 10 s | Accepted connections and never answered |
+| Check | The show needs | 2026-11-30, morning (the stall) | 2026-11-30, evening (the rehearsal) |
+| --- | --- | --- | --- |
+| `vm memory` | **The one that decides.** At least **1500 MB available** in `ail-local` (`AIL_MIN_VM_AVAILABLE_MB`), and its load at most twice its processors. A warning below 3000 MB (`AIL_WARN_VM_AVAILABLE_MB`) | About 5000 MB of 10000 healthy; about 580 MB and load 165 when the cluster died | 6160 to 6470 MB from bring-up to teardown, load 1 to 5; no pod restarted, K3s did not restart, the entry was never reopened |
+| `mac memory` | **A warning only,** below **15 % free** (`memory_pressure`; `AIL_MIN_MAC_FREE_PERCENT`). Never `NO-GO` by itself | 29 to 34 % while it worked (once 20 %); 17 to 19 % when it stalled | 19 to 28 % with nothing but the stack on the Mac; 55 % after teardown. Swap 12 to 16 GB |
+| `orbstack` | `ail-local` running, and no other machine running | - | Passed |
+| `containers` | No other container running in OrbStack | 28, from two Supabase stacks | Failed while the four image caches of the bring-up ran, passed once they were stopped |
+| `cluster api` | `/readyz` answered within 5 s | Timed out | Passed |
+| `reachable` | The demo answers through the entry within 10 s | Accepted connections and never answered | Passed throughout |
 
-The two memory figures come from one morning: they are where it worked and where it
-did not, not a studied limit. If a rehearsal on a quiet Mac shows more room, keep the
-thresholds; do not lower them to get a `GO`. Swap in use is printed and not judged: it
-was above 24 GB the whole morning, working or not.
+**Owner's decision, 2026-11-30, after the rehearsal: the machine's own memory decides,
+and the Mac's figure is a warning at 15 %.** Until then the Mac's free percentage was a
+`NO-GO` below 25 %. That evening it sat at that line for an hour (19 to 28 %) with only
+the stack running, `make demo` said `NO-GO` and "fit again" every minute or two, and
+every job ran normally: four of the owner's and four checks, 19.5 to 26.1 s. The same
+figure was 17 to 19 % on the morning the cluster died. So it does not tell the two
+apart; the stack itself takes about 30 points of it (55 % free after teardown). What did
+tell them apart is the memory available inside `ail-local`: above 6000 MB all evening,
+about 580 MB when it died.
+
+Why these numbers: 15 % is under the lowest figure of an evening that worked (19 %).
+1500 MB is unchanged. Nothing between 580 MB and 5000 MB was ever observed, so that
+line and the warning at 3000 MB (half of a healthy evening) are choices inside a gap,
+not measured limits: if the machine is ever seen working below 3000 MB, or failing
+above 1500 MB, move them to what was seen. Swap in use is printed and not judged: it
+was above 24 GB the whole morning and 12 to 16 GB in the evening, working or not.
 
 From the venue the MacBook cannot see the Mac's memory. There `hack/preshow.sh --job`
 is the check: a Mac in this state does not finish a stage job. Someone at home, or a

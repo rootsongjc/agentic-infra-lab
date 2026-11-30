@@ -84,17 +84,15 @@ $ts_text
   Listening on $BIND:$PORT.$([ "$BIND" = 127.0.0.1 ] || echo " REACHABLE FROM OTHER MACHINES on that network.")
   Ctrl-C closes the entry.
 MSG
-misses=0; rounds=0; host_was=""
+misses=0; rounds=0
+rm -f "$OUT/host-state.json"
 while sleep "${AIL_ENTRY_CHECK_SECONDS:-5}"; do
-  # Once a minute: is this Mac still fit for the show? Said when it changes, not every minute.
+  # Once a minute: is this Mac still fit for the show? Said when the verdict changes, not
+  # every minute and not for a figure that hovers at its threshold (hack/host_check.py, --state).
   rounds=$((rounds + 1))
   if [ $((rounds % 12)) = 0 ]; then
-    host_now="$(python3 "$ROOT/hack/host_check.py" --kubeconfig "$KUBECONFIG" --failures-only 2>&1 | cut -c1-200)" || true
-    if [ "$host_now" != "$host_was" ]; then
-      [ -n "$host_now" ] && printf '\n[local] %s NO-GO, this Mac is not fit for the show:\n%s\n' "$(date +%H:%M:%S)" "$host_now" >&2 \
-        || log "$(date +%H:%M:%S) this Mac is fit for the show again"
-      host_was="$host_now"
-    fi
+    host_now="$(python3 "$ROOT/hack/host_check.py" --kubeconfig "$KUBECONFIG" --state "$OUT/host-state.json" 2>&1 | cut -c1-200)" || true
+    [ -z "$host_now" ] || printf '\n[local] %s this Mac and the show:\n%s\n' "$(date +%H:%M:%S)" "$host_now" >&2
   fi
   if answers; then misses=0; continue; fi
   misses=$((misses + 1))
