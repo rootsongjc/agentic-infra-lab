@@ -115,8 +115,9 @@ application hands each request to the agent loop, which uses three paths:
 - **Inference**: Harness → Agentgateway → llm-d EPP → vLLM replica → GPU slice (HAMi).
   Image editing and speech to text go through the same gateway.
 - **Execution**: Harness → Agentgateway (MCP) → OpenSandbox → sandbox pod on the selected
-  sandbox runtime (gVisor by default; Kata Containers as an opt-in). All three tools of
-  the agent (the stage camera, the sandbox, image editing) are reached through the
+  sandbox runtime (gVisor by default; Kata Containers as an opt-in). The tools of
+  the agent (the sandbox and image editing; the design's third, the stage camera, was
+  dropped on 2026-11-28 and its configuration removed on 2026-11-30) are reached through the
   gateway, by owner decision of 2026-11-27; before, the harness talked to OpenSandbox's
   MCP server directly.
 - **Context**: Harness → PowerContext → seekdb.

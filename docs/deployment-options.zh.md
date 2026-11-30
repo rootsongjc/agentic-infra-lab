@@ -1,6 +1,6 @@
 ---
 title: 部署方案：Local 与 Cloud
-source_hash: ae74fe0baa333f5d
+source_hash: 1b4bcc14d1a863f2
 ---
 
 状态：**设计，外加对 Local 方案的一次性可行性验证**。这里的内容都没有部署。Cloud 方案仍然是纸面上的计划（[`design.md`](design.md)）。对 Local 方案，大部分集群内的步骤和原生模型服务在负责人的 Mac Mini 上、在一台事后已删除的一次性虚拟机里跑过一次（第 9 节）。在一台机器上跑一次不算验证，其中的数字也都不是基准测试结果。从 2026-11-28 起，Local 方案由 `make provision` 到 `make verify` 拉起（[`local.md`](local.md)），演示应用的第一版在其中运行第一幕和第三幕（[`apps/demo`](../apps/demo/README.md)）；舞台摄像头工具已取消，会场照片从手机上传。下面的预算和估计值写于此前，没有按之后的情况更新。
@@ -364,7 +364,7 @@ vLLM-Omni 是 vLLM 在同一个上游组织下的兄弟项目。它被列为推�
 
 除 `virtual-test` 之外，所有目标都还是桩。桩接受 `local` 作为 `PROFILE` 的值。
 
-`local` 的安装顺序在 [`profiles/local/profile.yaml`](../profiles/local/profile.yaml) 里。和 `minimal` 的区别：没有 `hami` 和 `vllm`；用 `llm-d-sim` 代替 `vllm`；网关清单带外部后端和第二个模拟网关；它自己的 MCP 清单，其中摄像头目标是 Mac（[`profiles/local/manifests/mcp.yaml`](../profiles/local/manifests/mcp.yaml)）；更小的 Jaeger；以及追踪开关。唯一的节点带有标签 `agentic-infra-lab/gvisor=true`（选用 Kata 时是 `agentic-infra-lab/kata=true`）和 `agentic-infra-lab/node=cp-0`：它扮演 `cp-0` 的角色，这样共用的 PowerContext 清单不用改就能用。
+`local` 的安装顺序在 [`profiles/local/profile.yaml`](../profiles/local/profile.yaml) 里。和 `minimal` 的区别：没有 `hami` 和 `vllm`；用 `llm-d-sim` 代替 `vllm`；网关清单带外部后端和第二个模拟网关；更小的 Jaeger；以及追踪开关。（在 2026-11-30 之前它还有自己的 MCP 清单，其中摄像头目标是 Mac；已随摄像头的配置一起删除。）唯一的节点带有标签 `agentic-infra-lab/gvisor=true`（选用 Kata 时是 `agentic-infra-lab/kata=true`）和 `agentic-infra-lab/node=cp-0`：它扮演 `cp-0` 的角色，这样共用的 PowerContext 清单不用改就能用。
 
 ## 9. 本地验证做了什么
 

@@ -247,6 +247,19 @@ The day before, at home:
 - [ ] `make demo PROFILE=local` in a terminal that stays open (`tmux`, or `caffeinate -i`).
       Its check must end with `GO`; `NO-GO` names what failed. Watch that terminal: it
       says when the entry had to be opened again, and when the Mac stops being fit.
+- [ ] **The tool list, on the cluster of the show.** The stage camera's target, rule
+      and Secret were taken out of the gateway's manifest on 2026-11-30. **Verified on a
+      running Local stack that evening** ("What was run"): `tools/list` with the `agent`
+      key offered exactly `image_edit_image` and `sandbox_command_run`. Once more after
+      the bring-up for the show, because it is a new cluster. After `make deploy`:
+      `kubectl -n inference get agentgatewaybackend tools -o jsonpath='{.spec.mcp.targets[*].name}'`
+      must print `sandbox image`, and one stage job must show its three steps
+      (`normalize`, `edit_image`, `finish`): that is the agent finding exactly its two
+      tools, `sandbox_command_run` and `image_edit_image`, through the gateway. Neither
+      `make verify` nor `hack/preshow.sh` asks `tools/list` by itself; they check that
+      `/mcp` refuses a request without a key, and run a job. On a cluster deployed before
+      that day the Secret is left over and harmless:
+      `kubectl -n inference delete secret stage-camera-key --ignore-not-found`.
 - [ ] Act 1 three times, each theme, **with a real group photo**: nothing so far says how
       well real faces come through (only drawn and synthetic figures were tried). Note
       the times, and which themes keep people best.
@@ -389,6 +402,21 @@ run on the Mac as it was (28 other containers found, `NO-GO`), `hack/preshow.sh`
 against a port that accepts and never answers (`NO-GO: ..., reachable`), and
 `make demo`'s watchdog against a stand-in entry that goes mute (opened again within
 seconds). Not run on a live stack: the watchdog and the host check with everything up.
+
+Later on 2026-11-30, **the stage camera's configuration removed, without a cluster**
+(the owner had cancelled runs for the day): the gateway's MCP manifest lost the `camera`
+target, its rule and its Secret, and the local profile's own copy of the manifest went
+with them. Checked by `make virtual-test` (render, schema, references, and the new
+`mcp-tools`: the rule allows the agent exactly `sandbox_command_run` and
+`image_edit_image`, the two tools the application's agent calls) and the unit tests.
+Not run at that point: `make deploy`, `tools/list` and a stage job with the new manifest.
+
+**That was run the same evening, on a running Local stack**, with the change as it then
+stood (commit `1e9639a`): `make deploy` and `make verify` (13 passed, 1 skipped);
+`tools/list` on the gateway's `/mcp` with the `agent` key offered exactly
+`image_edit_image` and `sandbox_command_run`; the leftover Secret `stage-camera-key`
+was deleted; one stage job, done in 25 s. The manifests, `hack/local/deploy.py` and the
+virtual test's check are unchanged since that commit.
 
 After that on 2026-11-29, **three requests at once** (42 billed Azure requests, three for
 each job; synthetic test card; the Mac otherwise idle): `make verify` 12 passed, 2

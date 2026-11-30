@@ -33,6 +33,12 @@ and once per profile variant, over everything it rendered:
                 AgentgatewayPolicy's target and an MCP target inside the cluster exist. A
                 Service this repository does not create yet (the demo application, the
                 OpenSandbox MCP server) passes only if the step declares it as `unbuilt`
+  mcp-tools     the tools an agent sees on the gateway's MCP endpoint are exactly the ones
+                the demo application's agent calls (apps/demo/ail_demo/agent.py): each
+                `<target>_<tool>` that the authorisation rule allows the role `agent`
+                names a declared MCP target, every declared target has such a rule, and
+                no rule names a target that is not declared. Static: whether a server
+                really offers the tool is seen only on a running cluster
   sandbox-egress  the sandbox NetworkPolicy lets sandbox pods out to one place only, the
                 port of the gateway listener `egress`; that listener has a catch-all route
                 with no backend, answered by the gateway with a 4xx direct response; and
@@ -855,6 +861,77 @@ def check_gateway_refs(docs: list[dict], unbuilt: set[str], results: Results, pr
                     f"{counted} reference(s) resolve to rendered objects{note}", profile)
 
 
+TOOL_RULE = re.compile(r'mcp\.tool\.target\s*==\s*"([^"]+)"\s*&&\s*mcp\.tool\.name\s*==\s*"([^"]+)"')
+ROLE_RULE = re.compile(r'apiKey\.role\s*==\s*"([^"]+)"')
+AGENT_SOURCE = ROOT / "apps" / "demo" / "ail_demo" / "agent.py"
+
+
+def agent_tools(source: str) -> set[str]:
+    """The gateway-side names of the tools the demo application's agent is told to call."""
+    return set(re.findall(r'^[A-Z_]+_TOOL\s*=\s*f"mcp__\{SERVER\}__(\w+)"', source, re.M))
+
+
+def mcp_tool_problems(docs: list[dict], expected: set[str]) -> tuple[list[str], set[str]] | None:
+    """What is wrong between MCP targets, the per-tool rule and the tools the agent calls.
+
+    Returns None when no MCP backend is rendered, else the problems and the names the role
+    `agent` is allowed, as the gateway shows them (`<target>_<tool>`).
+    """
+    backends = [d for d in docs if d["kind"] == "AgentgatewayBackend" and (d.get("spec") or {}).get("mcp")]
+    if not backends:
+        return None
+    problems, visible = [], set()
+    for backend in backends:
+        name, namespace = backend["metadata"]["name"], backend["metadata"].get("namespace")
+        targets = [t["name"] for t in backend["spec"]["mcp"].get("targets", [])]
+        expressions = []
+        for doc in docs:
+            spec = doc.get("spec") or {}
+            if doc["kind"] != "AgentgatewayPolicy" or doc["metadata"].get("namespace") != namespace:
+                continue
+            if not any(r["kind"] == "AgentgatewayBackend" and r["name"] == name for r in spec.get("targetRefs", [])):
+                continue
+            policy = (((spec.get("backend") or {}).get("mcp") or {}).get("authorization") or {}).get("policy") or {}
+            expressions += policy.get("matchExpressions", [])
+        if not expressions:
+            problems.append(f"backend {name}: no authorisation rule, every tool of {targets} would be offered")
+            continue
+        allowed: dict[str, set[tuple[str, str]]] = {}
+        for expression in expressions:
+            # One clause per role: the text from one `apiKey.role == "..."` to the next.
+            marks = list(ROLE_RULE.finditer(expression))
+            for mark, following in zip(marks, marks[1:] + [None]):
+                clause = expression[mark.end():following.start() if following else len(expression)]
+                allowed.setdefault(mark.group(1), set()).update(TOOL_RULE.findall(clause))
+            if not marks:
+                problems.append(f"backend {name}: a rule without `apiKey.role` cannot be read by this check")
+        for role, pairs in sorted(allowed.items()):
+            for target, tool in sorted(pairs):
+                if target not in targets:
+                    problems.append(f"rule for role {role} names target '{target}', which backend {name} does not declare")
+        agent = allowed.get("agent", set())
+        for target in targets:
+            if not any(t == target for t, _ in agent):
+                problems.append(f"target '{target}' of backend {name} has no rule for role agent")
+        visible |= {f"{target}_{tool}" for target, tool in agent if target in targets}
+    if visible != expected:
+        problems.append(f"role agent is allowed {sorted(visible)}, the demo application's agent calls {sorted(expected)}")
+    return problems, visible
+
+
+def check_mcp_tools(docs: list[dict], results: Results, profile: str) -> None:
+    found = mcp_tool_problems(docs, agent_tools(AGENT_SOURCE.read_text()))
+    if found is None:
+        return
+    problems, visible = found
+    subject = "MCP targets, per-tool rule, the agent's tools"
+    if problems:
+        results.add("mcp-tools", subject, FAIL, "; ".join(problems)[:300], profile)
+    else:
+        results.add("mcp-tools", subject, PASS,
+                    f"role agent sees exactly {', '.join(sorted(visible))}; every target and rule entry match", profile)
+
+
 def check_sandbox_egress(docs: list[dict], results: Results, profile: str) -> None:
     """Sandbox HTTP egress goes through the gateway, and nowhere else.
 
@@ -1242,6 +1319,7 @@ def process_profile(profile: str, runtime: str | None, tracing: str, label: str,
                         ", ".join(f"{k} <- {v}" for k, v in sorted(used.items()))[:260], profile)
 
     check_gateway_refs(all_docs, unbuilt, results, profile)
+    check_mcp_tools(all_docs, results, profile)
     check_tracing(tracing, all_docs, results, profile)
     check_sandbox_egress(all_docs, results, profile)
     check_demo_limits(definition, all_docs, results, profile)

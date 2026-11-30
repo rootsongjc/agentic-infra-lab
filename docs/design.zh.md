@@ -1,6 +1,6 @@
 ---
 title: 设计
-source_hash: c9004a620da842aa
+source_hash: 3d9eee678313cdcc
 ---
 
 状态：**纸面上的计划**。这里描述的内容都没有部署，其中任何部分都没有在 GPU 上、在 KVM 下或在真实集群里运行过。已固定的版本对照上游来源检查过，也用离线渲染（`make virtual-test`）检查过；每一条版本结论背后的依据，以及仍然未知的事项，见 [`compatibility.md`](compatibility.md)。本文陈述上游项目的某个事实时，方括号里的行 ID（例如 [B3]）指向那条依据。
@@ -207,14 +207,14 @@ L40S 规格在哪里都没有列出，这是第一个待定事项（第 9 节）
 | | |
 | --- | --- |
 | 安装 | 两份普通清单，在 Gateway 之后：步骤 `mcp` 和 `demo-entry` |
-| MCP 端点 | [`components/agentgateway/manifests/mcp.yaml`](../components/agentgateway/manifests/mcp.yaml)：`AgentgatewayBackend` `tools`，带三个走 Streamable HTTP 的 MCP target（`sandbox`、`image`、`camera`），`failureMode: FailOpen`；`default` 监听器上给 `/mcp` 的 `HTTPRoute` `tools` [N1 to N3] |
+| MCP 端点 | [`components/agentgateway/manifests/mcp.yaml`](../components/agentgateway/manifests/mcp.yaml)：`AgentgatewayBackend` `tools`，带两个走 Streamable HTTP 的 MCP target（`sandbox`、`image`），`failureMode: FailOpen`。设计里原有第三个 target `camera`，已在 2026-11-30 删除（第 10 节）；`default` 监听器上给 `/mcp` 的 `HTTPRoute` `tools` [N1 to N3] |
 | 认证 | `AgentgatewayPolicy` `tools-authn`：Agentgateway 的 API key 检查，对照部署时创建的 Secret `mcp-api-keys`。没有身份提供方 [N4] |
-| 授权 | `AgentgatewayPolicy` `tools-authz`：每个工具一条 CEL 规则。密钥角色 `agent` 可以调用 `capture_frame`、`command_run` 和 `edit_image`；密钥角色 `operator` 可以调用 `command_run`。三个 server 提供的其他所有工具都被隐藏并拒绝 [N5, N6] |
+| 授权 | `AgentgatewayPolicy` `tools-authz`：每个工具一条 CEL 规则。密钥角色 `agent` 可以调用 `command_run` 和 `edit_image`（在 2026-11-30 之前还有摄像头工具的 `capture_frame`）；密钥角色 `operator` 可以调用 `command_run`。这些 server 提供的其他所有工具都被隐藏并拒绝 [N5, N6] |
 | 网络 | `NetworkPolicy` `opensandbox-mcp-from-gateway`：OpenSandbox MCP server 只接受来自 Gateway 代理 Pod 的连接。MCP 路径不改动沙箱的 `NetworkPolicy` [N14]；后者后来多了一个开口，用于沙箱出口（3.5b） |
 | 公开路由 | [`components/demo/manifests/demo-entry.yaml`](../components/demo/manifests/demo-entry.yaml)，命名空间 `demo`：`public` 监听器上给演示应用的若干 `HTTPRoute`；本地限流，`/api/tap` 每秒 20 个请求，`POST /api/jobs` 每分钟 30 个 [N17, N18]；一个 `NetworkPolicy`，允许 Gateway 的代理 Pod 和 Prometheus 访问应用 |
-| 还没有的 | 在 `local` profile 之外，是三个 MCP server；在 `local` 里，其中两个从 2026-11-28 起由演示应用的镜像部署，camera target 没有后端（摄像头工具已取消）。OpenSandbox MCP server 没有上游镜像 [N7]，从演示应用的镜像运行；`image` target 就是演示应用；`camera` target 是台上一台机器上的摄像头工具，这里是一个占位主机名，部署时换成隧道的名字 [N11]。各 profile 把这些 Service 声明为 `unbuilt`，这样 virtual test 才接受这些引用 |
-| 验证过的 | MCP 清单的 local 变体和公开路由在 K3s v1.37.2 上应用过一次，缺失的 server 用替身代替 [N6, N8, N9, N18] |
-| 安装后验证 | 用 `agent` 密钥在 `/mcp` 上调用 `tools/list` 返回三个工具（`local` profile 里已实现的情况是两个：`sandbox_command_run` 和 `image_edit_image`，因为 `camera` target 没有后端，被跳过），不带密钥时 Gateway 回答 401；`public` 监听器上的 `/v1/models` 回答 404 |
+| 还没有的 | 在 `local` profile 之外，是两个 MCP server；在 `local` 里，两个都从 2026-11-28 起由演示应用的镜像部署。OpenSandbox MCP server 没有上游镜像 [N7]，从演示应用的镜像运行；`image` target 就是演示应用。摄像头工具原本是台上一台机器上的第三个 server [N11]，已在 2026-11-28 取消，它的 target 已在 2026-11-30 删除。其他 profile 把这些 Service 声明为 `unbuilt`，这样 virtual test 才接受这些引用 |
+| 验证过的 | 当时的 MCP 清单（local profile 自己的那一份，带 camera target）和公开路由在 K3s v1.37.2 上应用过一次，缺失的 server 用替身代替 [N6, N8, N9, N18] |
+| 安装后验证 | 用 `agent` 密钥在 `/mcp` 上调用 `tools/list` 返回两个工具：`sandbox_command_run` 和 `image_edit_image`（这是清单还声明着 `camera` target 时在 `local` profile 里看到的，那个 target 没有后端，被跳过；删除之后在 2026-11-30 又看到一次；virtual test 的 `mcp-tools` 在纸面上检查同一件事），不带密钥时 Gateway 回答 401；`public` 监听器上的 `/v1/models` 回答 404 |
 
 ### 3.5b Agentgateway 作为沙箱的出口代理
 
@@ -380,7 +380,7 @@ Kubernetes 1.37 超出了 OpenSandbox 1.2.1 声明的范围（最高 v1.34）[A1
 | 安装 | Python 包 `deepseek-harness-sdk==0.2.2rc2`，是演示应用的一个依赖。它会拉取 `deepseek-harness-runtime-bin==0.2.2rc2`，后者带有 Linux x64 和 arm64 的 `dsh` 运行时 [L30]。没有 chart，也没有自己的镜像 |
 | 在哪里运行 | 作为演示应用的子进程，在该应用的 Pod 里（目前只在 `local` profile 里）。SDK 以它的 SDK profile 启动 `dsh`，通过 stdio 上的 JSON-RPC 与它通信 [L16]。**每个任务一个运行时进程**，启动时带一份生成的 profile patch，任务结束时关闭，因为每个任务就是这样拿到自己的 trace 上下文的 [P3]。在验证里，启动约 1 s，运行时占 0.55 GiB [P5] |
 | 模型 | Agentgateway，`http://inference-gateway.inference.svc.cluster.local/v1`，OpenAI 兼容 [G10] |
-| 工具 | 一个 MCP server：Agentgateway 的 `/mcp` 端点，请求头里带一个静态密钥 [N15]。它后面有三个工具：舞台摄像头、沙箱、图像编辑（3.5a）。已实现的是两个：摄像头工具已在 2026-11-28 取消，它的 target 仍然声明在清单里，但没有后端。此前是：直接访问两个 MCP server。意图是：它自己不带 shell 或文件工具；SDK 的 minimal profile 包含本地执行，能否去掉未知 [L33] |
+| 工具 | 一个 MCP server：Agentgateway 的 `/mcp` 端点，请求头里带一个静态密钥 [N15]。它后面有三个工具：舞台摄像头、沙箱、图像编辑（3.5a）。已实现的是两个：摄像头工具已在 2026-11-28 取消，它的 target 已在 2026-11-30 从清单里删除。此前是：直接访问两个 MCP server。意图是：它自己不带 shell 或文件工具；SDK 的 minimal profile 包含本地执行，能否去掉未知 [L33] |
 | 链路追踪 | harness 不产生 span [N44]。演示应用给每个任务的运行时一个静态的 `traceparent` 请求头，用于模型 provider 和 MCP server；网关随后把该任务的模型调用和工具调用放进该任务的 trace [P1, P2] |
 | 记忆 | PowerContext 插件，安装在 Pod 卷上的 harness home 里 [G9] |
 | 重要的设置 | 关闭向 DeepSeek 上传会话日志 [L25]；harness home 不与其他任何东西共用 |
@@ -512,7 +512,7 @@ flowchart TD
 
 步骤 22 是 `deploy` 里唯一已经写好的步骤：`make deploy-kagent PROFILE=full` 运行 [`hack/deploy-kagent.sh`](../hack/deploy-kagent.sh)，它用 `kagent install` 安装那六个 release。virtual test 用同样的 values 渲染同样的六个 chart，并与 CLI 自己的 dry-run 结果比较（第 7 节第 13 项）。
 
-只在 `local` profile 里（步骤 `demo-app`）：演示应用，它也提供 OpenSandbox MCP server 运行所用的镜像。不在任何 profile 里：摄像头工具，它原本要运行在集群之外，已在 2026-11-28 取消。步骤 `mcp` 和 `demo-entry` 已经带有 Gateway 这一侧的配置。图像编辑模型和语音转文字是随 2026-11-27 的 GPU 预算决定加入 `minimal` 和 `full` 的（第 6 节）；Jaeger、MCP 端点和公开路由是同一天随演示的第二版加入的。
+只在 `local` profile 里（步骤 `demo-app`）：演示应用，它也提供 OpenSandbox MCP server 运行所用的镜像。不在任何 profile 里：摄像头工具，它原本要运行在集群之外，已在 2026-11-28 取消（Gateway 这一侧为它准备的配置已在 2026-11-30 删除）。步骤 `mcp` 和 `demo-entry` 已经带有 Gateway 这一侧的配置。图像编辑模型和语音转文字是随 2026-11-27 的 GPU 预算决定加入 `minimal` 和 `full` 的（第 6 节）；Jaeger、MCP 端点和公开路由是同一天随演示的第二版加入的。
 
 ## 5. 请求路径
 
@@ -804,7 +804,7 @@ vLLM v0.34.0 改变了这个默认机制（它通过 CUDA 虚拟内存预留，�
 | 2026-11-28 | 负责人 | **Agent Substrate 的节点代理只运行在控制节点上，绝不在 GPU 节点上**。它的 chart 不提供节点选择器，所以在 `full` 里给 GPU 节点加污点（`nvidia.com/gpu=present:NoSchedule`），GPU 工作负载容忍这个污点。见第 3.10a 节；风险 R36。 |
 | 2026-11-29 | 负责人 | **图像提供方的密钥暂时可以放在演示应用里**。这是对 "网关持有提供方的密钥；演示应用和沙箱都看不到它"（[`demo.md`](demo.md) 第 3 节）的一次有意的、临时的偏离，目的是在演示之前让真实的图像编辑跑起来。它适用于直接调用提供方自有 API 的后端（`zhipu`、`dashscope`、`ark`、`bfl`）；沙箱仍然永远看不到密钥，而图像调用此时**不是**网关的 span，不计入网关的指标，也不受网关策略约束。把它挪回去需要做什么，见 [`../apps/demo/README.md`](../apps/demo/README.md) 的 "密钥放在哪里"。提供方是阿里云百炼（往下第二行）。 |
 | 2026-11-29 | 负责人 | **Local 演示的图像提供方：智谱（bigmodel.cn）。同一天被下一行取代**。它的图像模型只接受文本，所以不能编辑照片。图像这一步变成**重新想象**：智谱的一个视觉模型用文字描述会场照片，不识别任何人，`glm-image` 再根据这段描述和主题画一张新图。结果里的人不是照片里的人，每个屏幕和每份文档都这样写明；照片和结果并排展示。阿里云百炼和火山方舟能编辑照片本身，保留为可选择的替代方案；没有密钥时运行的是桩。没有发起过任何调用：当时还没有密钥。准备了一次单请求的验证，用来弄清图像端点到底接不接受输入图片；如果接受，优先用真实的编辑。见 [`../apps/demo/README.md`](../apps/demo/README.md) 的 "图像这一步"。 |
-| 2026-11-29 | 负责人 | **Local 演示的图像提供方：阿里云百炼（Bailian），Qwen-Image-Edit，取代智谱**。它编辑的是照片本身，所以结果是真实的编辑，人还是原来的人。有密钥时运行的就是它；没有密钥时运行的是桩。智谱在纸面上试过后被搁置：它的图像 API 不接受输入图片，所以只能根据描述重新想象场景。它的后端和火山方舟的适配器仍可选择，但不是默认。密钥暂时放在应用里（往上第二行）。2026-11-29 经负责人许可，用他已有的百炼密钥和不含人物的图片（13 张图片）对照提供方核实过：地址、请求和应答都与读到的一致，提供方在 4 到 5 s 内应答，一个任务用时 24 到 39 s。带人物的照片还没有试过；那次彩排由负责人来做。见 [`../apps/demo/README.md`](../apps/demo/README.md) 的 "图像这一步"。 |
+| 2026-11-29 | 负责人 | **Local 演示的图像提供方：阿里云百炼（Bailian），Qwen-Image-Edit，取代智谱**。它编辑的是照片本身，所以结果是真实的编辑，人还是原来的人。有密钥时运行的就是它；没有密钥时运行的是桩（同一天下面关于 Azure 的那一行之后不再如此：Azure 的设置齐全时运行 Azure，没有这些设置时或者 Azure 之后才是百炼）。智谱在纸面上试过后被搁置：它的图像 API 不接受输入图片，所以只能根据描述重新想象场景。它的后端和火山方舟的适配器仍可选择，但不是默认。密钥暂时放在应用里（往上第二行）。2026-11-29 经负责人许可，用他已有的百炼密钥和不含人物的图片（13 张图片）对照提供方核实过：地址、请求和应答都与读到的一致，提供方在 4 到 5 s 内应答，一个任务用时 24 到 39 s。带人物的照片还没有试过；那次彩排由负责人来做。见 [`../apps/demo/README.md`](../apps/demo/README.md) 的 "图像这一步"。 |
 | 2026-11-29 | 负责人 | **一个舞台任务要在 10 秒以内完成，同时 agent 仍然自己规划，并经网关、在沙箱里、带链路追踪地调用它的工具**。改动之后测得：22 个任务用时 8.2 到 12.3 s，其中 16 个在 10 s 以内，此前是 24 到 39 s；目标多数时候达到，但不是每次。改了什么：任务的沙箱和 harness 运行时在任务之前就启动好，每个任务槽位各备一个，每个仍然只服务一个任务（运行时的 trace id 在它启动时选定，任务接手时沿用，所以 "每个任务一个运行时，带该任务自己的 traceparent" 仍然成立）；编辑与 agent 并行运行，最后一个沙箱步骤等它完成；图片在 agent 说完结束语之前就展示出来；模型服务根据上下文预测 token，并关掉了 Qwen3 的 thinking 块；图片按 0.4 兆像素请求。Local 仍然一次只运行一个任务；如果任务到来时没有备好的沙箱和运行时，要多花约 8 s。见 [`../apps/demo/README.md`](../apps/demo/README.md) 的 "一个任务有多快"。 |
 | 2026-11-29 | 负责人 | **在每个主题里，人还是原来的人，变的是世界；不要封闭的宇航服**。月球主题把会场搬到月球上，每个人穿着自己的衣服，胳膊下夹着头盔：要求穿宇航服会让图像模型把人重画一遍，还会丢掉几个人。这条规则是应用加到每条提示词里的一句话，屏幕上会标明它是附加的。**负责人在 2026-11-29 接受了月球主题的这个写法**（自己的衣服，头盔夹在胳膊下，只有环境变化），并且知道这不是他最初描述的宇航服。只用手绘和合成的人物测试过；真实的人脸留给负责人的彩排。见 [`../apps/demo/README.md`](../apps/demo/README.md) 的 "人还是原来的人"。 |
 | 2026-11-29 | 负责人 | **保留真正的 agent：只在真实的 agent 循环之内追求速度**。模型自己规划并选择工具调用，经网关，在沙箱里，带链路追踪；10 s 以内是目标，不是把任务写成脚本的理由。测量过一个混合方案（agent 只写提示词；测得快约 2 s）和一个脚本化的变体（没有 agent；快约 4.5 s），两者都不在代码里。见 [`../apps/demo/README.md`](../apps/demo/README.md) 的 "真正的 agent 的代价"。 |
@@ -812,3 +812,4 @@ vLLM v0.34.0 改变了这个默认机制（它通过 CUDA 虚拟内存预留，�
 | 2026-11-29 | 负责人 | **演示本身使用 Azure，每个任务约 26 s；为此明知地放弃任务在 10 秒以内的目标**。这是他看着对比结果（Azure 25 到 28 s，百炼 8 到 12 s）做出的决定。**Azure 拒绝某张图片或失败时自动回退到百炼，这一点保持开启**。如果他改主意，整场演示用百炼仍然只需要一行（`AIL_IMAGE_BACKEND=dashscope`）。等待如实展示：一个时钟、各个步骤、图像模型用时的计数，以及一条在任务运行过程中逐步填满的 trace；试过 Azure 的中间图片，它们来得太晚，帮不上忙。见 [`runbook.md`](runbook.md) 的 "The eight minutes"。 |
 | 2026-11-29 | 测量结果 | **`gpt-image-2.5-flare` 仍是图像模型；一个任务用时 20 到 26 s**。对比了同一个 Azure 资源上的另外六个图像模型：FLUX 系列快 5 到 7 s，但会丢人、把脸抹平，或者不执行主题；`gpt-image-2` 一样好，但并不更快。Azure 自己的处理要 12 到 15 s，不随尺寸或质量变化；任务开始时就打开连接，可以省下约 2 s 的网络时间；5 到 9 s 是 agent 在规划，这部分保留（已决定）。提示词现在会点明横幅，并要求保留每一排的每一个人。表格见 `apps/demo/README.md` 的 "Azure"。 |
 | 2026-11-29 | 负责人 | **每次编辑同时发出三个相同的请求，采用最先返回的图片**。为现场演示而定：一个请求被拒绝或连接中断，不再让编辑失败，也不再把它交给百炼；只有三个都失败时百炼才接手。屏幕和 trace 都会写明发出了三个请求，以及每个请求的结果。在时间上大约值一秒；在空闲的 Mac 上，一个任务用时 17.5 到 21 s。`AIL_AZURE_RACE`（默认 3；设为 1 则只发一个）；deployment 的容量从每分钟 3 个请求提高到 9 个。见 `apps/demo/README.md` 的 "同时发三个请求"。 |
+| 2026-11-30 | 负责人 | **删除舞台摄像头工具的配置**。这个工具在 2026-11-27 被设计为 agent 的第三个工具（[`demo.md`](demo.md) 第 3、6、11 节），在 2026-11-28 取消，当时一行代码都还没有写：会场照片从手机上传。在此之前，清单里一直保留着它的 MCP target、授权规则和为它准备的 Secret。现在它们已从每个 profile 里删除，local profile 自己的那份 MCP 清单也一并删除：一份清单，两个 target，agent 的两个工具 `sandbox_command_run` 和 `image_edit_image`。关于摄像头的设计文字保留，并标明没有构建。通过渲染和测试检查过（virtual test 的 `mcp-tools`），并在同一天在运行中的 Local 集群上验证过：`tools/list` 提供给 agent 的正是这两个工具，并且跑通了一个任务。第 3.5a 节。 |

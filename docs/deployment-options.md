@@ -552,9 +552,9 @@ Install order for `local` is in
 [`profiles/local/profile.yaml`](../profiles/local/profile.yaml). Differences from
 `minimal`: no `hami` and no `vllm`; `llm-d-sim` in place of
 `vllm`; the gateway manifest with external backends and the second, simulated gateway;
-its own MCP manifest, in which the camera target is the Mac
-([`profiles/local/manifests/mcp.yaml`](../profiles/local/manifests/mcp.yaml)); a smaller
-Jaeger; and the tracing switch.
+a smaller
+Jaeger; and the tracing switch. (Until 2026-11-30 it also had its own MCP manifest,
+in which the camera target was the Mac; removed with the camera's configuration.)
 The single node carries the labels `agentic-infra-lab/gvisor=true`
 (`agentic-infra-lab/kata=true` for the Kata opt-in) and
 `agentic-infra-lab/node=cp-0`: it plays `cp-0`'s role, which lets the shared PowerContext

@@ -50,7 +50,7 @@ steps:
   - {id: tracing-wiring, target: deploy, manifests: [components/jaeger/manifests/tracing-wiring.yaml], tracing: ["on"]}
   # The MCP endpoint of the gateway and the public routes of the demo (docs/demo.md). The
   # Services they name are created by the `demo-app` step below.
-  - {id: mcp, target: deploy, manifests: [profiles/local/manifests/mcp.yaml]}
+  - {id: mcp, target: deploy, manifests: [components/agentgateway/manifests/mcp.yaml]}
   # Sandbox HTTP egress through the gateway (docs/demo.md section 10).
   - {id: sandbox-egress, target: deploy, manifests: [components/agentgateway/manifests/sandbox-egress.yaml]}
   - {id: demo-entry, target: deploy, manifests: [components/demo/manifests/demo-entry.yaml]}

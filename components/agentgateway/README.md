@@ -7,8 +7,10 @@ jobs:
 
 - **MCP gateway.** Every tool call of the agent goes through it (owner decision,
   2026-11-27). [`manifests/mcp.yaml`](manifests/mcp.yaml) declares one MCP endpoint,
-  `/mcp`, over three tool servers, with a static API key and a rule per tool; the local
-  profile has its own variant, which differs in where the camera is.
+  `/mcp`, over two tool servers (the sandbox and image editing), with a static API key
+  and a rule per tool. Every profile uses it. Until 2026-11-30 it declared a third
+  server, the stage camera, which was dropped on 2026-11-28 and never written, and the
+  local profile had its own variant for it; both were removed.
 - **Public entry of the demo.** [`manifests/gateway.yaml`](manifests/gateway.yaml) has a
   second listener, `public`, which admits routes of the `demo` namespace only; the routes
   and their rate limits are in [`../demo/`](../demo/).
