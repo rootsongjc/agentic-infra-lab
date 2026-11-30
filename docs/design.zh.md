@@ -1,6 +1,6 @@
 ---
 title: 设计
-source_hash: b23a536186563c11
+source_hash: 997cf855972246aa
 ---
 
 状态：**纸面上的计划**。这里描述的内容都没有部署，其中任何部分都没有在 GPU 上、在 KVM 下或在真实集群里运行过。已固定的版本对照上游来源检查过，也用离线渲染（`make virtual-test`）检查过；每一条版本结论背后的依据，以及仍然未知的事项，见 [`compatibility.md`](compatibility.md)。本文陈述上游项目的某个事实时，方括号里的行 ID（例如 [B3]）指向那条依据。
@@ -213,7 +213,7 @@ L40S 规格在哪里都没有列出，这是第一个待定事项（第 9 节）
 | 公开路由 | [`components/demo/manifests/demo-entry.yaml`](../components/demo/manifests/demo-entry.yaml)，命名空间 `demo`：`public` 监听器上给演示应用的若干 `HTTPRoute`；本地限流，`/api/tap` 每秒 20 个请求，`POST /api/jobs` 每分钟 30 个 [N17, N18]；一个 `NetworkPolicy`，允许 Gateway 的代理 Pod 和 Prometheus 访问应用 |
 | 还没有的 | 在 `local` profile 之外，是三个 MCP server；在 `local` 里，其中两个从 2026-11-28 起由演示应用的镜像部署，camera target 没有后端（摄像头工具已取消）。OpenSandbox MCP server 没有上游镜像 [N7]，从演示应用的镜像运行；`image` target 就是演示应用；`camera` target 是台上一台机器上的摄像头工具，这里是一个占位主机名，部署时换成隧道的名字 [N11]。各 profile 把这些 Service 声明为 `unbuilt`，这样 virtual test 才接受这些引用 |
 | 验证过的 | MCP 清单的 local 变体和公开路由在 K3s v1.37.2 上应用过一次，缺失的 server 用替身代替 [N6, N8, N9, N18] |
-| 安装后验证 | 用 `agent` 密钥在 `/mcp` 上调用 `tools/list` 返回三个工具，不带密钥时 Gateway 回答 401；`public` 监听器上的 `/v1/models` 回答 404 |
+| 安装后验证 | 用 `agent` 密钥在 `/mcp` 上调用 `tools/list` 返回三个工具（`local` profile 里已实现的情况是两个：`sandbox_command_run` 和 `image_edit_image`，因为 `camera` target 没有后端，被跳过），不带密钥时 Gateway 回答 401；`public` 监听器上的 `/v1/models` 回答 404 |
 
 ### 3.5b Agentgateway 作为沙箱的出口代理
 
@@ -379,7 +379,7 @@ Kubernetes 1.37 超出了 OpenSandbox 1.2.1 声明的范围（最高 v1.34）[A1
 | 安装 | Python 包 `deepseek-harness-sdk==0.2.2rc2`，是演示应用的一个依赖。它会拉取 `deepseek-harness-runtime-bin==0.2.2rc2`，后者带有 Linux x64 和 arm64 的 `dsh` 运行时 [L30]。没有 chart，也没有自己的镜像 |
 | 在哪里运行 | 作为演示应用的子进程，在该应用的 Pod 里（目前只在 `local` profile 里）。SDK 以它的 SDK profile 启动 `dsh`，通过 stdio 上的 JSON-RPC 与它通信 [L16]。**每个任务一个运行时进程**，启动时带一份生成的 profile patch，任务结束时关闭，因为每个任务就是这样拿到自己的 trace 上下文的 [P3]。在验证里，启动约 1 s，运行时占 0.55 GiB [P5] |
 | 模型 | Agentgateway，`http://inference-gateway.inference.svc.cluster.local/v1`，OpenAI 兼容 [G10] |
-| 工具 | 一个 MCP server：Agentgateway 的 `/mcp` 端点，请求头里带一个静态密钥 [N15]。它后面有三个工具：舞台摄像头、沙箱、图像编辑（3.5a）。此前是：直接访问两个 MCP server。意图是：它自己不带 shell 或文件工具；SDK 的 minimal profile 包含本地执行，能否去掉未知 [L33] |
+| 工具 | 一个 MCP server：Agentgateway 的 `/mcp` 端点，请求头里带一个静态密钥 [N15]。它后面有三个工具：舞台摄像头、沙箱、图像编辑（3.5a）。已实现的是两个：摄像头工具已在 2026-11-28 取消，它的 target 仍然声明在清单里，但没有后端。此前是：直接访问两个 MCP server。意图是：它自己不带 shell 或文件工具；SDK 的 minimal profile 包含本地执行，能否去掉未知 [L33] |
 | 链路追踪 | harness 不产生 span [N44]。演示应用给每个任务的运行时一个静态的 `traceparent` 请求头，用于模型 provider 和 MCP server；网关随后把该任务的模型调用和工具调用放进该任务的 trace [P1, P2] |
 | 记忆 | PowerContext 插件，安装在 Pod 卷上的 harness home 里 [G9] |
 | 重要的设置 | 关闭向 DeepSeek 上传会话日志 [L25]；harness home 不与其他任何东西共用 |

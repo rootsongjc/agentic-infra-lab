@@ -263,6 +263,18 @@ Either would need a new owner decision.
 
 ### The three tools, all through Agentgateway
 
+**As built (the reduced demo in the Local option): two tools, three calls.** The stage
+camera tool was dropped on 2026-11-28, so the agent has `sandbox_command_run` and
+`image_edit_image`, and a job is three calls of them through the gateway: `normalize` in
+the sandbox, `edit_image`, `finish` in the sandbox
+([`apps/demo`](../apps/demo/README.md), "What a job does"). The manifests still declare
+the third target, `camera`, and its rule: it has no backend, and the gateway is set to
+skip a target it cannot reach (`failureMode: FailOpen`). It was left in on purpose.
+Taking it out is more than a change of text: it changes the gateway's backend and its
+authorisation rule, the Secret `make deploy` creates for it and what the virtual test
+renders, and none of that was re-run. The rest of this section is the design with three
+tools, as it stood.
+
 **Decided by the owner on 2026-11-27: all tool calls go through Agentgateway**
 ([`design.md`](design.md), section 10). This closes the question the first iteration left
 open, when the harness reached the OpenSandbox MCP server and the demo application
