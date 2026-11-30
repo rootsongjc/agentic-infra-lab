@@ -95,11 +95,7 @@ note = {"stub": ": the STUB, no image model. Do not present its output as an edi
         "reimagine": ": a RE-IMAGINING, not an edit. A new picture from a description of the photo; say so on stage",
         "edit": ": a real provider that edits the photo itself"}[mode]
 print(f"{'WARN' if mode == 'stub' else 'PASS':5} {'image backend':22} {r['image_backend']}{note}")
-print(f"{'PASS' if r['tracing'] else 'WARN':5} {'tracing':22} {'on' if r['tracing'] else 'off: the trace view shows the application timings instead'}")
-if r.get("audience_uploads"):
-    print(f"WARN  {'uploads':22} audience uploads are ON; the plan is presenter only")
-else:
-    print(f"PASS  {'uploads':22} presenter only")
+print(f"{'PASS' if r['tracing'] else 'WARN':5} {'tracing':22} {'on' if r['tracing'] else 'off: the timeline shows the application timings instead'}")
 if not r.get("warm", True):
     print(f"WARN  {'ready':22} starting ahead is off: a job takes about 8 s longer")
 elif r.get("prepared"):

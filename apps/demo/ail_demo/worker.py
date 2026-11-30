@@ -172,13 +172,18 @@ class Worker:
     async def _stage(self, job: Job, name: str, work) -> None:
         job.stage = name
         self.state.publish()
-        started, started_ns = time.monotonic(), telemetry.now_ns()
+        started = time.monotonic()
+        # The span exists from the start, so that the timeline of a running job can show it as under way.
+        span = {"id": telemetry.new_span_id(), "parent": job.span_id, "name": f"demo app: {name}",
+                "start_ns": telemetry.now_ns()}
+        job.open_spans[span["id"]] = span
         try:
             await work()
         finally:
             job.timings[name] = int((time.monotonic() - started) * 1000)
-            job.spans.append({"id": telemetry.new_span_id(), "parent": job.span_id, "name": f"demo app: {name}",
-                              "start_ns": started_ns, "end_ns": telemetry.now_ns()})
+            span["end_ns"] = telemetry.now_ns()
+            job.open_spans.pop(span["id"], None)
+            job.spans.append(span)
             self._send_spans(job)
 
     def _send_spans(self, job: Job) -> asyncio.Task | None:
@@ -419,6 +424,7 @@ class Worker:
         what = {"stub": " (STUB, no image model)", "reimagine": " (re-imagined from a description, not an edit)"}
         span = {"id": telemetry.new_span_id(), "parent": job.span_id, "start_ns": started_ns,
                 "name": f"image backend: {self.backend.name}" + what.get(self.backend.mode, "")}
+        job.open_spans[span["id"]] = span
         # What the label on the picture will say; finish reads it inside the sandbox.
         label = {"reimagine": "AI-generated from a description of the photo", "stub": "STUB, not an image model"}
         labelled = asyncio.create_task(box.put("/work/label.txt", label.get(self.backend.mode, "AI-edited").encode()))
@@ -441,8 +447,9 @@ class Worker:
                         raise
                     # The first provider refused the picture or failed; the second edits it, and the screen says so.
                     log.warning("job %s: %s failed (%s); %s edits instead", job.id, self.backend.name, str(exc)[:160], second.name)
-                    self._record(job, {"tool": "application", "detail": f"{self.backend.name}: {str(exc)[:120]}. "
-                                                                         f"Edited by {second.name} instead"})
+                    self._record(job, {"tool": "application", "kind": "fallback",
+                                       "detail": f"{self.backend.name}: {str(exc)[:120]}. Edited by {second.name} instead"})
+                    job.fallback = {"from": self.backend.name, "to": second.name, "reason": str(exc)[:160]}
                     job.backend = second.name
                     span["name"] = f"image backend: {second.name} (after {self.backend.name} failed)"
                     edited = await second.edit(source, full)
@@ -474,6 +481,7 @@ class Worker:
                 pass
         finally:
             span.setdefault("end_ns", telemetry.now_ns())
+            job.open_spans.pop(span["id"], None)
             job.spans.append(span)
             self._send_spans(job)
             self.state.publish()
@@ -505,7 +513,7 @@ class Worker:
             said.append(f"request {copy['n']} {what} ({copy['ms'] / 1000:.1f} s)")
         job.race = [{"n": c["n"], "outcome": "used" if c["won"] else c["outcome"], "ms": c["ms"]} for c in copies]
         if total > 1:
-            self._record(job, {"tool": "application", "detail": f"{total} identical requests sent to {self.backend.name} at once, "
+            self._record(job, {"tool": "application", "kind": "race", "detail": f"{total} identical requests sent to {self.backend.name} at once, "
                                                                  + ("the first picture is used: " if any(c["won"] for c in copies)
                                                                     else "none gave a picture: ") + "; ".join(said)})
 
@@ -532,18 +540,23 @@ class Worker:
         command = f"python3 /opt/ail/upload.py {self.settings.drill_target} {traceparent} {receiver}"
         drill = {"status": "running", "command": command, "target": self.settings.drill_target, "trace_id": trace_id,
                  "receiver": receiver, "output": None, "refused": None, "direct_blocked": None, "ms": None,
+                 "sandbox_ms": None, "command_at": None, "total_ms": None, "started_at": time.time(),
                  "denied_before": None, "denied_after": None, "receiver_before": self.state.drop_hits}
         self.state.drill = drill
         self.state.publish()
         from .sandboxes import JobSandbox
-        box, started_ns = JobSandbox(self.settings), telemetry.now_ns()
+        box, started_ns, began = JobSandbox(self.settings), telemetry.now_ns(), time.monotonic()
         try:
             drill["denied_before"] = (await self.telemetry.counters())["egress_denied"]
+            began = time.monotonic()
             sandbox_id = await box.create()
+            drill["sandbox_ms"] = int((time.monotonic() - began) * 1000)
             card = io.BytesIO()   # a generated test card, never a photo of a person
             Image.radial_gradient("L").convert("RGB").resize((640, 480)).save(card, "JPEG")
             await box.put("/work/card.jpg", card.getvalue())
             started = time.monotonic()
+            drill["command_at"] = int((started - began) * 1000)
+            self.state.publish()
             result = await gateway.call_tool(
                 self.settings.gateway_url, self.settings.mcp_operator_key, "sandbox_command_run",
                 {"sandbox_id": sandbox_id, "command": command, "connect_if_missing": True}, traceparent=traceparent)
@@ -556,6 +569,7 @@ class Worker:
             log.exception("drill failed")
             drill["status"], drill["output"] = "failed", str(exc)[:300]
         finally:
+            drill["total_ms"] = int((time.monotonic() - began) * 1000)
             await box.destroy()
             await self.telemetry.export(trace_id, [{"id": span_id, "name": "demo app: egress drill",
                                                     "start_ns": started_ns, "end_ns": telemetry.now_ns()}])

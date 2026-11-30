@@ -57,8 +57,7 @@ async def serve() -> None:
     log.info("image backend: %s, mode %s (%s)%s", backend.name, backend.mode,
              "real provider" if backend.real else "STUB, no image model",
              f"; if it refuses or fails: {backend.fallback.name}" if getattr(backend, "fallback", None) else "")
-    log.info("jobs at once: %d; audience uploads: %s; tracing: %s", settings.max_concurrent_jobs,
-             settings.audience_uploads, "on" if settings.jaeger_url else "off")
+    log.info("jobs at once: %d; tracing: %s", settings.max_concurrent_jobs, "on" if settings.jaeger_url else "off")
     servers = [uvicorn.Server(uvicorn.Config(web.build(settings, state, worker, tele), host="0.0.0.0", port=8080, log_level="warning")),
                uvicorn.Server(uvicorn.Config(tool_app(worker), host="0.0.0.0", port=8081, log_level="warning"))]
     await asyncio.gather(worker.run_forever(), *(s.serve() for s in servers))

@@ -7,23 +7,34 @@ to stop and play the recording. Bring-up itself is in [`local.md`](local.md).
 
 **Status of this page.** Everything in "What was run" was run on the Mac Mini on
 localhost. **Nothing here was run over a network path from outside the Mac**: no
-Tailscale route, no phone. Creating the route is the owner's step, listed under "What
+Tailscale route. Creating the route is the owner's step, listed under "What
 the owner has to do".
+
+**Since 2026-11-30 the show is one page on the presenter's MacBook** (owner's decisions
+after that evening's rehearsal, [`design.md`](design.md), section 10): no audience vote,
+no phone in the flow. The photo is taken in the page with the browser's camera; the
+theme, the job, the timeline and both guardrail controls are on the same page, which is
+what the big screen shows. That page was built and looked at against a stand-in for the
+stack ("What was run", last entry); **it has not yet run against the live stack, and the
+camera has not been tried with an iPhone.**
 
 ## The show, reduced
 
-| | What the room sees | What the presenter does | Observed on the Mac Mini |
+| | What the room sees, on the one page | What the presenter does, on the MacBook | Observed on the Mac Mini |
 | --- | --- | --- | --- |
-| Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook, over Tailscale | Check: about 3 s; with `--job`, 29 to 35 s with Azure (on the Mac itself) |
-| Act 1 | A clock that runs throughout, the job's steps as they happen, the room photo from about 5 s, a line counting how long the image model has worked, then the edited photo beside it | His phone: take the room photo, then "Start:" with the theme he chooses. During the wait: talk through the steps, or key `4` for the trace filling in and `2` back | **25 to 28 s from "Start" to the picture with Azure** (2026-11-29, synthetic group pictures, a sandbox and a runtime standing ready; 29 and 35 s in the two checks later that day). About 8 s more when nothing stood ready |
-| Act 3 a | Passed and rejected counters | Screen key `3`; his phone: "Send 200 taps at once" | 200 requests at once: 40 passed, 160 answered 429 |
-| Act 3 b | The command, the gateway's `403`, its counter going up, a second attempt around the proxy that gets no connection, the receiver at 0 | Phone: "Start the egress drill" | Refused at once; the attempt around the proxy gives up after 4 s; counter on screen after the next scrape, at most about 5 s |
-| Act 3 c | A waterfall of the last job | Screen key `4` (`d` shows the drill's trace, `j` the job's) | 16 rows for a job with an 18 s image step (seen against a stand-in): the image model's long bar, and the agent asking for the last step three times |
+| Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook, over Tailscale; then the page, opened with the link `make demo` prints | Check: about 3 s; with `--job`, 29 to 35 s with Azure (on the Mac itself) |
+| Act 1 | The live camera in the left picture, then the still. After Start: the clock, and the seven steps lighting up one after another, each with its component, a few words and its time; the three raced requests in the image model's step; the normalised photo from about 5 s; the timeline filling in beside it; then the edited photo beside the photo | `C` camera on, `C` again takes the picture (`C` once more retakes). `1`, `2` or `3` chooses the theme. `Enter` starts. During the wait: talk through the steps as they light up; `T` shows the timeline large, `T` or `Esc` back. `F` shows the two pictures large | **25 to 28 s from "Start" to the picture with Azure** (2026-11-29, synthetic group pictures, a sandbox and a runtime standing ready; 29 and 35 s in the two checks later that day). About 8 s more when nothing stood ready. The owner's rehearsal with real photos on the evening of 2026-11-30, on the page before this one: 19 to 26 s a job (his report) |
+| Act 3 a | Passed and rejected, counted up as the answers come in; the gateway's refusal as the page received it; a few seconds later the gateway's own count from Prometheus. In the timeline: when each of the 200 was answered | `B` | 200 requests at once: 40 passed, 160 answered 429 |
+| Act 3 b | "REFUSED · 403", what the second attempt around the proxy got, how many arrived outside (0), the gateway's counter going up. In the timeline: the drill's rows, the refused request marked, and the command with its answer | `D` | Refused at once; the attempt around the proxy gives up after 4 s; counter on the page after the next scrape, at most about 5 s |
+| Act 3 c | The timeline of the job, large: one row per hop, the slow one marked | `T`; the tabs Job, Burst and Drill choose which timeline | 16 rows for a job with an 18 s image step (seen against a stand-in, in the earlier trace view): the image model's long bar, and the agent asking for the last step three times |
 
 Cut, and said on a slide instead: audience concurrency (Act 2), the audience's vote and
-taps (owner decision, 2026-11-29: no audience phones), GPU sharing, memory.
-The stage camera is dropped: the Mac with the cluster is not in the room. The room photo
-comes from the presenter's phone, which is the camera fallback the design already had.
+taps (owner decisions: no audience phones, 2026-11-29; no vote at all, the presenter
+picks the theme, 2026-11-30), GPU sharing, memory.
+The stage camera tool is dropped: the Mac with the cluster is not in the room. The room
+photo is taken in the page, with a camera of the MacBook; an iPhone beside it is one of
+them (Continuity Camera). A file is the fallback: the page takes one from a file dialog
+(`P`) or dropped on the left picture.
 
 **The provider for the show is Azure** (owner, 2026-11-29): `gpt-image-2.5-flare` on
 his company's account. It edits the room photo itself, so the room sees itself, changed
@@ -48,32 +59,37 @@ Rehearse it with a stopwatch.
 
 | Minute | What happens | Note |
 | --- | --- | --- |
-| 0:00 | Screen key `2`. The room photo from the phone | Upload: a second or two on the Mac itself; over Tailscale not measured |
-| 0:30 | Name the theme, press "Start" | Leave a few seconds after the upload: `ready` must be true |
+| before | The page is open and says "sandbox ready"; `C`: the camera is on, the right one is chosen in the list | The camera's permission question is answered before the talk, not during it |
+| 0:00 | Turn the iPhone (or the MacBook) to the room; `C` takes the picture. It stays on the left; `C` again retakes | Nothing has left the MacBook yet: the page says "Not uploaded yet" |
+| 0:30 | Name the theme (`1`, `2`, `3`), press `Enter` | One request: the photo and the theme. Upload: a second or two on the Mac itself; over Tailscale not measured |
 | 0:30 to 1:00 | **The wait, about 18 s (17.5 to 21 s)** | See below |
-| 1:00 | The edited photo beside the room photo; the clock turns green | Read out the prompt: the agent's short sentence, and what the application added to keep the people |
-| 1:30 | Optional second theme | 15 s for a sandbox to stand ready, then another 18 to 21 s: about 40 s in all. Skip it if the first took long |
-| 2:30 | Act 3 a: key `3`, "Send 200 taps at once" | Counters update with the next scrape, up to 5 s |
-| 3:30 | Act 3 b: "Start the egress drill" | About 5 s, then up to 10 s for the counter |
-| 4:30 | Act 3 c: key `4`, the trace of the job | `d` for the drill's trace |
+| 1:00 | The edited photo beside the room photo; the clock turns green. `F` shows both large | Read out the prompt: the agent's short sentence, and what the application added to keep the people (`F` shows it whole) |
+| 1:30 | Optional second theme: another number, `Enter` (the same photo), or `C` for a new one | 15 s for a sandbox to stand ready ("sandbox ready" at the top), then another 18 to 21 s: about 40 s in all. Skip it if the first took long |
+| 2:30 | Act 3 a: `B` | The page's own count is there at once; the gateway's count follows with the next scrape, up to 5 s |
+| 3:30 | Act 3 b: `D` | About 5 s, then up to 10 s for the counter |
+| 4:30 | Act 3 c: the Job tab, `T`: the timeline of the job, large | The Drill tab for the drill's |
 | 5:30 | Done; two and a half minutes in hand | For a slow job, a refusal, or a second theme |
 
-**What to do during the wait.** The screen is not idle, and nothing on it pretends:
+**What to do during the wait.** The page is not idle, and nothing on it pretends: a step
+lights up when the application reports it, and one that has not happened stays dim.
 
-- 0 to 5 s: the steps appear one by one with their times: the sandbox that stood ready,
-  the agent calling `normalize`, the agent writing its prompt and calling the image model.
-  Say what each is: "this is the agent, a 4B model on this Mac, choosing its tool".
-- From about 5 s: the room photo is on the left, and a line counts: "image model (azure)
-  is editing the photo, beside the agent: 7.2 s so far". Under the photo: "Nothing is
-  shown until it is done." Say where the time goes: the picture is being made in a data
-  centre on the other side of the world.
+- 0 to 5 s: the steps light up left to right, each with its time: the upload, the
+  sandbox that stood ready, the agent's turn, its call of `normalize`, its prompt and
+  its call of the image tool. Say what each is: "this is the agent, a 4B model on this
+  Mac, choosing its tool; every call goes through the gateway".
+- From about 5 s: the photo as the sandbox normalised it is on the left. The image
+  model's step is lit and counts, with its three requests as three lines; the right
+  picture says "The image model is working: 7.2 s. Nothing is shown until the picture is
+  whole." Say where the time goes: the picture is being made in a data centre on the
+  other side of the world, three times at once, and the first one back is used.
 - From about 7 s the agent asks the sandbox for the last step, is told the image model is
-  still working, and asks again every 9 s; the line says so. That is the agent loop
-  itself, visible: say so.
-- **Or press `4`:** the trace view shows the running job and fills in every second: each
-  model call and tool call through the gateway as it ends, and one growing green bar,
-  "image backend: azure (still running)". Press `2` again by about 20 s on the clock, or
-  the picture arrives while the trace is up (then press `2`).
+  still working, and asks again every 9 s; the step counts the calls ("×2"). That is the
+  agent loop itself, visible: say so.
+- **Beside it the timeline fills in every second**: each model call and tool call
+  through the gateway as it ends, and the image model's bar growing. `T` shows it large
+  (and `T` or `Esc` brings the page back; the picture arrives either way). With tracing
+  off the timeline says "OWN TIMINGS" and shows when each tool call was made, not how
+  long it took.
 - The clock runs the whole time and stops at the picture.
 
 Streaming partial pictures from Azure was tried and does not help: see
@@ -82,25 +98,30 @@ Streaming partial pictures from Azure was tried and does not help: see
 ## Reaching it from the venue
 
 **Decided by the owner on 2026-11-29: Tailscale only, and the owner operates everything
-himself.** There is no public entry and there are no audience phones. Two of his devices
-at the venue reach one HTTP port on the Mac at home, over his tailnet: the MacBook's
-browser (the big screen) and his phone (room photo and presenter controls). The room
-watches.
+himself.** There is no public entry and there are no audience phones. One of his devices
+at the venue reaches one HTTP port on the Mac at home, over his tailnet: the MacBook's
+browser, with the one page that is also the big screen (owner, 2026-11-30; until then
+his phone was the second device, for the room photo and the controls). The room watches.
 
 What that means for the show:
 
-- **The theme** is chosen by the presenter (the "Start: ..." buttons), or by a vote in
-  which his phone is the only voter. The vote view stays; it is not the plan.
+- **The theme** is chosen by the presenter. There is no vote (owner, 2026-11-30): the
+  vote view, its page for phones and its counters are removed.
 - **The rate limit (Act 3 a)** cannot be exceeded by one person tapping: the limit is 20
-  requests a second. The presenter's tap view has a button, "Send 200 taps at once",
-  which sends 200 requests from his phone. The gateway treats them like any others.
+  requests a second. The page's "Send 200 at once" (`B`) sends 200 requests from the
+  MacBook's browser. The gateway treats them like any others.
+- **The camera** needs a page the browser trusts: `https://` (which `tailscale serve`
+  gives) or `http://127.0.0.1` (on the Mac Mini itself). On any other `http://` address,
+  such as the Mac Mini's address on the home network, the browser gives the page no
+  camera: the page says so and takes a file instead.
 - **Nothing from a stranger ever arrives**, so the protections listed below are not what
   the show rests on. They stay in place.
 
 What is known about the path, read without changing anything on the Mac (2026-11-28):
 
 - Tailscale is installed and running. Its network has this Mac, a MacBook (online, with
-  a direct connection at the time) and an iPhone (offline at the time). A `tailscale
+  a direct connection at the time) and an iPhone (offline at the time; no longer needed
+  in the tailnet, see "The camera"). A `tailscale
   serve` entry already exists for another service, limited to the tailnet, on port 8443.
 - The home line is China Unicom in Beijing. Whether its address is public or behind
   carrier NAT, and its uplink speed, were not measured. Tailscale needs neither a public
@@ -115,21 +136,58 @@ two devices cannot reach each other directly, Tailscale relays the traffic throu
 own servers, the nearest of which are outside mainland China; the show would still run,
 slower. Test from a phone hotspot before the day, and on the venue's Wi-Fi on arrival.
 
+### The camera
+
+The page asks the browser for a camera (`C`), shows it live in the left picture, and
+`C` again takes a still. The list above the buttons chooses among the Mac's cameras and
+is remembered. The still is scaled to 1536 px and re-encoded in the page (no EXIF, so
+no position) and is uploaded only when the job starts.
+
+**The iPhone as the camera** is Apple's Continuity Camera: the iPhone appears to the
+MacBook as one more camera, under the iPhone's name. As Apple documents it, it needs an
+iPhone XR or later with iOS 16 and a Mac with macOS 13 or later, both signed in to the
+same Apple account, with Wi-Fi and Bluetooth on, the iPhone near the Mac (or connected
+by cable), locked, and held still. **None of this was tried for this page**: the page
+was only run with Chromium's fake camera, which shows that it lists cameras, shows the
+picture, takes a still and uploads it, and what it says when the browser refuses. To
+try, by the owner, on the MacBook, in the browser of the show:
+
+1. Open the page over its `https://` tailnet address. `C`: the browser asks for the
+   camera once. Allow it. (Safari asks again on a later visit unless the site is set to
+   "Allow" under Settings, Websites, Camera; Chrome remembers.)
+2. Does the iPhone appear in the list, and does choosing it show the room? How long
+   after `C` is the picture there, and does it stay when the iPhone is turned around?
+3. Take the picture, start a job, and compare the photo "as the sandbox normalised it"
+   with the room: the right way up, wide enough, sharp enough at the back row.
+4. Retake (`C`), and take a second picture after a job, to see that the camera comes
+   back each time. The page stops the camera when a job starts.
+5. The same once more with the MacBook on the iPhone's hotspot, if that is the way out
+   at the venue: the iPhone is then the camera and the line at once.
+
+**If the camera is not there** (not allowed, not found, the iPhone does not appear):
+the left picture says which, and the way on is always the same. Take the picture with
+the iPhone's own camera, send it to the MacBook (AirDrop), and give it to the page: `P`
+for the file dialog, or drop the file on the left picture. A HEIC file is read by
+Safari and not by Chrome; a JPEG is read by both (the iPhone sends one when "Most
+Compatible" is set under Settings, Camera, Formats). The test card (the "test card" link
+beside "Photo") stands in when there is no photo at all: eight people who do not exist.
+
 ### Options not used
 
 Kept for the record; none of them is set up, and nothing in this repository creates one.
 
 | Option | Who could reach it | Why not |
 | --- | --- | --- |
-| A public URL through a tunnel (Cloudflare Tunnel, Tailscale Funnel, or frp to a server in mainland China), for audience phones | Anyone with the URL | Puts a home machine on the internet, and whether such a URL loads on mainland mobile networks was never verified. It would let the room vote and tap. If it is ever wanted: keep Tailscale for the presenter's devices, add the tunnel for audience phones only, leave uploads presenter-only, test it from a phone on mobile data, and close it when the talk ends |
+| A public URL through a tunnel (Cloudflare Tunnel, Tailscale Funnel, or frp to a server in mainland China), for audience phones | Anyone with the URL | Puts a home machine on the internet, and whether such a URL loads on mainland mobile networks was never verified. Since 2026-11-30 it would also show a stranger nothing: the application has no page for an audience any more, and everything but a health word and two counters needs the presenter token |
 | A port forward on the home router | Anyone | Publishes the home address, without TLS |
 
 What an entry would rest on, in place from the start and checked by tests or by a run:
 
 | Protection | Where | Checked |
 | --- | --- | --- |
-| Presenter controls and the big screen need a token; a wrong or missing one gets 403 | Demo application | Unit test; by hand |
-| Uploads: presenter only by default, 8 MB at most, JPEG, PNG or WebP only | Demo application | Unit test |
+| The page, its state, the pictures and every control need the presenter token; a wrong or missing one gets 403. Without it only `/healthz` and the two counting routes of Act 3 answer | Demo application | Unit test |
+| The token is taken out of the address when the page loads (into a cookie), so that it is not on the big screen | Demo application | Unit test; seen in headless Chromium |
+| Uploads: the presenter only, 8 MB at most, JPEG, PNG or WebP only; one job at a time from the page | Demo application | Unit test |
 | Tap route: 20 requests a second, burst 20, for everyone together | Gateway | Run: 40 of 200 passed |
 | New jobs: 30 a minute | Gateway | Applied; not exercised |
 | Everything else on the public listener: 100 requests a second | Gateway | Applied; not exercised |
@@ -139,9 +197,9 @@ What an entry would rest on, in place from the start and checked by tests or by 
 Not in place: any protection against a flood of connections below HTTP, and a way to
 rotate the token without a redeploy.
 
-Photo size and delay: the phone page scales the photo to 1536 px and re-encodes it, so
-an upload is a few hundred kilobytes (estimate; not measured on a phone). The result
-picture was about 200 kB. Latency over the path was not measured.
+Photo size and delay: the page scales the photo to 1536 px and re-encodes it, so
+an upload is a few hundred kilobytes (estimate; not measured with a real camera). The
+result picture was about 200 kB. Latency over the path was not measured.
 
 ## What the owner has to do
 
@@ -159,10 +217,11 @@ Nothing below was done. Each is a change to how this Mac is reached or kept runn
    `tailscale serve`. The entry is then
    `https://<this Mac's tailnet name>:8446`, for devices in the tailnet only. Do **not**
    use `tailscale funnel`: that would publish it.
-2. **The iPhone in the tailnet and online**, and the MacBook as it is.
-3. **Test from outside before 2026-12-05:** MacBook and phone on a phone hotspot, not on
+2. **The MacBook in the tailnet, and the iPhone as its camera** ("The camera": the five
+   things to try). The iPhone no longer needs to be in the tailnet.
+3. **Test from outside before 2026-12-05:** the MacBook on a phone hotspot, not on
    the home network: `hack/preshow.sh https://<tailnet name>:8446 --job`, then one full
-   Act 1 and Act 3 by hand.
+   Act 1 and Act 3 by hand, on the page, with the camera.
 4. **Power and restart:** decide whether to set the Mac to restart after a power cut
    (`sudo pmset autorestart 1`) and whether OrbStack starts at login. Without them, a
    power cut at home ends the live demo.
@@ -250,8 +309,8 @@ The day before, at home:
 - [ ] Act 1 three times, each theme, **with a real group photo**: nothing so far says how
       well real faces come through (only drawn and synthetic figures were tried). Note
       the times, and which themes keep people best.
-- [ ] The drill, and the tap from the presenter's phone.
-- [ ] Record one complete run of both screens. This is the fallback.
+- [ ] The burst (`B`) and the drill (`D`), on the page.
+- [ ] Record one complete run of the page. This is the fallback.
 
 At the venue, from the MacBook, 30 minutes before and again 5 minutes before:
 
@@ -262,12 +321,13 @@ AIL_PRESENTER_TOKEN=<token> hack/preshow.sh https://<this Mac's tailnet name>:84
 It prints one line per check and ends with `GO` or `NO-GO`: that the address is the
 tailnet's (a warning if it is not: the plan has no public entry), reachable, the model through
 the gateway, the sandbox server, the tool endpoint, the gateway counters, whether the
-image backend is real, whether tracing is on, that uploads are presenter-only, and with `--job` one stage job with a test
+image backend is real, whether tracing is on, and with `--job` one stage job with a test
 card. It needs `curl` and `python3` and nothing from this repository's `.out/`.
 
-**Starting a job.** Leave a few seconds between the photo and "Start", and between two
-jobs: a job is quick only when a sandbox and an agent runtime stand ready, which takes 5
-to 15 s after the previous job or a restart. `hack/preshow.sh` prints a `ready` line.
+**Starting a job.** Leave a few seconds between two jobs, and after a restart: a job is
+quick only when a sandbox and an agent runtime stand ready, which takes 5 to 15 s. The
+page says "sandbox ready" at the top when they do, and "sandbox warming up" until then;
+`hack/preshow.sh` prints a `ready` line.
 A job started too early still works; it takes about 8 s longer. After `hack/preshow.sh`
 or `make verify`, wait a minute before Act 1: their model check pushes the agent's prompt
 out of the model server's cache, and the application puts it back within 40 s.
@@ -280,13 +340,14 @@ out of the model server's cache, and the application puts it back within 40 s.
 | Power cut at home | Same | Item 5 above; a UPS if there is one | Recording |
 | The Mac restarted or OrbStack stopped | Not reachable, or `model`/`sandbox` FAIL | Run `preshow.sh` early enough to phone home | Recording, unless someone at home runs `make demo` (and `make bootstrap deploy` if the machine is gone: 10 minutes) |
 | The Mac under memory pressure | A job fails at "sandbox", or takes over a minute; `preshow.sh --job` takes much longer than the day before | **The risk seen most often.** Twice the stack stalled and K3s restarted, both times within minutes of a fresh deploy on a Mac that was swapping; once half the jobs failed at sandbox creation (`local.md`, "Observed"). Stop other work on the Mac; bring the stack up the day before and leave it | One retry, then recording |
-| The venue's network blocks Tailscale | Not reachable from the venue Wi-Fi, reachable from a hotspot | Test on venue Wi-Fi on arrival | The MacBook and the phone on a hotspot |
+| The venue's network blocks Tailscale | Not reachable from the venue Wi-Fi, reachable from a hotspot | Test on venue Wi-Fi on arrival | The MacBook on a hotspot |
+| The camera is not there: the browser was not allowed, or the iPhone does not appear in the list | The left picture says "The camera is not allowed", "No camera found" or "The camera did not start" | "The camera": try it in the browser of the show, the day before and on arrival | A file: take the picture with the iPhone, AirDrop it, `P` or drop it on the left picture. The MacBook's own camera is the other way |
 | Tailscale connects through a relay abroad | Reachable, but slow | Check the latency line of `preshow.sh` | Carry on if a job stays under about a minute |
-| The agent stops short | The screen says the agent was reminded of the last step, or that the application did it, or that the job failed | - | A reminder or the application's step needs nothing. A failed job: start it again once. Act 3 a and b do not need the agent |
-| Azure refuses the photo (it refused 4 of 19 test pictures, once without a visible cause) | Three identical requests go out at once: if one or two are refused or dropped, a line on the screen says so and the picture comes from the one that answered. If all three fail, with a Bailian key present: a line on the screen, "azure: refused ... Edited by dashscope instead", and the picture comes anyway. Without one: the job fails | Keep the Bailian key in `.env.local`; rehearse with a real group photo | Start again; or switch to Bailian for the show |
+| The agent stops short | A note under the pictures says the agent was reminded of the last step, or that the application ran it (that step is then amber), or the step where the job failed is red | - | A reminder or the application's step needs nothing. A failed job: start it again once. Act 3 a and b do not need the agent |
+| Azure refuses the photo (it refused 4 of 19 test pictures, once without a visible cause) | Three identical requests go out at once: if one or two are refused or dropped, their lines in the image model's step turn red, a note says so, and the picture comes from the one that answered. If all three fail, with a Bailian key present: the step says "azure failed: dashscope edits", a note says the second provider edited the photo, and the picture comes anyway. Without one: the job fails at that step | Keep the Bailian key in `.env.local`; rehearse with a real group photo | Start again; or switch to Bailian for the show |
 | The image provider is slow, or refuses a photo of people or a prompt | The job fails at "agent", or takes long | Rehearse with the real key and a real group photo; time it | Start again with another theme; then the recording of Act 1 |
 | The edit changes faces more than the room likes | - | Rehearse the themes with a real group photo and keep the ones that read well | Carry on; the point of the act is the path |
-| Tracing lost the trace | The trace view says "timings measured by the demo application" | - | Say so; it is on the screen |
+| Tracing lost the trace | The timeline says "OWN TIMINGS: timings measured by the demo application, not a trace" | - | Say so; it is on the page |
 | Nobody at home | - | Item 8 | Recording |
 
 ## When to switch to the recording
@@ -298,7 +359,8 @@ Decide by the check, not by hope. Switch, and say that it is a recording, when:
 - 5 minutes before: `preshow.sh` (without `--job`) ends with `NO-GO`.
 - During Act 1: the job has not finished after 90 seconds (with Azure a normal job is 25 to 35 s) (set this again once the
   provider's real timing is known), or has failed twice.
-- At any time: the big screen stops updating and a reload does not bring it back.
+- At any time: the page stops updating ("reconnecting" at the top) and a reload does not
+  bring it back.
 
 Act 3 a and b can still be tried live after Act 1 fell back, if the page loads: they
 need neither the agent nor the image model.
@@ -429,6 +491,28 @@ passed, 2 skipped, its job 29 s, edited by Azure; `hack/preshow.sh --job`: `GO`,
 jobs in 25 to 27 s, one of them through `hack/preshow.sh --job`, with `AIL_AZURE_IMAGE_QUALITY=medium` reaching the request, and the
 screen and the live trace photographed in the middle of a job. Not re-run then: the
 rate-limit burst and the egress drill.
+
+On 2026-11-30, in the evening, **the one page, against a stand-in and no cluster** (no
+billed request; the Mac was short of memory and the stack stayed down). The page was
+served by the application with `ail_demo/simulate.py` behind it, which is not the
+stack: a scripted worker, a stand-in for the gateway's rate limit, a simulated trace.
+In headless Chromium, at 1366x768 and at 1920x1080, 34 states each, photographed: idle;
+the camera live (Chromium's fake camera), the still, Start hovered; uploading; a step
+under way; the three requests racing; the timeline large during a job; done, with the
+application's own timings and with the simulated trace; the two pictures large; one
+request refused; the fallback to the second provider, during and after; the step the
+application ran; every request refused (the job failed at the image step, nothing after
+it shown as done); the sandbox not starting; nothing started ahead; the stub; the burst
+(21 to 23 passed of 200 against the stand-in), running and done; the drill held, leaking
+and broken; the camera refused by the browser, then a file instead, then a file that is
+not a picture; a page that is not a secure context; no token. Checked there: nothing
+off the window and no scrolling at either size; `Enter` four times and five clicks on
+Start started one job; the token was not in the address after the page loaded. The
+unit tests (41) and `make virtual-test` (224 passed, 14 skipped) passed. **Not run: the
+page against the live stack; a real camera, the iPhone included; anything over
+Tailscale; the real gateway's refusal and counters under the page's burst; a real trace
+from Jaeger in the new timeline** (its reading of Jaeger's answer is tested against a
+written example of that answer only).
 
 Not run: a photo of real people; any image provider other than Alibaba Model Studio; any path from outside the Mac, Tailscale included; a real phone; several phones; the real image
 provider; a photo of people; a full show from start to end in one go; the recorded run.

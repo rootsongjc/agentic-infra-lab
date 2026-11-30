@@ -264,7 +264,7 @@ def check_egress_metric(kube: Kube):
 
 @check("demo job (Act 1)")
 def check_demo_job(kube: Kube):
-    """One stage job through the gateway's public listener, as the presenter's phone would start it."""
+    """One stage job through the gateway's public listener, started with the presenter controls the checks use."""
     import io
 
     from PIL import Image

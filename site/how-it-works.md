@@ -11,8 +11,9 @@ way out, and the trace.
 
 There is one gateway, Agentgateway, with three listeners:
 
-- **Public.** Phones and the big screen reach the demo application's pages here. This is
-  where the rate limit sits.
+- **Public.** The demo application's page is reached here: in the design by audience
+  phones too, in the built demo by the presenter's page alone. This is where the rate
+  limit sits.
 - **Internal.** The agent's model calls and its tool calls. Tools are offered at one MCP
   endpoint, `/mcp`, behind a key, with a rule for each tool. This listener is not
   published.

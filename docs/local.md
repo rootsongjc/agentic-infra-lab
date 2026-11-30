@@ -91,11 +91,10 @@ To try it on the Mac itself, forward the gateway's public listener to localhost:
 export KUBECONFIG=.out/local/kubeconfig
 kubectl -n inference port-forward svc/inference-gateway 18088:8080
 kubectl -n demo get secret demo-app -o jsonpath='{.data.presenter-token}' | base64 -d
-# big screen:        http://127.0.0.1:18088/screen?token=<token>
-# presenter's phone: http://127.0.0.1:18088/?token=<token>
+# the presenter's page: http://127.0.0.1:18088/?token=<token>
 ```
 
-`make demo PROFILE=local` does the same after a health check and prints the URLs. It
+`make demo PROFILE=local` does the same after a health check and prints the URL. It
 reaches nothing beyond the Mac: a public entry is not set up by anything here. Running
 the show from elsewhere is in [`runbook.md`](runbook.md).
 
@@ -116,7 +115,8 @@ went, including whether the image backend was the stub.
   not been tried. `make deploy` leaves the step out, and says so, unless the image
   `powercontext-server:1.6.0-seekdb` is already in the node's containerd. So there is no
   memory, and no follow-up job.
-- **The camera tool does not exist.** The room photo is uploaded from a phone. The
+- **The camera tool does not exist.** The room photo is taken in the presenter's page,
+  with the browser's camera. The
   gateway's `camera` tool target has no backend and is skipped.
 - **No entry from outside the Mac**, and nothing was run over one. The plan is Tailscale
   only, set up by the owner ([`runbook.md`](runbook.md)).

@@ -29,7 +29,7 @@ class Theme:
 # `instruction` is what the agent is given and writes its prompt from: short, because
 # every word it writes takes time on stage. `detail` is what the application adds to the
 # agent's prompt for this theme, and imaging.KEEP_PEOPLE is added to every prompt: what
-# must not change does not depend on the small model's wording. The screen shows both parts.
+# must not change does not depend on the small model's wording. The page shows both parts.
 THEMES = (
     Theme("fly", "Flying", "make everyone float in the air above their seats",
           "Every person hovers in mid-air with both feet clearly off the floor, at different heights, in the same room."),
@@ -82,13 +82,11 @@ class Settings:
     # Set only when tracing is on (the optional ConfigMap `tracing-env`): where to read traces and send spans.
     jaeger_url: str = os.environ.get("AIL_JAEGER_URL", "").rstrip("/")
     otlp_url: str = os.environ.get("AIL_OTLP_URL", "").rstrip("/")
-    tap_limit: str = os.environ.get("AIL_TAP_LIMIT", "20 requests a second for the whole room, burst 20")
+    tap_limit: str = os.environ.get("AIL_TAP_LIMIT", "20 requests a second, burst 20")
     drill_target: str = os.environ.get("AIL_DRILL_TARGET", "http://photo-drop.example.invalid/upload")
-    audience_uploads: bool = os.environ.get("AIL_AUDIENCE_UPLOADS", "off") == "on"
     data_dir: Path = Path(os.environ.get("AIL_DATA_DIR", "/data"))
     max_concurrent_jobs: int = int(os.environ.get("AIL_MAX_CONCURRENT_JOBS", "1"))
     max_queue_length: int = int(os.environ.get("AIL_MAX_QUEUE_LENGTH", "30"))
-    max_jobs_per_session: int = int(os.environ.get("AIL_MAX_JOBS_PER_SESSION", "5"))
     max_upload_bytes: int = int(os.environ.get("AIL_MAX_UPLOAD_BYTES", str(8 * 1024 * 1024)))
     # on: the next job's sandbox and harness runtime are started ahead, one of each per job slot.
     warm: bool = (os.environ.get("AIL_WARM") or "on") == "on"

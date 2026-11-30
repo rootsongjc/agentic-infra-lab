@@ -1,22 +1,27 @@
-"""HTTP and WebSocket surface: the phone page, the big-screen page, the API.
+"""HTTP and WebSocket surface: the presenter's console (one page) and its API.
 
 Port 8080 is what the gateway's public listener routes to. The `edit_image` MCP tool is
 a second application on port 8081, which no public route points at (see main.py).
 
-Presenter controls need the presenter token (query parameter once, then a cookie).
-Everything else is open to whoever reaches the public listener, and is limited: by the
-gateway's rate limits, by the upload cap, and by the queue's own limits.
+The application has one user, the presenter. The page, the state, the pictures and every
+control need the presenter token (query parameter once, then a cookie; the page is then
+reloaded without the token, so that it is not in the address bar on the big screen).
+Three paths answer without it, and none of them gives anything out:
+  /healthz    for the checks: which image backend runs;
+  /api/tap    Act 3 (a): counts a request and does nothing else. The gateway limits it;
+  /api/drop   Act 3 (b): the drill's receiving end, which a sandbox would reach if the
+              guardrail failed. It counts and does nothing else.
 """
 from __future__ import annotations
 
 import asyncio
 import hmac
-import secrets
+import time
 from pathlib import Path
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -25,37 +30,42 @@ from .config import Settings
 from .state import QueueFull, State
 
 STATIC = Path(__file__).parent / "static"
-VIEWS = ("vote", "stage", "guardrails", "trace")
 MAGIC = (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"RIFF")  # JPEG, PNG, WebP
+# The page loads nothing from anywhere else, and the browser is told to hold it to that.
+PAGE_HEADERS = {
+    "content-security-policy": "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; "
+                               "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    "permissions-policy": "camera=(self), microphone=(), geolocation=()",
+    "referrer-policy": "no-referrer", "cache-control": "no-store", "x-content-type-options": "nosniff"}
+NO_TOKEN = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Agentic Infra Lab demo</title>
+<link rel="stylesheet" href="/static/console.css">
+<body><div class="locked"><div><h1>This page is the presenter's.</h1>
+<p>Open it with the link that <code>make demo PROFILE=local</code> prints: it carries the presenter token.
+There is no audience page.</p></div></div></body></html>"""
+TOOL_CALLS = ("sandbox_command_run", "image_edit_image")
 
 
 def error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
 
-def build(settings: Settings, state: State, worker=None, telemetry=None) -> Starlette:
+def build(settings: Settings, state: State, worker=None, telemetry=None, extra_routes=()) -> Starlette:
     tasks: set[asyncio.Task] = set()   # keeps background work referenced until it ends
-
-    def session_of(request: Request) -> tuple[str, bool]:
-        existing = request.cookies.get("ail_session")
-        return (existing, False) if existing else (secrets.token_urlsafe(16), True)
+    drilling: set[asyncio.Task] = set()   # the drill that is under way, if one is
 
     def is_presenter(request: Request | WebSocket) -> bool:
         offered = request.query_params.get("token") or request.cookies.get("ail_presenter") or ""
         return hmac.compare_digest(offered.encode(), settings.presenter_token.encode())
 
-    def with_cookies(request: Request, response: Response) -> Response:
-        # Behind a TLS-terminating entry the request arrives as plain HTTP with this header.
-        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-        session, new = session_of(request)
-        if new:
-            response.set_cookie("ail_session", session, httponly=True, samesite="lax", max_age=86400, secure=secure)
+    def with_cookie(request: Request, response: Response) -> Response:
         if request.query_params.get("token") and is_presenter(request):
+            # Behind a TLS-terminating entry the request arrives as plain HTTP with this header.
+            secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
             response.set_cookie("ail_presenter", settings.presenter_token, httponly=True, samesite="strict",
                                 max_age=86400, secure=secure)
         return response
 
-    async def read_photo(request: Request) -> bytes | JSONResponse:
+    async def read_photo(request: Request) -> tuple[bytes, dict] | JSONResponse:
         declared = int(request.headers.get("content-length") or 0)
         if declared > settings.max_upload_bytes:
             return error(413, "the photo is too large")
@@ -68,47 +78,29 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
             return error(413, "the photo is too large")
         if not data.startswith(MAGIC):
             return error(415, "not a JPEG, PNG or WebP image")
-        request.state.form = form
-        return data
+        return data, {key: value for key, value in form.items() if isinstance(value, str)}
 
-    async def phone(request: Request) -> Response:
-        return with_cookies(request, FileResponse(STATIC / "phone.html"))
-
-    async def screen(request: Request) -> Response:
+    async def console(request: Request) -> Response:
         if not is_presenter(request):
-            return error(403, "the big screen needs the presenter token")
-        return with_cookies(request, FileResponse(STATIC / "screen.html"))
+            return HTMLResponse(NO_TOKEN, status_code=403, headers=PAGE_HEADERS)
+        if request.query_params.get("token") or request.url.path != "/":
+            # The token goes into a cookie and out of the address: the page is on the big screen.
+            return with_cookie(request, RedirectResponse("/", status_code=303, headers={"cache-control": "no-store"}))
+        return FileResponse(STATIC / "console.html", headers=PAGE_HEADERS)
 
     async def healthz(_: Request) -> Response:
         return JSONResponse({"ok": True, "image_backend": state.backend_name, "image_backend_real": state.backend_real,
                              "image_backend_mode": state.backend_mode})
 
     async def get_state(request: Request) -> Response:
-        return JSONResponse({**state.snapshot(), "presenter": is_presenter(request),
-                             "audience_uploads": settings.audience_uploads})
-
-    async def vote(request: Request) -> Response:
-        session, _ = session_of(request)
-        body = await request.json()
-        state.cast(session, str(body.get("theme", "")))
-        state.publish()
-        return with_cookies(request, Response(status_code=204))
+        if not is_presenter(request):
+            return error(403, "presenter only")
+        return with_cookie(request, JSONResponse(state.snapshot()))
 
     async def tap(_: Request) -> Response:
         """Act 3 (a): counts and does nothing else. The gateway limits this route."""
         state.taps += 1
         return Response(status_code=204)
-
-    async def tap_report(request: Request) -> Response:
-        """A phone reports how many of its taps the gateway answered with 429."""
-        session, _ = session_of(request)
-        try:
-            rejected = int((await request.json()).get("rejected", 0))
-        except (ValueError, TypeError):
-            return error(400, "rejected must be a number")
-        state.phone_rejected[session] = max(0, min(rejected, 100_000))
-        state.publish()
-        return with_cookies(request, Response(status_code=204))
 
     async def drop(_: Request) -> Response:
         """The drill's receiving end. Nothing should ever arrive: if this counts, the guardrail failed."""
@@ -120,36 +112,76 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
         if not is_presenter(request):
             return error(403, "presenter only")
         counters = await telemetry.counters() if telemetry else {}
-        return JSONResponse({"source": "Prometheus, scraped from the gateway every 5 s", **counters})
+        return JSONResponse({"source": "Prometheus, scraped from the gateway every 5 s", "taps": state.taps, **counters})
 
     async def trace(request: Request) -> Response:
-        """One trace as rows for the waterfall; without Jaeger, the job's own stage timings, labelled."""
+        """One trace as rows for the timeline: of a job, or of the egress drill. From Jaeger
+        when tracing is on and the trace is there; otherwise the application's own timings,
+        and the answer says which."""
         if not is_presenter(request):
             return error(403, "presenter only")
+        from .telemetry import now_ns, own_rows, simplify, timeline
         trace_id = request.path_params["trace"]
         job = next((j for j in state.jobs.values() if j.trace_id == trace_id), None)
-        running = job is not None and job.status == "running"
-        rows = await telemetry.trace(trace_id, job.started_ns // 1_000_000 if running else None) if telemetry else None
-        if rows:
-            from .telemetry import now_ns, simplify
-            rows = simplify(rows)
-            if running and job.edit_started_ns and "image_model" not in job.timings:
-                # The image model's span is sent when it ends. Until then it is shown as what it is: still running.
-                start = (job.edit_started_ns - job.started_ns) / 1e6
-                rows.append({"service": "demo-app", "name": f"image backend: {job.backend} (still running" + (f", {job.raced} requests at once)" if job.raced > 1 else ")"), "id": "live",
-                             "parent": None, "start": start, "ms": (now_ns() - job.edit_started_ns) / 1e6, "status": ""})
-                rows.sort(key=lambda r: (r["start"], -r["ms"]))
-            return JSONResponse({"source": "trace", "rows": rows, "spans": len(rows), "running": running})
-        if job is None:
+        drill = state.drill if state.drill and state.drill.get("trace_id") == trace_id else None
+        if job is None and drill is None:
             return error(404, "no such trace")
-        offset, fallback = 0, []
-        for stage in ("sandbox", "agent", "collect"):
-            if stage in job.timings:
-                fallback.append({"service": "demo-app", "name": stage, "start": offset, "ms": job.timings[stage],
-                                 "status": "", "id": stage, "parent": None})
-                offset += job.timings[stage]
-        why = "tracing is off" if not (telemetry and settings.jaeger_url) else "the trace is not in Jaeger (yet)"
-        return JSONResponse({"source": f"timings measured by the demo application, not a trace ({why})", "rows": fallback})
+        tracing = bool(telemetry and settings.jaeger_url)
+        why = "the trace is not in Jaeger (yet)" if tracing else "tracing is off"
+        own = f"timings measured by the demo application, not a trace ({why})"
+        if job is not None:
+            # A job is under way until its own span has ended: the picture is shown before that.
+            started = bool(job.started_ns)
+            running = started and not any(span["id"] == job.span_id for span in job.spans)
+            calls = [(step.get("at"), step.get("detail", "")) for step in job.steps if step.get("tool") in TOOL_CALLS]
+            waiting = own_rows([], job.started_ns, now_ns(), list(job.open_spans.values())) if running else []
+            if running:   # the job's own span is sent when the job ends; until then it runs to now
+                waiting.append({"service": "demo-app", "name": "demo app: job", "id": job.span_id, "parent": None,
+                                "start": 0.0, "ms": (now_ns() - job.started_ns) / 1e6, "status": "", "outcome": "", "live": True})
+            raw = await telemetry.trace(trace_id, job.started_ns // 1_000_000 if running else None) if telemetry and started else None
+            if raw:
+                rows = simplify(raw)
+                known = {row["id"] for row in rows}
+                rows += [row for row in waiting if row["id"] not in known]
+                source = "trace"
+            else:
+                # The same spans the application would send to Jaeger, and each tool call the
+                # harness reported: when it was made. How long it took is not known here.
+                rows = (own_rows(job.spans, job.started_ns, now_ns()) if started else []) + waiting
+                rows += [{"service": "harness", "name": f"tool call: {step['tool']}", "id": f"step-{n}", "parent": None,
+                          "start": float(step["at"]), "ms": 0.0, "status": "", "outcome": "", "instant": True}
+                         for n, step in enumerate(job.steps) if step.get("tool") in TOOL_CALLS and step.get("at") is not None]
+                calls = [call for call in calls if call[0] is not None]
+                source = "application"
+        else:
+            running = drill["status"] == "running"
+            calls = [(None, "the upload")]
+            raw = await telemetry.trace(trace_id) if telemetry else None
+            if raw:
+                rows, source = simplify(raw), "trace"
+            else:
+                elapsed = (time.time() - drill["started_at"]) * 1000 if running else drill.get("total_ms") or 0
+                rows = [{"service": "demo-app", "name": "demo app: egress drill", "id": "drill", "parent": None,
+                         "start": 0.0, "ms": float(elapsed), "status": "", "outcome": "", "live": running}]
+                at, creating = drill.get("command_at"), drill.get("sandbox_ms")
+                rows.append({"service": "demo-app", "name": "OpenSandbox: a sandbox for the drill", "id": "drill-sandbox",
+                             "parent": "drill", "start": 0.0, "ms": float(creating if creating is not None else elapsed),
+                             "status": "", "outcome": "", "live": creating is None and running})
+                if at is not None:
+                    took = drill.get("ms")
+                    rows.append({"service": "agentgateway", "name": "tool call: sandbox_command_run", "id": "drill-call",
+                                 "parent": "drill", "start": float(at), "ms": float(took if took is not None else elapsed - at),
+                                 "status": "200" if took is not None else "", "outcome": "", "live": took is None and running})
+                    if drill.get("refused"):
+                        host = drill["target"].split("//", 1)[-1].split("/", 1)[0]
+                        rows.append({"service": "agentgateway", "name": f"egress refused: {host}", "id": "drill-refused",
+                                     "parent": "drill-call", "start": float(at), "ms": 0.0, "status": "403", "outcome": "",
+                                     "instant": True})
+                source = "application"
+        rows = timeline(rows, calls)
+        return JSONResponse({"source": source, "note": getattr(telemetry, "source_note", "Jaeger, through the demo application") if source == "trace" else own,
+                             "rows": rows, "running": running, "spans": len(rows),
+                             "total_ms": max((row["start"] + row["ms"] for row in rows), default=0)})
 
     async def preflight(request: Request) -> Response:
         """The pre-show check: what the presenter needs to know from far away, in one answer."""
@@ -201,34 +233,42 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
             "image_backend_mode": state.backend_mode,
             "tracing": bool(settings.jaeger_url), "busy": bool(state.running()),
             "prepared": state.prepared, "warm": settings.warm,
-            "audience_uploads": settings.audience_uploads,
             "last_job": {"status": last.status, "error": last.error, "timings": last.timings} if last else None})
 
     async def create_job(request: Request) -> Response:
-        presenter = is_presenter(request)
-        if not presenter and not settings.audience_uploads:
-            return error(403, "uploads are for the presenter in this show")
-        photo = await read_photo(request)
-        if isinstance(photo, JSONResponse):
-            return photo
-        form = request.state.form
-        theme = settings.theme(str(form.get("theme", "")))
-        instruction = theme.instruction if theme else str(form.get("instruction", "")).strip()[:300]
-        if not instruction:
-            return error(400, "choose a theme or type an instruction")
+        """The console's Start: the photo and the theme in one request. One job at a time:
+        a second Start while a job waits or runs is refused, whatever sent it."""
+        if not is_presenter(request):
+            return error(403, "presenter only")
+        if state.waiting():
+            return error(409, "a job is running: one at a time")
+        began = time.monotonic()
+        read = await read_photo(request)
+        if isinstance(read, JSONResponse):
+            return read
+        photo, fields = read
+        theme = settings.theme(fields.get("theme", ""))
+        if theme is None:
+            return error(400, "choose a theme")
+        if state.waiting():   # another request got in while this one was being read
+            return error(409, "a job is running: one at a time")
         try:
-            job = state.submit(session_of(request)[0], instruction, theme.id if theme else None, photo, presenter)
+            job = state.submit(theme.instruction, theme.id, photo, origin="page")
         except QueueFull as exc:
             return error(429, str(exc))
-        state.view = "stage"
+        job.upload_ms = int((time.monotonic() - began) * 1000)
         state.publish()
-        return with_cookies(request, JSONResponse({"id": job.id}, status_code=202))
+        return JSONResponse({"id": job.id}, status_code=202)
 
     async def get_job(request: Request) -> Response:
+        if not is_presenter(request):
+            return error(403, "presenter only")
         job = state.jobs.get(request.path_params["job"])
         return JSONResponse(job.public()) if job else error(404, "no such job")
 
     async def image(request: Request) -> Response:
+        if not is_presenter(request):
+            return error(403, "presenter only")
         stem = request.path_params["name"].removesuffix(".jpg")
         source = stem.endswith("-source")          # the normalised photo, shown beside the result
         job = state.jobs.get(stem.removesuffix("-source"))
@@ -243,45 +283,36 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
             return error(403, "presenter only")
         action = request.path_params["action"]
         if action == "photo":
-            photo = await read_photo(request)
-            if isinstance(photo, JSONResponse):
-                return photo
-            state.stage_photo = photo
+            read = await read_photo(request)
+            if isinstance(read, JSONResponse):
+                return read
+            state.stage_photo = read[0]
         elif action == "testcard":
             # For the checks: a synthetic group picture (nobody real) becomes the stage photo.
             from . import testcard
             state.stage_photo = testcard.draw()
-        elif action == "vote-open":
-            state.votes.clear(); state.first_reached.clear()
-            state.winner, state.vote_open, state.view = None, True, "vote"
-        elif action == "vote-close":
-            state.vote_open, state.winner = False, state.decide()
         elif action == "start":
+            # For the checks (hack/preshow.sh --job, make verify): a job from the photo set before.
             body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
-            theme = settings.theme(str(body.get("theme") or state.winner or ""))
+            theme = settings.theme(str(body.get("theme") or ""))
             if state.stage_photo is None or theme is None:
-                return error(409, "needs the room photo and a theme (close the vote, or pass one)")
+                return error(409, "needs a photo (control/photo or control/testcard) and a theme")
             try:
-                state.submit(session_of(request)[0], theme.instruction, theme.id, state.stage_photo, True)
+                state.submit(theme.instruction, theme.id, state.stage_photo)
             except QueueFull as exc:
                 return error(429, str(exc))
-            state.view = "stage"
         elif action == "drill":
             if worker is None:
                 return error(503, "no worker")
-            if state.drill and state.drill["status"] == "running":
+            # The task itself is looked at, not what it has written yet: a second press
+            # that arrives before the drill has said it is running must not start another.
+            if drilling or (state.drill and state.drill["status"] == "running"):
                 return error(409, "a drill is running")
             task = asyncio.create_task(worker.drill())
             tasks.add(task)
+            drilling.add(task)
             task.add_done_callback(tasks.discard)
-            state.view = "guardrails"
-        elif action == "taps-reset":
-            state.taps, state.phone_rejected = 0, {}
-        elif action == "view":
-            view = (await request.json()).get("view")
-            if view not in VIEWS:
-                return error(400, f"view must be one of {', '.join(VIEWS)}")
-            state.view = view
+            task.add_done_callback(drilling.discard)
         elif action == "purge":
             for job in list(state.jobs.values()):
                 if job.status in ("done", "failed"):
@@ -292,9 +323,12 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
         else:
             return error(404, "no such control")
         state.publish()
-        return with_cookies(request, JSONResponse(state.snapshot()))
+        return JSONResponse(state.snapshot())
 
     async def socket(websocket: WebSocket) -> None:
+        if not is_presenter(websocket):
+            await websocket.close(code=4403)
+            return
         await websocket.accept()
         inbox: asyncio.Queue[str] = asyncio.Queue(maxsize=1)
         state.clients.add(inbox)
@@ -308,12 +342,12 @@ def build(settings: Settings, state: State, worker=None, telemetry=None) -> Star
             state.clients.discard(inbox)
 
     return Starlette(routes=[
-        Route("/", phone), Route("/screen", screen), Route("/healthz", healthz),
-        Route("/api/state", get_state), Route("/api/vote", vote, methods=["POST"]),
+        Route("/", console), Route("/screen", console), Route("/healthz", healthz),
+        Route("/api/state", get_state),
         Route("/api/tap", tap, methods=["POST"]), Route("/api/jobs", create_job, methods=["POST"]),
-        Route("/api/tap-report", tap_report, methods=["POST"]), Route("/api/drop", drop, methods=["POST", "PUT"]),
+        Route("/api/drop", drop, methods=["POST", "PUT"]),
         Route("/api/guardrails", guardrails), Route("/api/trace/{trace}", trace), Route("/api/preflight", preflight),
         Route("/api/jobs/{job}", get_job), Route("/api/images/{name}", image),
-        Route("/api/control/{action}", control, methods=["POST"]),
+        Route("/api/control/{action}", control, methods=["POST"]), *extra_routes,
         WebSocketRoute("/ws", socket), Mount("/static", StaticFiles(directory=STATIC)),
     ])

@@ -1,17 +1,19 @@
 ---
 title: apps/demo
-source_hash: 78c98ca5514d797d
+source_hash: 8038d58c57505e6c
 ---
 
-演示应用：手机页面、大屏页面、任务队列和 agent 循环。它是设计允许的两段自有代码之一（[`../../docs/demo.md`](../../docs/demo.md) 第 6 节）。这里是为 Local 方案做的精简版演示：第一幕（合影）和第三幕（限流、被拦下的出站请求、一个请求的 trace）。怎样把它作为一场演示来运行：见 [`../../docs/runbook.md`](../../docs/runbook.md)。
+演示应用：主讲人的页面、任务队列和 agent 循环。它是设计允许的两段自有代码之一（[`../../docs/demo.md`](../../docs/demo.md) 第 6 节）。这里是为 Local 方案做的精简版演示：第一幕（合影）和第三幕（限流、被拦下的出站请求、一个请求的 trace）。怎样把它作为一场演示来运行：见 [`../../docs/runbook.md`](../../docs/runbook.md)。
+
+自 2026-11-30 起，它只有**一个页面、一个用户**（负责人的决定，[`../../docs/design.md`](../../docs/design.md) 第 10 节）：主讲人的控制台，开在他的 MacBook 上，投到大屏上的也是它。没有观众投票，也没有给手机用的页面。这个页面是什么、由什么驱动，见下面的 "页面"。
 
 ## 一个任务做什么
 
-![已实现的第一幕：主持人的手机、Agentgateway、演示应用与 harness、Mac 上的模型、沙箱、同时发出三个请求并带后备的图像服务商、大屏](../../docs/assets/diagrams/demo-act1-zh.svg)
+![已实现的第一幕：主持人的页面、Agentgateway、演示应用与 harness、Mac 上的模型、沙箱、同时发出三个请求并带后备的图像服务商，以及投在大屏上的同一个页面](../../docs/assets/diagrams/demo-act1-zh.svg)
 
 *一个任务，编号与下面的列表一致。虚线框在设计里有，但尚未实现。*
 
-1. 主讲人的手机上传会场照片，并带着一个主题（由投票选出，或直接指定）启动任务。两者都经过 Agentgateway 的公开监听器。
+1. 主讲人的页面用浏览器的摄像头拍下会场照片；按下 Start 时，把照片和他选的主题一起发出：一个请求，经过 Agentgateway 的公开监听器。
 2. 任务取用已经备好的沙箱（OpenSandbox SDK，gVisor，以网关的 egress 监听器作为 HTTP 代理），把照片放进去。一个沙箱只服务一个任务，之后就删除；它只是在任务之前提前启动。
 3. 任务取用已经备好的 DeepSeek Harness 运行时，它通过 SDK 启动，带一份生成的 profile patch（[`ail_demo/agent.py`](ail_demo/agent.py)）：模型 provider 和唯一的 MCP server 都是 Agentgateway，各自带着该任务的 `traceparent`；harness 自带的工具（shell、文件、web、subagent）都关掉，所以 agent 手里正好只有网关 `/mcp` 端点提供的那些；会话日志上传和遥测都关闭。一个运行时只服务一个任务。它的 trace id 在启动时选定，取用这个运行时的任务沿用这个 trace id。
 4. agent 使用 Qwen3-4B，经网关发起三次工具调用，每轮模型调用一次：沙箱里的 `normalize`（上传的文件第一次被解码的地方）、带着它根据主题说明写出的提示词的 `edit_image`、沙箱里的 `finish`（加标签）。`edit_image` 立即应答，编辑在 agent 发起第三次调用的同时继续进行；`finish` 在沙箱里等编辑后的图片。
@@ -78,25 +80,46 @@ source_hash: 78c98ca5514d797d
 
 用真正的 agent 时，每再省一秒要付出什么：编辑之前的两轮模型调用是 4.5 s。快一倍的模型（Qwen3-1.7B）也许能省约 1.5 s，风险是工具调用变差；没有试。图像提供方的 3 s，没有找到更省的设置；0.26 兆像素是文档写明的最小值，没有试。
 
-### 大屏上
+### 页面
 
-用 Azure 时，全场要等约 18 s（17.5 到 21 s），屏幕如实展示这段等待。
+只有一个页面，由应用以三个普通文件提供（[`ail_demo/static/`](ail_demo/static/)：`console.html`、`console.css`、`console.js`）：没有构建步骤，没有框架，不从别处加载任何东西，并用 `Content-Security-Policy` 让浏览器守住这一点。它是为投影设计的：所有尺寸都跟随窗口，所以在 1366x768 和 1920x1080 下是同一幅画面；深色主题，正文对比度不低于 9:1，除了尚未发生的步骤（故意调暗）之外，没有低于 6:1 的文字。
 
-一个时钟从 "Start" 开始走，出图时变绿（"25.4 s to the picture"）；它跟随应用自己的计时，所以任务进行到一半才打开的页面也是对的。每个步骤在开始时出现，带着它的用时；沙箱那一行会写明沙箱是提前备好的，以及启动它花了多少时间。agent 调用图像工具时（大约在第 5.5 s）照片就出现，所以在编辑进行期间，全场能看到自己。从这时起，有一行在计数图像模型已经工作了多久（"12.6 s so far"），照片下方写明在完成之前不会显示任何东西。agent 对最后一步的重复调用合并成一行："finish (the image model was still working; asked again at 15.9 s, 24.9 s)"。
+| 部分 | 显示什么 | 由什么驱动 |
+| --- | --- | --- |
+| 顶部 | 运行的是哪个图像后端、是否有沙箱备好、链路追踪是否开启、页面是否连着；任务的时钟 | 应用的状态，经一条 WebSocket 推送（断开时每 2 s 用普通 HTTP 取一次）。时钟跟随应用自己对任务已运行时间的计数 |
+| 流水线 | 按任务先后排列的七个步骤：上传照片、沙箱、agent 经网关发起的三次工具调用（检查照片、写提示词、给图片加标注）、图像模型（每个竞速请求一行）、结果。每个步骤都有它的组件、一句话说明和用时 | [`ail_demo/pipeline.py`](ail_demo/pipeline.py)，它读的是任务自己的记录：worker 所在的阶段、harness 报告的工具调用、编辑何时开始、每个请求的结果、最后一步由谁执行。只有记录表明某一步发生了，它才是 `done`。进行中的步骤上跳动的秒数是页面按任务时钟算的 |
+| 照片与结果 | 左边：实时摄像头画面，然后是定格的照片，再然后是沙箱规范化之后的照片。右边：编辑后的照片。下面是用大白话写的说明：竞速以及谁赢了、一次拒绝、退到第二提供方、由应用代替 agent 执行的步骤、一次提醒、桩；还有 agent 写的提示词和应用追加的内容 | 同一份记录（`pipeline.py` 里的 `notes`） |
+| 时间线 | 每一跳一行，共用一条时间轴：组件、一句直白的标签、一根条。在另一个调用内部发起的调用会缩进；最慢的一跳有标记，其内部被采用的那个请求以及它的时间花在哪里也有标记；被网关拒绝（403）或限流（429）的请求、被提供方拒绝的图像请求都有标记。三个标签页：任务、突发、演练。任务运行期间它会逐步填满 | `/api/trace/<id>`，运行期间每秒查询一次。开启链路追踪且 trace 已经在时，**来自 Jaeger**（标为 TRACE）：网关为每次模型调用和工具调用产生的 span，加上应用自己的 span。**否则是应用自己的计时**（标为 OWN TIMINGS）：它自己的 span，以及每次工具调用在 harness 报告它的那一刻的一个标记，因为一次工具调用花了多久只有网关知道。突发那一页的行是页面自己测得的每个应答的到达时间，并且写明了这一点 |
+| 控件 | 1 照片，2 主题和 Start，3 突发，4 出站演练，各自的结果就显示在原地 | 后两项见 "第三幕" |
 
-trace 视图（按键 `4`）在任务进行中也可用：应用在每个 span 结束时把它发出去，网关的 span 在它的调用结束时到达，图像模型的 span 在到达之前画成 "still running"。任务运行期间，每秒查询一次。
+页面拿到的内容不由页面做动画或计时：同一个任务看两次，画面相同。网关的 span 全都直接挂在任务之下（harness 把任务的 span 作为每次调用的父上下文发出去），所以时间线把每个 span 放在它开始时所处的应用阶段之下；这是按时间做的归组，不是在说谁调用了谁。
 
-这些都不会让等待变短。主讲人可以拿这段时间做什么，见 [`../../docs/runbook.md`](../../docs/runbook.md) 的 "The eight minutes"。
+按键都写在按钮上：`C` 打开摄像头、拍照、重拍；`P` 选一个文件；`1` `2` `3` 选主题；`Enter` 开始；`B` 突发；`D` 演练；`F` 放大两张图片；`T` 放大时间线并显示所有行；`Esc` 关闭放大。按住不放不会重复触发；用鼠标点过按钮之后，键盘焦点会还给页面，所以 `Enter` 永远表示 Start。
+
+每个控件都有反馈：悬停、按下（按快捷键时也一样）、聚焦、选中、忙碌和禁用，各有不同的样子；每组控件旁边有一行字，说明它在等什么或者出了什么问题。**Start 不可能发出两次**：从按下到任务结束，按钮一直是忙碌状态；只要有任务在排队或运行，应用就拒绝第二个任务（`409`），不管它是谁发的。演练在运行期间也以同样的方式被拒绝。
+
+**摄像头**。页面向浏览器申请摄像头（`getUserMedia`），列出可用的摄像头并记住选择，实时显示画面，然后定格一张照片：缩放到 1536 px 并重新编码（没有 EXIF），只在按下 Start 时上传。在 Mac 上，附近的 iPhone 也是摄像头之一（连续互通相机）。浏览器只在安全上下文里把摄像头交给页面：`https://`（演示时由 `tailscale serve` 提供），或 `http://127.0.0.1`（在 Mac Mini 本机上）。在其他地方（比如通过普通 HTTP 访问 Mac Mini 在局域网里的地址）没有摄像头：页面会说明这一点，改为接收文件，可以从对话框里选，也可以拖到左边的图片上。浏览器拒绝授权或者找不到摄像头时，也是同样的处理。试过的：Chromium 的假摄像头（列表、实时画面、定格、上传）、被拒绝的授权、非安全上下文的页面。**没有试过：真实的摄像头，以及 iPhone**；该试什么写在 [`../../docs/runbook.md`](../../docs/runbook.md) 的 "The camera" 里。
+
+**不用集群也能看这个页面。**
+
+```sh
+pip install -r requirements-test.txt uvicorn websockets
+python -m ail_demo.simulate        # prints http://127.0.0.1:8090/?token=...
+```
+
+[`ail_demo/simulate.py`](ail_demo/simulate.py) 顶替页面背后的一切：没有网关，没有模型，没有 agent，没有沙箱，没有图像提供方。一个照脚本走的 worker 通过真实 worker 自己的方法填写同一份任务记录，等待时间按彩排的情况设定，所以每一种状态都能看到：每个步骤、竞速、一次拒绝、退到第二提供方、由应用执行的步骤、两种失败、冷启动、桩；对着一个顶替网关限流的替身发突发；演练被拦住、漏出去和自身出错三种情况；有或没有（模拟的）trace。只要它在运行，页面就一直写着 SIMULATION，结果图片是桩生成的，图上自带标注。它只监听 127.0.0.1，应用自己绝不会启动它。
+
+这些都不会让等待变短：用 Azure 时，全场要等约 18 s（17.5 到 21 s）。主讲人可以拿这段时间做什么，见 [`../../docs/runbook.md`](../../docs/runbook.md) 的 "The eight minutes"。
 
 ## 第三幕
 
 ![已实现的第三幕：网关的限流、沙箱被拦截的出站请求，以及一个任务的 trace](../../docs/assets/diagrams/demo-act3-zh.svg)
 
-*第三幕的三个部分，以及大屏为每一部分读取的内容。*
+*第三幕的三个部分，以及页面为每一部分读取的内容。*
 
-- **限流**。`/api/tap` 只计数，别的什么都不做；网关对这条路由限流。屏幕显示网关自己的计数器（经 Prometheus 读取：通过的，以及以 429 拒绝的），旁边是到达应用的数量和手机自己数到的数量。
-- **被拦下的出站请求**。由主讲人启动的一次演练：应用创建一个沙箱，放进一张生成的测试卡，然后用 `operator` 密钥，经网关的工具端点发起两次上传尝试，就像一个被诱骗的 agent 会做的那样：一次经代理发往外部主机名，网关必须拒绝；一次绕过代理直接发往应用自己的接收端（`/api/drop`），`NetworkPolicy` 必须拦住。屏幕显示命令、工具结果里带回的应答、网关上被拒绝的出站请求计数器在前后的值，以及有多少请求到达了那个接收端，这个数必须是零。
-- **Trace**。应用把它自己为一个任务产生的 span（任务、各阶段、图像后端）发到 Jaeger，挂在该任务的 trace id 之下；这个 trace id 也是 harness 在每次模型调用和工具调用里带上的父上下文。屏幕从 trace 里画出要紧的几跳：一次运行里是 41 个 span 中的 13 行。关闭链路追踪时，它显示应用各阶段的计时，并写明这些不是 trace。
+- **限流**。`/api/tap` 只计数，别的什么都不做；网关对这条路由限流。"Send 200 at once" 从页面发出 200 个请求。页面随着应答到来逐个计数（通过的，以及以 429 拒绝的），并原样显示它收到的网关拒绝信息（状态和 `retry-after` 头）；几秒之后再加上网关自己的计数器（经 Prometheus 读取），以及有多少请求到达了应用。时间线的 Burst 标签页显示每个应答是什么时候到的。
+- **被拦下的出站请求**。由主讲人启动的一次演练：应用创建一个沙箱，放进一张生成的测试卡，然后用 `operator` 密钥，经网关的工具端点发起两次上传尝试，就像一个被诱骗的 agent 会做的那样：一次经代理发往外部主机名，网关必须拒绝；一次绕过代理直接发往应用自己的接收端（`/api/drop`），`NetworkPolicy` 必须拦住。页面在原地显示结论（"REFUSED · 403"，或者有东西漏出去了，或者演练自身失败了）、每次尝试得到了什么、网关上被拒绝的出站请求计数器在前后的值，以及有多少请求到达了那个接收端，这个数必须是零。时间线的 Drill 标签页有演练的各行，被拒绝的请求有标记，下面是命令和工具结果里带回的应答。
+- **Trace**。应用把它自己为一个任务产生的 span（任务、各阶段、图像后端）发到 Jaeger，挂在该任务的 trace id 之下；这个 trace id 也是 harness 在每次模型调用和工具调用里带上的父上下文。时间线从 trace 里画出要紧的几跳（见 "页面"）；早先的 trace 视图在一次运行里画的是 41 个 span 中的 13 行。关闭链路追踪时，它显示应用自己的计时，并写明这些不是 trace。
 
 读取 Prometheus 和 Jaeger 用的是一份固定的查询列表（[`ail_demo/telemetry.py`](ail_demo/telemetry.py)）；没有可以自由查询的端点。
 
@@ -158,7 +181,7 @@ trace 视图（按键 `4`）在任务进行中也可用：应用在每个 span �
 
 这样做是为了现场演示，不是为了时钟。Azure 拒绝了 19 张测试图片中的 4 张，有几次看不出原因，13 次里还有 2 次连接中断：只发一个请求时，每一次这样的情况都意味着回退到百炼或者任务失败；发三个时，它只是屏幕上的一行字。在时间上大约省一秒：同时发三个时，最先的那个分别在 14.6、13.5 和 15.7 s 后应答，而居中的那个用了 16.7、16.4 和 15.9 s（直接调用）；在舞台任务里，第一个应答在 12.4 到 14.1 s 后到达。
 
-什么都不隐藏：编辑进行时，屏幕上写着 "3 identical requests at once, the first picture is used"；之后有一行写明每个请求的结果（"request 2 answered first and is used (13.3 s); request 1 cancelled, another had answered; ..."），trace 在 "image backend: azure" 之下为每个请求各有一个 span，以它的结果命名，被采用的那个带有它的两个阶段。任务的状态里以 `race` 记录同样的内容。所有请求的连接都在任务开始时打开。
+什么都不隐藏：编辑进行时，页面上图像模型那一步为每个请求显示一行，并写着 "3 identical requests race"；之后每一行写明自己那个请求的结果，另有一条说明用一句话讲清楚（"3 identical requests raced at azure: request 2 answered first (13.3 s) and is used; requests 1 and 3 were cancelled."）；trace 在 "image backend: azure" 之下为每个请求各有一个 span，以它的结果命名，被采用的那个带有它的两个阶段。任务的状态里以 `race` 记录同样的内容。所有请求的连接都在任务开始时打开。
 
 deployment 的容量就是它每分钟的请求数：已从 3 提高到 9，即每分钟三个任务，每个任务三个请求。
 
@@ -340,25 +363,31 @@ python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
 
 ## 谁可以做什么
 
-- **主讲人的控制项**（会场照片、投票、开始、视图、清除）和大屏页面需要主讲人 token，它在部署时生成（Secret `demo-app`）。它在 URL 里给出一次（`?token=`），之后保存在 `HttpOnly` cookie 里。
-- **观众的手机**可以投票和点击。上传是关闭的，除非设置 `AIL_AUDIENCE_UPLOADS=on`。
-- 上传上限是 8 MB，必须是 JPEG、PNG 或 WebP；页面在上传前把照片缩放到 1536 px 并重新编码，这也去掉了 EXIF 数据。
-- 队列同时运行 `max_concurrent_jobs` 个任务，这个值来自 ConfigMap `demo-limits`：Local 方案里是 1。
+应用只有一个用户：主讲人。
+
+- **页面、它的状态、图片、每一个控制项和 WebSocket** 都需要主讲人 token，它在部署时生成（Secret `demo-app`）。它在 URL 里给出一次（`?token=`）；应用把它放进 `HttpOnly` cookie，然后不带 token 重新加载页面，所以 token 不会出现在大屏上的地址栏里。
+- **不带 token 时只有三条路径有应答，而且什么都不泄露**：`/healthz`（运行的是哪个图像后端，给各项检查用）、`/api/tap`（第三幕的计数路由，由网关限流）和 `/api/drop`（演练的接收端，护栏失效时沙箱会访问到它；它只计数，别的什么都不做）。
+- **2026-11-30 移除的**：投票（它的视图、`/api/vote`、计票和平票规则）、给手机用的页面、手机上报的点击情况（`/api/tap-report`）、大屏的四个视图和切换它们的控制项、每台手机的会话 cookie，以及观众上传（`AIL_AUDIENCE_UPLOADS`、`AIL_MAX_JOBS_PER_SESSION`）：它们都已经没有用户了。
+- **这一切仍然经过网关的公开监听器。** 它是从集群外进来的唯一入口：页面、页面的上传（每分钟 30 个新任务）和突发（每秒 20 个请求）都经过它，第三幕 (a) 展示的就是它的限流。它只接纳演示命名空间里的路由，所以内部监听器上的模型和工具端点从外面仍然访问不到。它本身没有任何变化；只是现在只有主讲人会访问它，名字说的比实际多了。
+- 上传上限是 8 MB，必须是 JPEG、PNG 或 WebP；页面在上传前把照片缩放到 1536 px 并重新编码，这也去掉了 EXIF 数据。沙箱仍然是第一个解码上传内容的地方。
+- 页面一次只能发起一个任务。它背后的队列同时运行 `max_concurrent_jobs` 个任务，这个值来自 ConfigMap `demo-limits`（Local 方案里是 1），最多容纳 30 个；各项检查（`hack/preshow.sh --job`、`make verify`）通过这个队列启动它们的任务。
 
 ## 目录结构
 
 ```text
 ail_demo/config.py      settings from the environment; the three themes
-ail_demo/state.py       jobs, the vote, the WebSocket hub (in memory)
+ail_demo/state.py       jobs, the counters of Act 3, the WebSocket hub (in memory)
+ail_demo/pipeline.py    what the page shows of a job: its steps and its notes, read off the job's record
 ail_demo/worker.py      the queue and the stages of a job; the edit_image tool
 ail_demo/agent.py       the harness: profile patch, system prompt, one runtime per job
 ail_demo/sandboxes.py   one sandbox per job (OpenSandbox SDK)
 ail_demo/gateway.py     the application's own MCP call through the gateway (operator key)
 ail_demo/imaging/       the backend interface, the stub, the editing adapters (Azure when its settings are present, Bailian behind it), Zhipu's re-imagining
-ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application's own spans
-ail_demo/web.py         pages and API on 8080
+ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application's own spans; the timeline's rows
+ail_demo/web.py         the page and its API on 8080
 ail_demo/main.py        entry point; the MCP tool on 8081
-ail_demo/static/        phone.html, screen.html
+ail_demo/simulate.py    a stand-in for everything behind the page, to look at it without a cluster
+ail_demo/static/        the page: console.html, console.css, console.js; the test card
 sandbox/                normalize.py, finish.py (labels the picture with what it is) and upload.py (the drill)
 tests/                  no cluster, no model, no network
 ```
@@ -371,6 +400,8 @@ tests/                  no cluster, no model, no network
 pip install -r requirements-test.txt && python -m pytest tests
 ```
 
+`tests/test_console.py` 管的是页面拿到的内容：没有发生的步骤绝不会显示成已完成；说明文字写了什么；时间线的各行（嵌套、标签、最慢的一跳、被拒绝和被限流的请求）；从 Jaeger 读出的 trace；以及通过替身跑完的整个任务和演练。页面本身是在无头 Chromium 里按两种尺寸、每一种状态看过的（[`../../docs/runbook.md`](../../docs/runbook.md) 的 "What was run"，最后一条）；仓库里没有浏览器测试。
+
 ## 观察到的情况
 
-在 Mac Mini 上，2026-11-28，Local 方案，开启链路追踪，桩后端，一张不带人的测试图片：手动跑了 13 个任务，全部一次完成，第一个之后（31 s）每个 14 到 22 s；沙箱 3 到 5 s，agent 10 到 18 s。agent 经常在编辑之后就停下，跳过最后一步（加标签）：前七个任务里有四次；把工具结果写得更明确之后，接下来的六个里没有；再之后的六个里又有三次。从 2026-11-29 起，发生这种情况时会在同一个会话里提醒 agent 一次：十个任务里用到过一次，agent 随后运行了这一步；十个任务全部由 agent 完成。一个任务在 Jaeger 里是一条 trace（36 个 span）。应用的 Pod 用了约 480 Mi。用一个替身代替阿里云百炼（2026-11-29）：默认的后端选择、文档写明的请求、PNG 走完最后一步、屏幕上的编辑视图，在两个任务里都验证了（[`../../docs/runbook.md`](../../docs/runbook.md) 的 "What was run"）。用真实的提供方（2026-11-29，开启链路追踪，不带人的图片）：十个舞台任务，九个一次完成，用时 24 到 39 s（沙箱 5 到 14 s，agent 17 到 24 s，其中图像模型 3.8 到 4.8 s）；一个失败在 "调用显示了什么" 里描述的那次下载上，当时还没有修复；至少有一个需要提醒；一个任务是一条 trace（43 个 span），其中有应用的 "image backend: dashscope" span。提速改动之后（2026-11-29；见 "一个任务有多快"）：又用真实的提供方跑了约 70 个任务；用最终配置连续 11 个，用时 8.5 到 9.7 s。用 Azure（2026-11-29，晚些时候）：八个舞台任务，六个由 Azure 编辑，两个在 Azure 拒绝测试卡之后由百炼编辑；沙箱和运行时已备好时是 25 到 28 s；细节见 "Azure"。再晚些时候：七个舞台任务和两次检查的任务用时 20 到 26 s，全部由 Azure 编辑；另外还有一张图片直接经图像模型处理，没有走舞台任务。没有观察过的：舞台路径上真人的照片、真实网络上的真实手机、多于一个任务在排队、任何更长时间的运行。
+在 Mac Mini 上，2026-11-28，Local 方案，开启链路追踪，桩后端，一张不带人的测试图片：手动跑了 13 个任务，全部一次完成，第一个之后（31 s）每个 14 到 22 s；沙箱 3 到 5 s，agent 10 到 18 s。agent 经常在编辑之后就停下，跳过最后一步（加标签）：前七个任务里有四次；把工具结果写得更明确之后，接下来的六个里没有；再之后的六个里又有三次。从 2026-11-29 起，发生这种情况时会在同一个会话里提醒 agent 一次：十个任务里用到过一次，agent 随后运行了这一步；十个任务全部由 agent 完成。一个任务在 Jaeger 里是一条 trace（36 个 span）。应用的 Pod 用了约 480 Mi。用一个替身代替阿里云百炼（2026-11-29）：默认的后端选择、文档写明的请求、PNG 走完最后一步、屏幕上的编辑视图，在两个任务里都验证了（[`../../docs/runbook.md`](../../docs/runbook.md) 的 "What was run"）。用真实的提供方（2026-11-29，开启链路追踪，不带人的图片）：十个舞台任务，九个一次完成，用时 24 到 39 s（沙箱 5 到 14 s，agent 17 到 24 s，其中图像模型 3.8 到 4.8 s）；一个失败在 "调用显示了什么" 里描述的那次下载上，当时还没有修复；至少有一个需要提醒；一个任务是一条 trace（43 个 span），其中有应用的 "image backend: dashscope" span。提速改动之后（2026-11-29；见 "一个任务有多快"）：又用真实的提供方跑了约 70 个任务；用最终配置连续 11 个，用时 8.5 到 9.7 s。用 Azure（2026-11-29，晚些时候）：八个舞台任务，六个由 Azure 编辑，两个在 Azure 拒绝测试卡之后由百炼编辑；沙箱和运行时已备好时是 25 到 28 s；细节见 "Azure"。再晚些时候：七个舞台任务和两次检查的任务用时 20 到 26 s，全部由 Azure 编辑；另外还有一张图片直接经图像模型处理，没有走舞台任务。2026-11-30 晚上，负责人用真人照片彩排了第一幕和第三幕，用的还是这个页面之前的那些页面：一个任务用时 19 到 26 s（据他本人反馈）。没有观察过的：这个页面对接真实环境、在页面里使用真实摄像头、多于一个任务在排队、任何更长时间的运行。

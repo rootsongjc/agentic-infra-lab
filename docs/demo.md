@@ -5,13 +5,22 @@ application exists ([`apps/demo`](../apps/demo/README.md)): Act 1 and Act 3 run 
 in the Local option. The image step is a real edit on Azure (`gpt-image-2.5-flare`): each
 edit sends three identical requests at once and uses the first picture, and Alibaba Model
 Studio (Bailian) steps in when all three are refused or fail. A stage job took 17.5 to
-21 s, measured on an idle Mac with a synthetic test card. **The stage camera tool was
-dropped** (2026-11-28): the room photo is uploaded from a phone, so what this document
-says about the camera tool (sections 6 and 11, and the camera step elsewhere) is the
-design as it stood and is not being built. **Not built or not run:** Act 2, the memory
+21 s, measured on an idle Mac with a synthetic test card; in the owner's rehearsal with
+real photos on the evening of 2026-11-30 a job took 19 to 26 s (his report). **Since
+2026-11-30 the built demo is one page on the presenter's MacBook, shown on the big
+screen** (owner's decisions, [`design.md`](design.md), section 10): the presenter takes
+the room photo in that page with the browser's camera (his iPhone is one of the Mac's
+cameras) and picks the theme; the page shows the job's real steps as they happen, the
+photo beside the result, a timeline of the job's hops from the trace, and the two
+guardrail controls of Act 3 with their results. **There is no audience vote and no page
+for phones any more**: what this document says about the vote, the audience's phones,
+the QR code and the tap view (sections 4, 10 and 11 and elsewhere) is the design as it
+stood and is not built. **The stage camera tool was dropped** (2026-11-28), so what this
+document says about the camera tool (sections 6 and 11, and the camera step elsewhere)
+is likewise the design as it stood. **Not built or not run:** Act 2, the memory
 close-out with PowerContext, the Cloud option, anything on a real GPU. **Not done yet:**
-the owner's rehearsal with a photo of real people, and a run over the path from the
-venue. The rest of this document is the design of 2026-11-27, unchanged. Latencies are
+a run of the one page against the live stack and with a real camera, and a run over the
+path from the venue. The rest of this document is the design of 2026-11-27, unchanged. Latencies are
 estimates unless a row in
 [`compatibility.md`](compatibility.md) says otherwise; bracketed IDs such as [L1], [K9] or
 [N22] point to those rows; what was measured with the application is in its README. The gateway side of this design (tool calls through

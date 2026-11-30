@@ -26,52 +26,95 @@ def settings(tmp_path, **changes) -> Settings:
     return dataclasses.replace(Settings(), data_dir=tmp_path, presenter_token="secret-token", **changes)
 
 
-# -- the vote: most votes; a tie goes to who reached the count first; no votes: the first theme
-def test_vote_rules(tmp_path):
-    state = State(settings(tmp_path))
-    assert state.decide() == "fly"
-    state.cast("a", "ink")            # ignored: the vote is not open
-    assert state.tally()["ink"] == 0
-    state.vote_open = True
-    state.cast("a", "ink"); state.cast("b", "space"); state.cast("c", "space"); state.cast("d", "ink")
-    assert state.decide() == "space"  # both have 2; space reached 2 first
-    state.cast("a", "space")          # one vote per session: a's vote moves
-    assert state.tally() == {"fly": 0, "space": 3, "ink": 1}
-    state.cast("e", "nonsense")
-    assert len(state.votes) == 4
-
-
-def test_queue_limits(tmp_path):
-    state = State(settings(tmp_path, max_queue_length=3, max_jobs_per_session=1))
-    state.submit("phone", "x", None, b"p", presenter=False)
+def test_queue_is_bounded(tmp_path):
+    state = State(settings(tmp_path, max_queue_length=2))
+    state.submit("x", None, b"p")
+    state.submit("x", None, b"p")
     with pytest.raises(QueueFull):
-        state.submit("phone", "x", None, b"p", presenter=False)   # per-session limit
-    state.submit("stage", "x", None, b"p", presenter=True)
-    state.submit("stage", "x", None, b"p", presenter=True)        # the presenter is not limited per session
-    with pytest.raises(QueueFull):
-        state.submit("stage", "x", None, b"p", presenter=True)    # but the queue is bounded
+        state.submit("x", None, b"p")
 
 
-# -- presenter controls need the token; uploads are capped and must be images
-def test_presenter_controls_and_uploads(tmp_path):
+# -- the application has one user: everything but three paths needs the presenter token
+def test_everything_needs_the_token_and_the_token_leaves_the_address(tmp_path):
+    conf = settings(tmp_path)
+    state = State(conf)
+    client = TestClient(web.build(conf, state), follow_redirects=False)
+    job = state.submit("x", None, b"p")
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / f"{job.id}.jpg").write_bytes(jpeg())
+    assert client.get("/").status_code == 403 and "secret-token" not in client.get("/").text
+    for path in ("/api/state", f"/api/jobs/{job.id}", f"/api/images/{job.id}.jpg", "/api/guardrails", "/api/preflight",
+                 f"/api/trace/{job.trace_id}", "/screen"):
+        assert client.get(path).status_code == 403, path
+    for path in ("/api/jobs", "/api/control/drill", "/api/control/purge", "/api/control/photo"):
+        assert client.post(path).status_code == 403, path
+    with pytest.raises(Exception):
+        with client.websocket_connect("/ws"):
+            pass
+    assert client.post("/api/control/purge?token=wrong").status_code == 403
+    # what answers without it gives nothing out: a health word, and two counters
+    assert set(client.get("/healthz").json()) == {"ok", "image_backend", "image_backend_real", "image_backend_mode"}
+    assert client.post("/api/tap").status_code == 204 and client.post("/api/drop").status_code == 204
+    assert (state.taps, state.drop_hits) == (1, 1)
+    # the vote, the phone page and what the phones reported are gone
+    presenter = TestClient(web.build(conf, state), cookies={"ail_presenter": "secret-token"})
+    for path in ("/api/vote", "/api/tap-report", "/api/control/vote-open", "/api/control/view", "/static/phone.html"):
+        assert presenter.post(path).status_code in (404, 405), path
+
+    # the link carries the token once; the page is then loaded without it, so it is not on the big screen
+    first = client.get("/?token=secret-token")
+    assert first.status_code == 303 and first.headers["location"] == "/" and "ail_presenter=secret-token" in first.headers["set-cookie"]
+    assert "httponly" in first.headers["set-cookie"].lower()
+    page = client.get("/")
+    assert page.status_code == 200 and "secret-token" not in page.text
+    assert "default-src 'self'" in page.headers["content-security-policy"] and page.headers["cache-control"] == "no-store"
+    assert client.get("/screen").headers["location"] == "/"          # the old address of the big screen
+    assert client.get("/api/state").json()["job"]["id"] == job.id
+    with client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["job"]["id"] == job.id
+
+
+def test_start_uploads_once_and_caps_hold(tmp_path):
     conf = settings(tmp_path, max_upload_bytes=20_000)
     state = State(conf)
-    client = TestClient(web.build(conf, state))
-    assert client.get("/screen").status_code == 403
-    assert client.post("/api/control/vote-open").status_code == 403
-    assert client.post("/api/control/vote-open?token=wrong").status_code == 403
-    assert client.post("/api/jobs", files={"photo": ("a.jpg", jpeg())}, data={"theme": "fly"}).status_code == 403
-    assert state.vote_open is False and not state.jobs
+    client = TestClient(web.build(conf, state), cookies={"ail_presenter": "secret-token"})
+    photo = {"photo": ("a.jpg", jpeg())}
+    assert client.post("/api/jobs", files={"photo": ("a.txt", b"<html>not an image")}, data={"theme": "fly"}).status_code == 415
+    assert client.post("/api/jobs", files={"photo": ("a.jpg", jpeg((1200, 1200)) * 3)}, data={"theme": "fly"}).status_code == 413
+    assert client.post("/api/jobs", files=photo, data={"theme": "nonsense"}).status_code == 400
+    assert client.post("/api/jobs", data={"theme": "fly"}).status_code == 400 and not state.jobs
+    assert client.post("/api/jobs", files=photo, data={"theme": "fly"}).status_code == 202
+    (job,) = state.jobs.values()
+    assert (job.instruction, job.origin, job.upload_bytes) == (conf.theme("fly").instruction, "page", len(jpeg()))
+    # a second Start while the first waits or runs is refused: Enter twice starts one job
+    again = client.post("/api/jobs", files=photo, data={"theme": "ink"})
+    assert again.status_code == 409 and "one at a time" in again.json()["error"] and len(state.jobs) == 1
+    job.status = "done"
+    assert client.post("/api/jobs", files=photo, data={"theme": "ink"}).status_code == 202
 
-    assert client.post("/api/control/vote-open?token=secret-token").status_code == 200
-    assert state.vote_open is True
+    # the controls the checks use (hack/preshow.sh --job, make verify): a photo first, then a job
+    state.jobs.clear()
+    assert client.post("/api/control/start", json={"theme": "fly"}).status_code == 409
     assert client.post("/api/control/photo", files={"photo": ("a.txt", b"<html>not an image")}).status_code == 415
     assert client.post("/api/control/photo", files={"photo": ("a.jpg", jpeg((1200, 1200)) * 3)}).status_code == 413
-    assert state.stage_photo is None
-    assert client.post("/api/control/start", json={"theme": "fly"}).status_code == 409   # no photo yet
-    assert client.post("/api/control/photo", files={"photo": ("a.jpg", jpeg())}).status_code == 200
-    assert client.post("/api/control/start", json={"theme": "fly"}).status_code == 200
-    assert [j.instruction for j in state.jobs.values()] == [conf.theme("fly").instruction]
+    assert client.post("/api/control/photo", files=photo).status_code == 200
+    started = client.post("/api/control/start", json={"theme": "fly"})
+    assert started.status_code == 200 and started.json()["job"]["pipeline"][0]["text"].endswith("set by a presenter control")
+
+
+def test_the_page_loads_nothing_from_elsewhere():
+    """Plain files served by the application: no build step, no framework, no third-party address."""
+    import re
+
+    static = web.STATIC
+    assert sorted(p.name for p in static.iterdir()) == ["console.css", "console.html", "console.js", "testcard.jpg"]
+    for name in ("console.html", "console.css", "console.js"):
+        text = (static / name).read_text()
+        outside = [u for u in re.findall(r"""(?:https?:)?//[\w.-]+\.[a-z]{2,}[^\s"'`)]*""", text) if "127.0.0.1" not in u]
+        assert not outside, (name, outside)
+        assert "@import" not in text and "<script>" not in text and " style=" not in text   # the policy allows no inline code
+    page = (static / "console.html").read_text()
+    assert set(re.findall(r'(?:src|href)="([^"]+)"', page)) == {"/static/console.css", "/static/console.js"}
 
 
 # -- without a key the stub runs, whatever was configured, and says what it is
@@ -211,8 +254,8 @@ def test_image_tool_finds_the_job_it_is_called_for(tmp_path):
     state = State(conf)
     worker = Worker.__new__(Worker)
     worker.settings, worker.state, worker.sandboxes = conf, state, {}
-    first = state.submit("a", "x", None, b"p", presenter=True)
-    second = state.submit("b", "x", None, b"p", presenter=True)
+    first = state.submit("x", None, b"p")
+    second = state.submit("x", None, b"p")
     first.status = "running"
     worker.sandboxes = {first.id: Box(), second.id: Box()}
     assert "not been checked" in asyncio.run(worker.edit_image("p"))["error"]          # one job: found without an id
@@ -438,7 +481,7 @@ def test_the_edit_runs_beside_the_agent_and_says_what_the_application_added(tmp_
             async def export(self, trace_id, spans):
                 worker_spans.extend(spans)
         worker.telemetry, worker._exports = Sent(), set()
-        job = state.submit("a", conf.theme("space").instruction, "space", b"p", presenter=True)
+        job = state.submit(conf.theme("space").instruction, "space", b"p")
         job.status, worker.sandboxes = "running", {job.id: box}
         answer = await worker.edit_image("put everyone on the Moon.")
         assert answer["ok"] and "finish" in answer["next"] and not job.edited      # answered before the edit is done
@@ -467,6 +510,7 @@ def test_the_edit_runs_beside_the_agent_and_says_what_the_application_added(tmp_
     del Backend.fallback
     assert job.edited and box.files["/work/edited.jpg"] == b"SECOND" and job.backend == "dashscope"
     assert any("provider refused" in step["detail"] and "dashscope instead" in step["detail"] for step in job.steps)
+    assert job.fallback == {"from": "dashscope", "to": "dashscope", "reason": "provider refused"}
     job, box, backend = asyncio.run(one(fail=True))
     assert not job.edited and job.edit_error == "provider refused"
     assert box.files["/work/edit-error.txt"] == b"provider refused" and "/work/edited.jpg" not in box.files
