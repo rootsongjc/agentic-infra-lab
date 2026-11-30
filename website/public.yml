@@ -54,6 +54,13 @@ forbidden:
   - '/Users/[a-z]'
   - '/home/[a-z]'
   - '[a-z0-9._%+-]+@[a-z0-9-]+\.(com|cn|io|net|org|dev|me)\b'
+  # The event the lab is presented at, and its date (owner, 2026-11-30: the site says
+  # "a meetup talk" and neither names nor dates it).
+  - 'AAIF'
+  - '(Beijing|北京)\s*(站\s*)?Meetup|Meetup\s*(Beijing|北京)'
+  - '2026\s*[-/.年]\s*12\s*[-/.月]\s*12'
+  - '12\s*月\s*12\s*[日号]'
+  - '\bDec(ember|\.)?\s+12(th)?\b|\b12(th)?\s+(of\s+)?Dec(ember)?\b'
   # The owner's group photo.
   - "group photo the owner|owner's group photo|45[- ](people|person)"
   # The same kinds in Chinese. The Chinese pages are translations of the public text and

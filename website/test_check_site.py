@@ -7,6 +7,8 @@ import unittest
 import re
 
 import tempfile
+
+import yaml
 from pathlib import Path
 
 from check_site import check_redirects, compare, expected_pages, redirected, redirects, search
@@ -62,6 +64,23 @@ class Diagrams(unittest.TestCase):
     def test_a_page_is_searched_as_it_is(self):
         page = '<p>src="data:image/png;base64,tailnet"</p>'
         self.assertEqual(len(search("index.html", page, self.PATTERNS)), 1)
+
+
+class Event(unittest.TestCase):
+    """The rules file itself: the event is neither named nor dated, in a page or a diagram."""
+    RULES = [re.compile(p, re.IGNORECASE) for p in yaml.safe_load(
+        (Path(__file__).parent / "public.yml").read_text(encoding="utf-8"))["forbidden"]]
+
+    def test_the_name_and_the_date_are_caught(self):
+        for text in ("at the AAIF Beijing Meetup", "on 2026-12-12", "December 12, 2026", "12 Dec",
+                     "2026 年 12 月 12 日", "12月12日", "北京 Meetup", "Meetup 北京站"):
+            self.assertTrue(search("demo/index.html", f"<p>{text}</p>", self.RULES), text)
+        svg = "<svg><text>AA&#73;F</text><text>12 &#26376; 12 &#26085;</text></svg>"
+        self.assertEqual(len(search("diagrams/a.svg", svg, self.RULES)), 2)
+
+    def test_a_meetup_talk_is_allowed(self):
+        for text in ("a live demo in a meetup talk", "一次 meetup 的分享", "Kubernetes 1.37.2", "12 checks"):
+            self.assertEqual(search("demo/index.html", f"<p>{text}</p>", self.RULES), [], text)
 
 
 class Redirects(unittest.TestCase):

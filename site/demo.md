@@ -1,7 +1,7 @@
 # The demo
 
-The lab is shown live at the AAIF Beijing Meetup on 2026-12-12: an agent edits a photo
-of the room while the big screen shows what the infrastructure does. The design has
+The lab is shown as a live demo in a meetup talk: an agent edits a photo of the room
+while the big screen shows what the infrastructure does. The design has
 three acts. Two are built and run, Act 1 and Act 3. Everything on this page runs in the
 Local option, on one Mac.
 

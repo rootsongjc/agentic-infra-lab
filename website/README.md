@@ -302,7 +302,9 @@ unclear whether something is sensitive, it is kept out.
 What counts as sensitive: the names of the Azure resource, resource group, deployment
 and endpoint; the Mac at home, Tailscale and the ports of the remote set-up; paths on the
 owner's machine; account e-mail addresses; where key files are, whose account pays and
-what the owner's accounts were charged; anything derived from his group photo.
+what the owner's accounts were charged; anything derived from his group photo; and,
+since 2026-11-30, the name and the date of the event the lab is presented at (the site
+says "a meetup talk").
 
 The external pages are written without any of that, and three nets lie under them, in
 [`public.yml`](public.yml):
