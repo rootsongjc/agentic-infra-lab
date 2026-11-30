@@ -6,11 +6,14 @@
 
 Without --live: every text file under SITE_DIR, and the text inside every diagram (an SVG
 without the logos embedded in it), is searched with the `forbidden` patterns of the rules
-file and for the repository's address, and the pages under `exclude_pages`
-must be absent. With --live: the same pages are fetched from the address and searched as
+file and for the repository's address; the pages under `exclude_pages` must be absent;
+every page must come from a Markdown file under `pages_dir` (the short pages of site/:
+nothing else of the repository is published); and no rule of _redirects may match an
+excluded page or lead to a page that was not built. With --live: the same pages are fetched from the address and searched as
 served, each must be byte for byte what was built (apart from what Cloudflare's proxy is known
 to do on a custom domain: it adds the analytics script and removes the e-mail opt-out
-comment markers), and the excluded pages must answer 404. The fetches go through the proxy of the standard environment variables, if set;
+comment markers), the excluded pages must answer 404, and every address _redirects names must answer with
+its redirect. The fetches go through the proxy of the standard environment variables, if set;
 each has a timeout and a few tries, progress is printed, and one address is given up
 after --time-limit seconds, as a failure. A page that differs is shown with its sizes
 and the first differing bytes. Exit status 1 on any finding. Matches are printed; they are not secrets, a pattern
@@ -25,6 +28,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -59,6 +63,51 @@ def patterns(rules: dict, root: Path) -> list[re.Pattern]:
 
 def searchable(name: str, text: str) -> str:
     return html.unescape(EMBEDDED.sub("", text)) if name.endswith(".svg") else text
+
+
+def expected_pages(pages_dir: Path, languages: list[str]) -> set[str]:
+    """The pages a site built from pages_dir has: page.md gives page/, index.md the root."""
+    stems = {re.sub(r"\.[a-z]{2}(-[A-Za-z]+)?$", "", p.stem) for p in pages_dir.glob("*.md")}
+    return {language + ("" if stem == "index" else stem + "/") for stem in stems for language in languages}
+
+
+def redirects(text: str) -> list[tuple[str, str, int]]:
+    """The rules of a Cloudflare Pages _redirects file: (source, destination, status)."""
+    rules = []
+    for line in text.splitlines():
+        parts = line.split("#", 1)[0].split()
+        if len(parts) >= 2:
+            rules.append((parts[0], parts[1], int(parts[2]) if len(parts) > 2 else 302))
+    return rules
+
+
+def redirected(path: str, rules: list[tuple[str, str, int]]) -> str | None:
+    """Where the first matching rule sends /path, if any does. A trailing * matches the rest."""
+    for source, destination, _ in rules:
+        if source.endswith("*"):
+            if path.startswith(source[:-1]):
+                return destination.replace(":splat", path[len(source) - 1:])
+        elif source == path:
+            return destination
+    return None
+
+
+def check_redirects(rules: list[tuple[str, str, int]], site: Path, excluded: list[str]) -> list[str]:
+    problems = []
+    for page in excluded:
+        for path in ("/" + page, "/" + page.rstrip("/")):
+            if redirected(path, rules):
+                problems.append(f"_redirects: a rule matches {path}, which must stay a 404")
+    for source, destination, status in rules:
+        if status != 301:
+            problems.append(f"_redirects: {source} has status {status}; a moved page is a 301")
+        if ":splat" in destination:
+            continue
+        if not destination.startswith("/") or not (site / destination.lstrip("/") / "index.html").is_file():
+            problems.append(f"_redirects: {source} leads to {destination}, which is not a page of the built site")
+        if (site / source.rstrip("*").lstrip("/")).exists() and source.strip("/*"):
+            problems.append(f"_redirects: {source} would hide something the site has at that address")
+    return problems
 
 
 def search(name: str, text: str, pats: list[re.Pattern]) -> list[str]:
@@ -122,6 +171,39 @@ def compare(served: bytes, built: bytes) -> tuple[str, int, int]:
     return (difference(served, built) if served != built else ""), added, removed
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def check_live_redirects(base: str, rules: list[tuple[str, str, int]], deadline: float) -> list[str]:
+    """Every address _redirects names answers with its status and destination, as served."""
+    opener = urllib.request.build_opener(_NoRedirect)
+    problems = []
+    for source, destination, status in rules:
+        if source.endswith("*"):
+            source, destination = source[:-1] + "x/", destination.replace(":splat", "x/")
+        url = base + source.lstrip("/")
+        left = deadline - time.monotonic()
+        if left <= 1:
+            problems.append(f"{base}: the redirects were not all checked within the time limit (stopped at {source})")
+            break
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+            with opener.open(request, timeout=min(TIMEOUT, left)) as answer:
+                got, location = answer.status, ""
+        except urllib.error.HTTPError as error:
+            got, location = error.code, error.headers.get("Location", "")
+        except OSError as error:
+            problems.append(f"{url}: {type(error).__name__}: {error}")
+            continue
+        if got != status or urllib.parse.urlsplit(location).path != destination:
+            problems.append(f"{url}: HTTP {got} to {location!r}, expected {status} to {destination}")
+    if not problems and rules:
+        print(f"{base}: {len(rules)} redirect(s) of removed pages answer as written")
+    return problems
+
+
 def check_live(base: str, site: Path, files: list[Path], excluded: list[str],
                pats: list[re.Pattern], limit: float) -> list[str]:
     """Fetch every page from one address, several at a time, with progress on the terminal."""
@@ -129,6 +211,8 @@ def check_live(base: str, site: Path, files: list[Path], excluded: list[str],
     jobs = []
     for path in files:
         rel = path.relative_to(site).as_posix()
+        if rel == "_redirects":
+            continue  # read by Cloudflare Pages, not served
         # The error page is what a path that does not exist answers with.
         missing = rel == "404.html"
         url = base + ("no-such-page/" if missing else re.sub(r"(^|/)index\.html$", r"\1", rel))
@@ -162,7 +246,7 @@ def check_live(base: str, site: Path, files: list[Path], excluded: list[str],
             if done % 20 == 0 or done == len(jobs):
                 print(f"{base}: {done}/{len(jobs)} checked, {len(problems)} problem(s)", flush=True)
     if not problems:
-        print(f"{base}: {len(files)} pages fetched, each as built, no forbidden string; "
+        print(f"{base}: {len(jobs) - 2 * len(excluded)} files fetched, each as built, no forbidden string; "
               f"{len(excluded)} excluded page(s) answer 404"
               + (f"; Cloudflare's analytics script added to {beacons} page(s)" if beacons else "")
               + (f"; the e-mail opt-out markers removed from {unmarked} page(s)" if unmarked else ""))
@@ -185,7 +269,8 @@ def main() -> int:
     excluded = [re.sub(r"\.md$", "/", page) for page in rules.get("exclude_pages") or []]
     files = sorted(
         p for p in args.site.rglob("*")
-        if p.is_file() and p.suffix in TEXT and p.relative_to(args.site).parts[0] != "assets")
+        if p.is_file() and (p.suffix in TEXT or p.name == "_redirects")
+        and p.relative_to(args.site).parts[0] != "assets")
     if not (args.site / "index.html").is_file() or len(files) < 10:
         raise SystemExit(f"error: {args.site} does not look like the built site")
 
@@ -200,11 +285,26 @@ def main() -> int:
     for page in excluded:
         if (args.site / page).exists():
             problems.append(f"{page}: is excluded from a public build but was built")
+    root = args.rules.resolve().parent.parent
+    if rules.get("pages_dir"):
+        expected = expected_pages(root / rules["pages_dir"], languages)
+        for path in files:
+            rel = path.relative_to(args.site).as_posix()
+            page = re.sub(r"(^|/)index\.html$", r"\1", rel)
+            if rel.endswith(".html") and rel != "404.html" and page not in expected:
+                problems.append(f"{rel}: is not a page of {rules['pages_dir']}/, the only directory "
+                                "pages are published from")
+    moved = args.site / "_redirects"
+    moves = redirects(moved.read_text(encoding="utf-8")) if moved.is_file() else []
+    problems += check_redirects(moves, args.site, excluded)
     print(f"{args.site}: {len(files)} text files in {len(languages)} language(s), {len(pats)} patterns, "
-          f"{len(excluded)} excluded page(s) absent" if not problems else f"{args.site}: PROBLEMS")
+          f"{len(excluded)} excluded page(s) absent, {len(moves)} redirect(s)"
+          if not problems else f"{args.site}: PROBLEMS")
 
     for base in args.live:
-        problems += check_live(base.rstrip("/") + "/", args.site, files, excluded, pats, args.time_limit)
+        base = base.rstrip("/") + "/"
+        problems += check_live(base, args.site, files, excluded, pats, args.time_limit)
+        problems += check_live_redirects(base, moves, time.monotonic() + args.time_limit)
 
     for line in problems:
         print("  " + line, file=sys.stderr)

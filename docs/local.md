@@ -118,8 +118,8 @@ went, including whether the image backend was the stub.
   memory, and no follow-up job.
 - **The camera tool does not exist.** The room photo is uploaded from a phone. The
   gateway's `camera` tool target, which had no backend and was skipped, was removed from
-  the manifests on 2026-11-30; with the new manifest the two-tool list was checked by
-  rendering and tests only, not on a running cluster.
+  the manifests on 2026-11-30; with the new manifest `tools/list` offered the agent
+  exactly its two tools on a running stack that day.
 - **No entry from outside the Mac**, and nothing was run over one. The plan is Tailscale
   only, set up by the owner ([`runbook.md`](runbook.md)).
 - `make benchmark` is still a stub.

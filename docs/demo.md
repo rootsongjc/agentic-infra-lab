@@ -272,9 +272,10 @@ manifests still declared the third target, `camera`, with its rule and a Secret;
 no backend, and the gateway skipped it (`failureMode: FailOpen`). That configuration was
 removed on 2026-11-30 by the owner's decision ([`design.md`](design.md), section 10):
 the manifest, one for every profile, now declares the two targets and a rule for the two
-tools. The removal was checked by rendering and tests only (the virtual test's
+tools. The removal was checked by rendering and tests (the virtual test's
 `mcp-tools`: the tools the rule allows the agent are the two the agent calls, and every
-target and rule entry match); `tools/list` was not asked again on a running cluster. The
+target and rule entry match) and then on a running Local stack on 2026-11-30:
+`tools/list` with the agent's key offered exactly those two, and a job ran. The
 rest of this section is the design with three tools, as it stood: it is not what the
 manifest holds now.
 

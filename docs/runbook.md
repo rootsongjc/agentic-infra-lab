@@ -247,9 +247,11 @@ The day before, at home:
 - [ ] `make demo PROFILE=local` in a terminal that stays open (`tmux`, or `caffeinate -i`).
       Its check must end with `GO`; `NO-GO` names what failed. Watch that terminal: it
       says when the entry had to be opened again, and when the Mac stops being fit.
-- [ ] **The tool list, once, on the running cluster.** The stage camera's target, rule
-      and Secret were taken out of the gateway's manifest on 2026-11-30, and that was
-      checked by rendering and tests only: no stack was up that day. After `make deploy`:
+- [ ] **The tool list, on the cluster of the show.** The stage camera's target, rule
+      and Secret were taken out of the gateway's manifest on 2026-11-30. **Verified on a
+      running Local stack that evening** ("What was run"): `tools/list` with the `agent`
+      key offered exactly `image_edit_image` and `sandbox_command_run`. Once more after
+      the bring-up for the show, because it is a new cluster. After `make deploy`:
       `kubectl -n inference get agentgatewaybackend tools -o jsonpath='{.spec.mcp.targets[*].name}'`
       must print `sandbox image`, and one stage job must show its three steps
       (`normalize`, `edit_image`, `finish`): that is the agent finding exactly its two
@@ -407,8 +409,14 @@ target, its rule and its Secret, and the local profile's own copy of the manifes
 with them. Checked by `make virtual-test` (render, schema, references, and the new
 `mcp-tools`: the rule allows the agent exactly `sandbox_command_run` and
 `image_edit_image`, the two tools the application's agent calls) and the unit tests.
-**Not run: `make deploy`, `tools/list` and a stage job with the new manifest**; it is
-an item of "Before the show".
+Not run at that point: `make deploy`, `tools/list` and a stage job with the new manifest.
+
+**That was run the same evening, on a running Local stack**, with the change as it then
+stood (commit `1e9639a`): `make deploy` and `make verify` (13 passed, 1 skipped);
+`tools/list` on the gateway's `/mcp` with the `agent` key offered exactly
+`image_edit_image` and `sandbox_command_run`; the leftover Secret `stage-camera-key`
+was deleted; one stage job, done in 25 s. The manifests, `hack/local/deploy.py` and the
+virtual test's check are unchanged since that commit.
 
 After that on 2026-11-29, **three requests at once** (42 billed Azure requests, three for
 each job; synthetic test card; the Mac otherwise idle): `make verify` 12 passed, 2

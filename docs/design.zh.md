@@ -1,6 +1,6 @@
 ---
 title: 设计
-source_hash: 72c662e979fd55ee
+source_hash: 3d9eee678313cdcc
 ---
 
 状态：**纸面上的计划**。这里描述的内容都没有部署，其中任何部分都没有在 GPU 上、在 KVM 下或在真实集群里运行过。已固定的版本对照上游来源检查过，也用离线渲染（`make virtual-test`）检查过；每一条版本结论背后的依据，以及仍然未知的事项，见 [`compatibility.md`](compatibility.md)。本文陈述上游项目的某个事实时，方括号里的行 ID（例如 [B3]）指向那条依据。
@@ -214,7 +214,7 @@ L40S 规格在哪里都没有列出，这是第一个待定事项（第 9 节）
 | 公开路由 | [`components/demo/manifests/demo-entry.yaml`](../components/demo/manifests/demo-entry.yaml)，命名空间 `demo`：`public` 监听器上给演示应用的若干 `HTTPRoute`；本地限流，`/api/tap` 每秒 20 个请求，`POST /api/jobs` 每分钟 30 个 [N17, N18]；一个 `NetworkPolicy`，允许 Gateway 的代理 Pod 和 Prometheus 访问应用 |
 | 还没有的 | 在 `local` profile 之外，是两个 MCP server；在 `local` 里，两个都从 2026-11-28 起由演示应用的镜像部署。OpenSandbox MCP server 没有上游镜像 [N7]，从演示应用的镜像运行；`image` target 就是演示应用。摄像头工具原本是台上一台机器上的第三个 server [N11]，已在 2026-11-28 取消，它的 target 已在 2026-11-30 删除。其他 profile 把这些 Service 声明为 `unbuilt`，这样 virtual test 才接受这些引用 |
 | 验证过的 | 当时的 MCP 清单（local profile 自己的那一份，带 camera target）和公开路由在 K3s v1.37.2 上应用过一次，缺失的 server 用替身代替 [N6, N8, N9, N18] |
-| 安装后验证 | 用 `agent` 密钥在 `/mcp` 上调用 `tools/list` 返回两个工具：`sandbox_command_run` 和 `image_edit_image`（这是清单还声明着 `camera` target 时在 `local` profile 里看到的，那个 target 没有后端，被跳过；删除之后没有在集群上重新调用过，只由 virtual test 的 `mcp-tools` 在纸面上检查），不带密钥时 Gateway 回答 401；`public` 监听器上的 `/v1/models` 回答 404 |
+| 安装后验证 | 用 `agent` 密钥在 `/mcp` 上调用 `tools/list` 返回两个工具：`sandbox_command_run` 和 `image_edit_image`（这是清单还声明着 `camera` target 时在 `local` profile 里看到的，那个 target 没有后端，被跳过；删除之后在 2026-11-30 又看到一次；virtual test 的 `mcp-tools` 在纸面上检查同一件事），不带密钥时 Gateway 回答 401；`public` 监听器上的 `/v1/models` 回答 404 |
 
 ### 3.5b Agentgateway 作为沙箱的出口代理
 
@@ -812,4 +812,4 @@ vLLM v0.34.0 改变了这个默认机制（它通过 CUDA 虚拟内存预留，�
 | 2026-11-29 | 负责人 | **演示本身使用 Azure，每个任务约 26 s；为此明知地放弃任务在 10 秒以内的目标**。这是他看着对比结果（Azure 25 到 28 s，百炼 8 到 12 s）做出的决定。**Azure 拒绝某张图片或失败时自动回退到百炼，这一点保持开启**。如果他改主意，整场演示用百炼仍然只需要一行（`AIL_IMAGE_BACKEND=dashscope`）。等待如实展示：一个时钟、各个步骤、图像模型用时的计数，以及一条在任务运行过程中逐步填满的 trace；试过 Azure 的中间图片，它们来得太晚，帮不上忙。见 [`runbook.md`](runbook.md) 的 "The eight minutes"。 |
 | 2026-11-29 | 测量结果 | **`gpt-image-2.5-flare` 仍是图像模型；一个任务用时 20 到 26 s**。对比了同一个 Azure 资源上的另外六个图像模型：FLUX 系列快 5 到 7 s，但会丢人、把脸抹平，或者不执行主题；`gpt-image-2` 一样好，但并不更快。Azure 自己的处理要 12 到 15 s，不随尺寸或质量变化；任务开始时就打开连接，可以省下约 2 s 的网络时间；5 到 9 s 是 agent 在规划，这部分保留（已决定）。提示词现在会点明横幅，并要求保留每一排的每一个人。表格见 `apps/demo/README.md` 的 "Azure"。 |
 | 2026-11-29 | 负责人 | **每次编辑同时发出三个相同的请求，采用最先返回的图片**。为现场演示而定：一个请求被拒绝或连接中断，不再让编辑失败，也不再把它交给百炼；只有三个都失败时百炼才接手。屏幕和 trace 都会写明发出了三个请求，以及每个请求的结果。在时间上大约值一秒；在空闲的 Mac 上，一个任务用时 17.5 到 21 s。`AIL_AZURE_RACE`（默认 3；设为 1 则只发一个）；deployment 的容量从每分钟 3 个请求提高到 9 个。见 `apps/demo/README.md` 的 "同时发三个请求"。 |
-| 2026-11-30 | 负责人 | **删除舞台摄像头工具的配置**。这个工具在 2026-11-27 被设计为 agent 的第三个工具（[`demo.md`](demo.md) 第 3、6、11 节），在 2026-11-28 取消，当时一行代码都还没有写：会场照片从手机上传。在此之前，清单里一直保留着它的 MCP target、授权规则和为它准备的 Secret。现在它们已从每个 profile 里删除，local profile 自己的那份 MCP 清单也一并删除：一份清单，两个 target，agent 的两个工具 `sandbox_command_run` 和 `image_edit_image`。关于摄像头的设计文字保留，并标明没有构建。通过渲染和测试检查过（virtual test 的 `mcp-tools`）；没有在运行中的集群上重新检查。第 3.5a 节。 |
+| 2026-11-30 | 负责人 | **删除舞台摄像头工具的配置**。这个工具在 2026-11-27 被设计为 agent 的第三个工具（[`demo.md`](demo.md) 第 3、6、11 节），在 2026-11-28 取消，当时一行代码都还没有写：会场照片从手机上传。在此之前，清单里一直保留着它的 MCP target、授权规则和为它准备的 Secret。现在它们已从每个 profile 里删除，local profile 自己的那份 MCP 清单也一并删除：一份清单，两个 target，agent 的两个工具 `sandbox_command_run` 和 `image_edit_image`。关于摄像头的设计文字保留，并标明没有构建。通过渲染和测试检查过（virtual test 的 `mcp-tools`），并在同一天在运行中的 Local 集群上验证过：`tools/list` 提供给 agent 的正是这两个工具，并且跑通了一个任务。第 3.5a 节。 |

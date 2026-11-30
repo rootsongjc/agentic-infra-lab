@@ -58,28 +58,41 @@
 }
 
 /* The draw.io diagrams (docs/assets/diagrams). Each has its own white background, so it
-   reads the same in the light and in the dark theme. On a narrow screen a diagram is not
-   shrunk below a readable size: it scrolls sideways inside its paragraph. */
-.md-typeset p:has(> img[src*="assets/diagrams/"]) {
-  overflow-x: auto;
+   reads the same in the light and in the dark theme. A diagram fits the column, on a
+   phone too; a click or a tap opens it enlarged (the glightbox plugin), where it can be
+   zoomed and dragged. The plugin wraps each image in a link. */
+.md-typeset p:has(> a.glightbox > img[src*="diagrams/"]) {
   text-align: center;
 }
-.md-typeset img[src*="assets/diagrams/"] {
-  min-width: min(100%, 44rem);
+.md-typeset img[src*="diagrams/"] {
   max-width: 100%;
   height: auto;
   border-radius: 8px;
+  cursor: zoom-in;
 }
-@media screen and (max-width: 44.9375em) {
-  .md-typeset img[src*="assets/diagrams/"] {
-    width: 38rem;
-    min-width: 0;
-    max-width: none;
-  }
-}
-.md-typeset p:has(> img[src*="assets/diagrams/"]) + p > em:only-child {
+.md-typeset p:has(> a.glightbox > img[src*="diagrams/"]) + p > em:only-child {
   display: block;
   text-align: center;
   font-size: 0.68rem;
   color: var(--md-default-fg-color--light);
+}
+
+/* The enlarged image. A diagram is an SVG about 1000 pixels wide, which the lightbox
+   would show no larger than that: let it fill the window instead, undistorted. Its own
+   white background and border are the frame, so the image box itself has none.
+   !important: the lightbox writes "width: auto" on the image itself. Not while zoomed
+   (a click, in a window narrower than the diagram), when the image has its full size
+   and is dragged. On a touch screen the lightbox zooms by pinching, whatever the size. */
+.glightbox-container .gslide-image img[src$=".svg"] {
+  object-fit: contain;
+  background: none;
+}
+.glightbox-container .gslide:not(.zoomed) .gslide-image img[src$=".svg"] {
+  width: 96vw !important;
+  max-height: 94vh;
+}
+/* With one image on a page there is nothing to step to. */
+.glightbox-container .gprev.disabled,
+.glightbox-container .gnext.disabled {
+  display: none;
 }

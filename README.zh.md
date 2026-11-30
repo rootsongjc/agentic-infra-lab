@@ -1,6 +1,6 @@
 ---
 title: Agentic Infra Lab
-source_hash: a1733c1ce4e6c79b
+source_hash: 9ba683d636c939e8
 ---
 
 Agentic AI 基础设施的参考实现：小、可复现、模块化。思路和 "Kubernetes The Hard Way" 一样，只是对象换成了 agentic 基础设施。
@@ -126,7 +126,7 @@ make docs-serve                # serve it on http://127.0.0.1:8000
 make docs-publish              # PUBLISHES the public build of main to Cloudflare Pages
 ```
 
-`PROFILE` 默认是 `minimal`。`SANDBOX_RUNTIME=kata|gvisor|runc` 选择沙箱 Pod 的运行时；默认 `gvisor`，`kata` 是可选项，需要节点上有 KVM。链路追踪（Jaeger）在 Cloud 的各个 profile 里始终安装；`PROFILE=local` 下默认关闭，用 `TRACING=on` 加上。目前可用的有：`make help` 和 `make virtual-test`；`PROFILE=local` 下的 `provision`、`bootstrap`、`deploy`、`verify`、`demo` 和 `destroy`（[`docs/local.md`](docs/local.md)）；以及 `make deploy-kagent PROFILE=full`，它是该 profile 的 `deploy`的最后一步（会修改当前 kubeconfig context 指向的集群）。其余的目标或 profile 都会提示尚未实现，并以非零状态退出。Local 方案一次只跑一个任务；并发在 Cloud 方案里演示。`make docs` 把这些文档构建成站点，`make docs-publish` 发布它的公开版（[`website/README.md`](website/README.md)）。
+`PROFILE` 默认是 `minimal`。`SANDBOX_RUNTIME=kata|gvisor|runc` 选择沙箱 Pod 的运行时；默认 `gvisor`，`kata` 是可选项，需要节点上有 KVM。链路追踪（Jaeger）在 Cloud 的各个 profile 里始终安装；`PROFILE=local` 下默认关闭，用 `TRACING=on` 加上。目前可用的有：`make help` 和 `make virtual-test`；`PROFILE=local` 下的 `provision`、`bootstrap`、`deploy`、`verify`、`demo` 和 `destroy`（[`docs/local.md`](docs/local.md)）；以及 `make deploy-kagent PROFILE=full`，它是该 profile 的 `deploy`的最后一步（会修改当前 kubeconfig context 指向的集群）。其余的目标或 profile 都会提示尚未实现，并以非零状态退出。Local 方案一次只跑一个任务；并发在 Cloud 方案里演示。`make docs` 用 [`site/`](site/) 里的短页面构建对外的文档站点，`make docs-publish` 负责发布；这些长文档是内部文档，只在 `DOCS_AUDIENCE=internal` 时构建（[`website/README.md`](website/README.md)）。
 
 ### 虚拟测试
 
@@ -164,8 +164,9 @@ experiments/      The three experiments
 dashboards/       Grafana dashboards
 docs/             Architecture, design, deployment options, sandbox options, demo, compatibility
                   matrix, roadmap
-mkdocs.yml        The documentation site: configuration and navigation
-website/          The documentation site: how it is built from these files, and how it would be published
+site/             The public documentation site: short pages for visitors, in English and Chinese
+mkdocs.yml        The public site's configuration; mkdocs.internal.yml: the internal edition, every document
+website/          The documentation site: how the two editions are built, and how the public one is published
 ```
 
 演示应用在 [`apps/demo/`](apps/demo/)。摄像头工具已取消（2026-11-28），没有写；会场照片从手机上传。
@@ -182,7 +183,7 @@ website/          The documentation site: how it is built from these files, and 
 | 真实验证（服务器、GPU、运行中的云上集群） | 未开始 |
 | 基础设施自动化（`provision` 到 `destroy`）、harness 配置 | Local：已实现，不含 PowerContext。Cloud 和 harness 配置：计划中 |
 | 演示应用 | 第一版：第一幕和第三幕可以在 Local 方案里、在 localhost 上端到端跑通（[`apps/demo`](apps/demo/)，`docs/runbook.md`）。图像这一步用 Azure（`gpt-image-2.5-flare`）：每次编辑同时发三个相同的请求，取最先返回的图片；三个都被拒绝或失败时，由阿里云百炼（Bailian）接手；没有凭证时运行的是桩。一个舞台任务耗时 17.5 到 21 秒（八个任务，中位数 18.4 秒；2026-11-29，空闲的 Mac，合成测试图片）。还没做的：用真人照片的彩排，从这台 Mac 之外发起的运行，记忆 |
-| 文档站点 | 这些文档的公开版，有英文版和中文版（兼容性矩阵只翻译了标题和各节说明，表格各行保留英文），由 `make docs` 构建，用 `make docs-publish` 手动发布（[`website/README.md`](website/README.md)） |
+| 文档站点 | 有两个版本（[`website/README.md`](website/README.md)）。对外的版本是写给访客的七个短页面，有英文和中文（[`site/`](site/)），由 `make docs` 构建，用 `make docs-publish` 手动发布。内部版本包含这个仓库里的全部文档，包括这些长文档，用 `DOCS_AUDIENCE=internal` 构建，从不发布 |
 | 实验、仪表盘 | 计划中 |
 | 摄像头工具 | 已取消（2026-11-28）：会场照片从手机上传 |
 
