@@ -1,6 +1,6 @@
 ---
 title: Agentic Infra Lab
-source_hash: 99e1022aa5edda7a
+source_hash: b08ce55ca8e0b101
 ---
 
 Agentic AI 基础设施的参考实现：小、可复现、模块化。思路和 "Kubernetes The Hard Way" 一样，只是对象换成了 agentic 基础设施。
@@ -12,6 +12,10 @@ Agentic AI 基础设施的参考实现：小、可复现、模块化。思路和
 Agentic Infra Lab 用现有的开源项目搭出一套 agentic AI 技术栈，展示各层如何衔接。规模刻意做小：**两台云服务器、一块 GPU、一个 Kubernetes 集群、一个开源模型**。
 
 它**不是**企业级 agent 平台，也不打算造一个新的基础设施产品。它是一个实验环境：小到可以从头读到尾，并且就是为了反复创建和销毁而设计的。
+
+![逐层的技术栈：每一层由哪个项目承担，Cloud 方案和 Local 方案各是什么](docs/assets/diagrams/overview-zh.svg)
+
+*逐层的技术栈。实线框是今天在 Local 方案中运行的部分；虚线框是计划中或可选的部分，尚未部署。图中的 logo 是各自所有者的商标（[来源与条款](docs/assets/logos/README.md)）。*
 
 ### 两种运行方式
 
@@ -188,4 +192,4 @@ website/          The documentation site: how it is built from these files, and 
 
 采用 [Apache License, Version 2.0](LICENSE) 许可。
 
-本实验环境所组合的上游项目，各自按其自己的许可证分发。
+本实验环境所组合的上游项目，各自按其自己的许可证分发。图中出现的项目名称和 logo 是各自所有者的商标，在这里只用来指代这些项目；本实验环境与它们没有隶属关系，也没有得到它们的认可。来源与条款见 [`docs/assets/logos/README.md`](docs/assets/logos/README.md)。

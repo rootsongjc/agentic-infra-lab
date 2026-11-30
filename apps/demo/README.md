@@ -8,6 +8,10 @@ the trace of one request). How to run it as a show: [`../../docs/runbook.md`](..
 
 ## What a job does
 
+![Act 1 as built: the presenter's phone, Agentgateway, the demo application and the harness, the model on the Mac, the sandbox, the image provider with three requests at once and its fallback, the big screen](../../docs/assets/diagrams/demo-act1.svg)
+
+*A job, with the numbers of the list below. Dashed boxes are in the design and not built.*
+
 1. The presenter's phone uploads the room photo and starts a job with a theme (chosen by
    the vote, or directly). Both go through Agentgateway's public listener.
 2. The job takes the sandbox that stands ready (OpenSandbox SDK, gVisor, with the
@@ -161,6 +165,10 @@ None of this makes the wait shorter. What the presenter can do with it is in
 [`../../docs/runbook.md`](../../docs/runbook.md), "The eight minutes".
 
 ## Act 3
+
+![Act 3 as built: the rate limit at the gateway, the blocked egress of a sandbox, and the trace of one job](../../docs/assets/diagrams/demo-act3.svg)
+
+*The three parts of Act 3 and what the big screen reads for each.*
 
 - **Rate limit.** `/api/tap` counts and does nothing else; the gateway limits the route.
   The screen shows the gateway's own counters, read through Prometheus (passed, and
@@ -712,7 +720,7 @@ ail_demo/worker.py      the queue and the stages of a job; the edit_image tool
 ail_demo/agent.py       the harness: profile patch, system prompt, one runtime per job
 ail_demo/sandboxes.py   one sandbox per job (OpenSandbox SDK)
 ail_demo/gateway.py     the application's own MCP call through the gateway (operator key)
-ail_demo/imaging/       the backend interface, the stub, the editing adapters (Bailian is the default), Zhipu's re-imagining
+ail_demo/imaging/       the backend interface, the stub, the editing adapters (Azure when its settings are present, Bailian behind it), Zhipu's re-imagining
 ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application's own spans
 ail_demo/web.py         pages and API on 8080
 ail_demo/main.py        entry point; the MCP tool on 8081

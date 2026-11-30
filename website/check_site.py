@@ -4,8 +4,9 @@
     check_site.py SITE_DIR --rules website/public.yml
     check_site.py SITE_DIR --rules website/public.yml --live https://example.pages.dev/
 
-Without --live: every text file under SITE_DIR is searched with the `forbidden` patterns
-of the rules file and for the repository's address, and the pages under `exclude_pages`
+Without --live: every text file under SITE_DIR, and the text inside every diagram (an SVG
+without the logos embedded in it), is searched with the `forbidden` patterns of the rules
+file and for the repository's address, and the pages under `exclude_pages`
 must be absent. With --live: the same pages are fetched from the address and searched as
 served, each must be byte for byte what was built (apart from what Cloudflare's proxy is known
 to do on a custom domain: it adds the analytics script and removes the e-mail opt-out
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import html
 import re
 import sys
 import time
@@ -28,7 +30,10 @@ from pathlib import Path
 
 import yaml
 
-TEXT = {".html", ".json", ".xml", ".txt", ".js", ".css"}
+TEXT = {".html", ".json", ".xml", ".txt", ".js", ".css", ".svg"}
+# A diagram is searched as its labels: the logos embedded in it as data: URIs are images,
+# not text, and character references are resolved so that nothing hides behind them.
+EMBEDDED = re.compile(r"data:[a-z]+/[a-z0-9.+-]+[;,][^\"')\s]*", re.IGNORECASE)
 AGENT = "agentic-infra-lab-docs-check/1.0"
 TIMEOUT, ATTEMPTS, WORKERS = 15, 3, 8
 SECRET_SHAPES = ("sk-", "JQQJ99")
@@ -52,8 +57,12 @@ def patterns(rules: dict, root: Path) -> list[re.Pattern]:
     return found
 
 
+def searchable(name: str, text: str) -> str:
+    return html.unescape(EMBEDDED.sub("", text)) if name.endswith(".svg") else text
+
+
 def search(name: str, text: str, pats: list[re.Pattern]) -> list[str]:
-    hits = []
+    hits, text = [], searchable(name, text)
     for pat in pats:
         m = pat.search(text)
         if m:

@@ -1,6 +1,6 @@
 ---
 title: experiments
-source_hash: 85713868769b526f
+source_hash: 59eb608873ffae59
 ---
 
 状态：计划中。还没有运行过任何实验，**目前没有任何结果**。下面的一切都是设计：假设都没有检验过，计划中的数字（重复次数、样本量）在整套栈运行起来之后可能会变。
@@ -35,6 +35,10 @@ source_hash: 85713868769b526f
 - **工具**：负载生成器和评分脚本还没有选定（TODO）。
 
 ## 1. GPU 共享与推理路由
+
+![实验 1 的设置：负载脚本、Agentgateway、llm-d EPP、两个 vLLM 副本，以及与它们共用一块按 HAMi 切分的 L40S 的图像模型，并标出三个变量](../docs/assets/diagrams/experiment-1.svg)
+
+*实验设置，标出了变化的部分。计划中，尚未运行。（图中文字为英文。）*
 
 **研究问题**。用 HAMi 把一块 GPU 分给两个 vLLM 副本，与一个不切分的副本相比，代价或收益是什么？多个 agent 共用这些副本时，llm-d EPP 的缓存感知路由是否比轮询有更好的时延？
 
@@ -94,6 +98,10 @@ source_hash: 85713868769b526f
 - 网关和 EPP 的视角包含路由时间，所以预期它们与 vLLM 的视角不同。这个差值的大小本身就值得关注。
 
 ## 2. 安全的 Agent 执行
+
+![OpenSandbox 之下沙箱 Pod 可以使用的三种运行时：runc、gVisor 和 Kata Containers，以及沙箱的两条出站路径](../docs/assets/diagrams/sandbox-runtimes.svg)
+
+*实验的三组就是中间的三种运行时；出站检查用的是底部的路径。（图中文字为英文。）*
 
 **研究问题**。在按需创建的沙箱里运行 agent 生成的代码时，每种可选的沙箱运行时（runc、gVisor、Kata Containers）在启动时间和资源上的代价是多少？每种各提供哪些隔离特性？
 
@@ -157,6 +165,10 @@ OpenSandbox 自己不给 trace 添加任何东西：它的 server、controller �
 确切的命令是 TODO。出口机制是把 Agentgateway 的 `egress` 监听器作为沙箱的 HTTP 代理，后面再加沙箱命名空间上的一条 `NetworkPolicy`；不使用 OpenSandbox 的按沙箱的 egress sidecar，因为它在 gVisor 下不工作。
 
 ## 3. 上下文连续性
+
+![实验 3 的设置：会话 1 把这一轮存入 PowerContext，会话 2 从空白开始并取回它](../docs/assets/diagrams/experiment-3.svg)
+
+*实验设置。计划中；PowerContext 尚未部署。（图中文字为英文。）*
 
 **研究问题**。PowerContext 能否让 agent 在新会话里继续一个任务？它对 token 用量和完成所需的轮数有什么影响？
 

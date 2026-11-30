@@ -2,9 +2,10 @@
 
 Four jobs:
 
-0. Files. Under docs_dir only Markdown pages and the stylesheet are published. The
-   pinned Mermaid bundle (website/fetch-mermaid.sh) is added and loaded on the pages
-   that have a diagram.
+0. Files. Under docs_dir only Markdown pages, the stylesheet and the exported diagrams
+   (docs/assets/diagrams/*.svg; their draw.io sources and the logo files stay behind) are
+   published. The pinned Mermaid bundle (website/fetch-mermaid.sh) is added and loaded on
+   the pages that have a Mermaid diagram.
 
 1. Links. The pages are built from where they live in the repository, and many of them
    link to things that are not pages: scripts, manifests, directories. Such a link is
@@ -21,13 +22,15 @@ Four jobs:
    website/public.yml: pages are left out; passages between `<!-- internal:start -->`
    and `<!-- internal:end -->` and listed table rows are dropped; wording is replaced;
    links to the (private) repository become plain text. At the end every text file of
-   the built site is searched for strings that must not be published; one hit fails
+   the built site, and the text inside every diagram, is searched for strings that must
+   not be published; one hit fails
    the build and removes the built site. A rule that no longer matches anything fails
    it too, so the lists cannot silently go stale.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import os
@@ -48,7 +51,17 @@ RULES_FILE = ROOT / "website" / "public.yml"
 BRANCH = "main"
 MERMAID_SRC = ROOT / ".out" / "docs-vendor" / "mermaid.min.js"  # website/fetch-mermaid.sh
 MERMAID_URI = "assets/javascripts/mermaid.min.js"
-TEXT_SUFFIXES = {".html", ".json", ".xml", ".txt", ".js", ".css"}
+TEXT_SUFFIXES = {".html", ".json", ".xml", ".txt", ".js", ".css", ".svg"}
+# The exported diagrams: the only images of the site. A diagram is text, and is searched
+# like a page, without the logos embedded in it as data: URIs, which are not text.
+DIAGRAM = re.compile(r"^docs/assets/diagrams/[^/]+\.svg$")
+EMBEDDED = re.compile(r"data:[a-z]+/[a-z0-9.+-]+[;,][^\"')\s]*", re.IGNORECASE)
+
+
+def searchable(path: Path) -> str:
+    """What the forbidden patterns are searched in: a file's text; of a diagram, its labels."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return html.unescape(EMBEDDED.sub("", text)) if path.suffix == ".svg" else text
 
 _state: dict = {}
 
@@ -136,13 +149,15 @@ def on_config(config):
 
 
 def on_files(files, config):
-    # Under docs_dir only Markdown pages and the stylesheet are published: the symbolic
-    # links lead into the source tree, and none of that is to be copied into the site.
+    # Under docs_dir only Markdown pages, the stylesheet and the exported diagrams are
+    # published: the symbolic links lead into the source tree, and nothing else of it is
+    # to be copied into the site.
     docs_dir = Path(config.docs_dir)
     for file in list(files):
         if not Path(file.abs_src_path or "").is_relative_to(docs_dir):
             continue  # the theme's and the plugins' own files
-        keep = file.is_documentation_page() or file.src_uri.startswith("stylesheets/")
+        keep = (file.is_documentation_page() or file.src_uri.startswith("stylesheets/")
+                or bool(DIAGRAM.match(file.src_uri)))
         if not keep or _source(file.src_uri) in _state["excluded"]:
             files.remove(file)
     _state["pages"] = {f.src_uri for f in files.documentation_pages()}
@@ -173,7 +188,7 @@ def _retarget(target: str, base: str, config) -> str:
         return target
     if resolved == ".":
         resolved = ""
-    if resolved in _state["pages"]:
+    if resolved in _state["pages"] or DIAGRAM.match(resolved):
         return target
     on_disk = ROOT / resolved
     readme = posixpath.join(resolved, "README.md")
@@ -361,7 +376,7 @@ def on_post_build(config):
         # The theme's own bundles are not content.
         if "assets" in path.relative_to(site).parts[:1]:
             continue
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = searchable(path)
         for pattern in _state["forbidden"]:
             match = pattern.search(text)
             if match:

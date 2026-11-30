@@ -1,6 +1,6 @@
 ---
 title: 沙箱选型：沙箱之下的运行时，以及沙箱管理器
-source_hash: 7cb1756f4dd5267b
+source_hash: 9b58ecfaba380552
 ---
 
 状态：**对比，并且已经决定**。负责人在 2026-11-27 表示 Kata Containers 不是必选，读过这份对比之后，当天做了决定（[`design.md`](design.md) 第 10 节）：
@@ -23,6 +23,10 @@ source_hash: 7cb1756f4dd5267b
 两者互不相关：任何一个管理器都可以使用任何一种运行时，因为运行时是通过 Pod 上的 Kubernetes `RuntimeClass` 选择的。
 
 自三幕演示（2026-11-27）起，两者前面多了第三样东西，它对两者都没有改变：agent 经 Agentgateway 访问管理器的 MCP server，由 Agentgateway 决定 agent 可以调用其中的哪些工具（[`demo.md`](demo.md) 第 3 节）。自负责人 2026-11-27 决定采用可观测性方案 V1 起，沙箱的 HTTP 出站经过同一个网关的一个监听器，由它拒绝；下文的 `NetworkPolicy` 开了一个口子，通向这个监听器；其余的一切仍由策略封闭（[`demo.md`](demo.md) 第 10 节）[P10 到 P15]。本文下面说到出口由 `NetworkPolicy` 封闭的地方，都要连同这个口子一起理解。
+
+![agent 的工具调用经 Agentgateway 和 OpenSandbox 到达沙箱 Pod；Pod 可以使用的三种运行时：runc、gVisor（默认）和 Kata Containers（可选）；以及沙箱的两条出站路径](assets/diagrams/sandbox-runtimes.svg)
+
+*一张图里的两层：管理器（上排）、沙箱之下的运行时（中间），以及出站路径，它在三种运行时下都一样。（图中文字为英文。）*
 
 ## 1. (a) 沙箱之下的运行时
 

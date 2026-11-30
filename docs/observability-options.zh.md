@@ -1,6 +1,6 @@
 ---
 title: 可观测性选型：哪套栈能做到一个请求一条 trace
-source_hash: 0accfbf1a0acc512
+source_hash: abbb9f8621ccc614
 ---
 
 状态：**已决定**。负责人在 2026-11-27 选了 **V1**：不替换组件，链路追踪的缺口就地补上。V1 现在就是 [`demo.md`](demo.md) 第 10 节、[`design.md`](design.md) 第 3.5b 和 3.11 节以及各清单里的方案。**V2a 仍是指定的次选；V2b 和 V3 是评估过的选项**。随同一个决定，Agent Substrate 进入了 `full` profile，只是因为 kagent 依赖它（`design.md` 第 3.10a 节）；那不是 V2。第 1 到 8 节是当时交给负责人的对比；第 9 节说明决定了什么，以及之后对 V1 的验证显示了什么；第 10 节列出仍未定的事项。
@@ -8,6 +8,16 @@ source_hash: 0accfbf1a0acc512
 它回应的是负责人 2026-11-27 在 pull request 4 上给出的方向：为了更好的链路追踪和可观测性，可以替换原计划里的组件，也可以安装 agent-substrate。"一层一个项目" 保持不变。
 
 每一条结论在 [`compatibility.md`](compatibility.md) 里都有对应的行（本文对应 O 节和 P 节，更早的链路追踪工作对应 N 节），并带有那里使用的五种状态之一。为此做了几次一次性的本地验证，之后都删除了；第 7 节和第 9 节写明了到底运行过什么。这里的内容都没有在 GPU 上、在 x86_64 上或在 Vultr 目标环境上运行过。
+
+**已决定的状态（V1），用两张图表示。** 得出这个决定的对比从下面开始。
+
+![哪些组件向 Jaeger 发送 span，哪些被 Prometheus 抓取，以及谁读取这两者](assets/diagrams/telemetry.svg)
+
+*trace 和指标从哪里来。虚线：为 Cloud 设计，尚未部署。（图中文字为英文。）*
+
+![一个任务的 trace 包含什么：任务、沙箱、带有模型调用和工具调用的 agent 运行、图像编辑，以及一次被拒绝的出站请求](assets/diagrams/one-trace.svg)
+
+*一个任务就是一条 trace。条形不按比例。（图中文字为英文。）*
 
 ## 1. 问题：四个发现
 

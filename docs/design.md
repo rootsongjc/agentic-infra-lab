@@ -49,7 +49,8 @@ Two Vultr servers in one region, joined by one Vultr VPC, forming one K3s cluste
 | K3s role | server (control plane, datastore) and worker | agent (worker) |
 | Carries the GPU | No | **Yes** |
 | Runs sandbox pods (gVisor by default, Kata if selected) | **Yes** | No |
-| Other workloads | Monitoring, Agentgateway, OpenSandbox control plane, PowerContext, kagent (full) | The two vLLM replicas, the image model, speech to text, the HAMi device plugin |
+| Pinned to it by the manifests | PowerContext (node label; the only node that holds its locally built image). Sandbox pods, counted in the row above (RuntimeClass). The demo application, where it is deployed (node label; the `local` profile only so far) | The two vLLM replicas, the image model, speech to text (node selector `gpu=on`), the HAMi device plugin |
+| Not pinned | Monitoring, Agentgateway, the llm-d EPP, Jaeger, the OpenSandbox control plane, kagent (full): their values and manifests carry no node constraint. `minimal`: either node. `full`: here, because `gpu-0` is tainted | In `minimal` they may land here too. In `full` the taint `nvidia.com/gpu=present:NoSchedule` keeps off every pod that does not tolerate it (3.10a) |
 | Node labels | `agentic-infra-lab/node=cp-0`, `agentic-infra-lab/gvisor=true`; with the Kata opt-in also `agentic-infra-lab/kata=true` | `agentic-infra-lab/node=gpu-0`, `gpu=on` (HAMi's default device-plugin selector [D10]) |
 | Profiles | all three | `minimal`, `full` |
 
@@ -67,8 +68,9 @@ Why this split:
 - **VKE is not used** because it cannot take bare-metal workers (unchanged from the
   architecture document).
 
-Pods without a node constraint (Agentgateway, the llm-d EPP, monitoring) may land on
-either node. Nothing in the plan depends on where they land. Pods that do depend on a
+Pods without a node constraint (Agentgateway, the llm-d EPP, monitoring, Jaeger, the
+OpenSandbox control plane, kagent) may land on either node in `minimal`; in `full`,
+`gpu-0` is tainted and they stay on `cp-0`. Nothing in the plan depends on where they land. Pods that do depend on a
 node are pinned: vLLM, the image model and speech to `gpu=on`, sandboxes through the RuntimeClass of the selected runtime, and
 PowerContext to `cp-0`, the only node that holds its locally built image.
 
@@ -282,7 +284,7 @@ Agentgateway. The reasoning, the tools and the limits: [`demo.md`](demo.md), sec
 | Public routes | [`components/demo/manifests/demo-entry.yaml`](../components/demo/manifests/demo-entry.yaml), namespace `demo`: `HTTPRoute`s on the `public` listener for the demo application; local rate limits of 20 requests a second on `/api/tap` and 30 a minute on `POST /api/jobs` [N17, N18]; a `NetworkPolicy` admitting the Gateway's proxy pods and Prometheus to the application |
 | Not there yet | Outside the `local` profile, the three MCP servers; in it, two of them are deployed from the demo application's image since 2026-11-28 and the camera target has no backend (the camera tool was dropped). The OpenSandbox MCP server has no upstream image [N7] and runs from the demo application's image; the `image` target is the demo application; the `camera` target is the camera tool on a machine on stage, here a placeholder host to be replaced by a tunnel's name at deploy time [N11]. The profiles declare these Services as `unbuilt` so that the virtual test accepts the references |
 | Probed | The local variant of the MCP manifest and the public routes were applied once on K3s v1.37.2 with stand-ins for the missing servers [N6, N8, N9, N18] |
-| Verified after install | `tools/list` on `/mcp` with the `agent` key returns three tools, and without a key the Gateway answers 401; `/v1/models` on the `public` listener answers 404 |
+| Verified after install | `tools/list` on `/mcp` with the `agent` key returns three tools (as built in the `local` profile: two, `sandbox_command_run` and `image_edit_image`, because the `camera` target has no backend and is skipped), and without a key the Gateway answers 401; `/v1/models` on the `public` listener answers 404 |
 
 ### 3.5b Agentgateway as the sandboxes' egress proxy
 
@@ -464,7 +466,7 @@ demo, embedded through its SDK and running in the cluster. Details and caveats:
 | Install | Python package `deepseek-harness-sdk==0.2.2rc2`, a dependency of the demo application. It pulls `deepseek-harness-runtime-bin==0.2.2rc2`, which carries the `dsh` runtime for Linux x64 and arm64 [L30]. No chart, no image of its own |
 | Where it runs | As a child process of the demo application, in that application's pod (in the `local` profile only so far). The SDK starts `dsh` in its SDK profile and talks to it over stdio JSON-RPC [L16]. **One runtime process per job**, started with a generated profile patch and closed when the job ends, because that is how each job gets its own trace context [P3]. About 1 s to start and 0.55 GiB while it runs, in the probe [P5] |
 | Model | Agentgateway, `http://inference-gateway.inference.svc.cluster.local/v1`, OpenAI-compatible [G10] |
-| Tools | One MCP server: Agentgateway's `/mcp` endpoint, with a static key in a header [N15]. Behind it, three tools: the stage camera, the sandbox, image editing (3.5a). Was: two MCP servers reached directly. Intended: no shell or file tools of its own; the SDK's minimal profile includes local execution, and whether it can be removed is unknown [L33] |
+| Tools | One MCP server: Agentgateway's `/mcp` endpoint, with a static key in a header [N15]. Behind it, three tools: the stage camera, the sandbox, image editing (3.5a). As built, two: the camera tool was dropped on 2026-11-28, and its target stays declared in the manifest without a backend. Was: two MCP servers reached directly. Intended: no shell or file tools of its own; the SDK's minimal profile includes local execution, and whether it can be removed is unknown [L33] |
 | Tracing | The harness emits no spans [N44]. The demo application gives each job's runtime a static `traceparent` header for the model provider and for the MCP server; the gateway then puts the job's model and tool calls into the job's trace [P1, P2] |
 | Memory | The PowerContext plugin, installed into the harness home on the pod's volume [G9] |
 | Settings that matter | Session-log upload to DeepSeek off [L25]; a harness home that is not shared with anything else |
@@ -484,6 +486,10 @@ port-forwarded gateway [G10], the OpenSandbox MCP server over stdio [F4], and th
 PowerContext plugin [G8].
 
 ## 4. Install order
+
+![The install steps 1 to 26 grouped by make target: provision, bootstrap, deploy, then verify, demo, benchmark and destroy](assets/diagrams/install-order.svg)
+
+*The steps in the order of the table below, by `make` target. The exact dependencies are in the graph that follows.*
 
 An arrow means "must exist before". The order is enforced by the virtual test: a step
 that renders a custom resource before the step that installs its CRD fails, and so does a
@@ -658,6 +664,18 @@ pod: `POST /v1/images/edits` to `svc/flux2-klein-edit:8000` (18 GiB slice) and
 `POST /v1/audio/transcriptions` to `svc/whisper-turbo:8000` (3 GiB slice), each by an
 exact-path `HTTPRoute`, without the EPP.
 
+**That is the design, and for image edits it is not built.** In the one place where an
+image edit runs today, the demo application in the Local option, the application calls
+the external provider itself over HTTPS, with the key in its own Secret (Azure, with
+Alibaba Model Studio behind it; `apps/demo/ail_demo/imaging/`). The call does not pass
+the gateway: no gateway span, metric or policy applies to it, and the application sends
+its own span instead. The Local profile does declare an `image-edit` model route on the
+gateway, with a placeholder Secret, and the application has a `gateway` backend written
+for it; nothing calls the route, and that backend was never run. The route through the
+gateway stays the recorded design (owner decision of 2026-11-29, section 10: a
+deliberate, temporary deviation); what moving back takes is in
+[`../apps/demo/README.md`](../apps/demo/README.md), "The key's place".
+
 In `external-api` the path ends at Agentgateway, which calls the external provider over
 HTTPS using a key held in a Secret.
 
@@ -770,6 +788,10 @@ job (risk R26). Before the owner's decision of 2026-11-27 each model turn and to
 was a trace of its own, lined up by time.
 
 ## 6. GPU memory budget
+
+![The L40S split by HAMi quota into two 11 GiB replicas, 18 GiB for the image model and 3 GiB for speech; and what one replica holds inside its 11 GiB](assets/diagrams/gpu-budget.svg)
+
+*The split of the card and the inside of one replica, to scale. A paper budget.*
 
 **A paper budget, not a measurement.** No number below has been observed on a GPU. The
 split was decided by the owner on 2026-11-27 (section 10) and replaces the earlier plan

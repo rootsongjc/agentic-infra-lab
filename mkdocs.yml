@@ -134,6 +134,7 @@ plugins:
             Harness: Harness
             Infrastructure: 基础设施
             Dashboards: 仪表盘
+            Logos and trademarks: Logo 与商标
             DeepSeek harness: DeepSeek Harness
 
 markdown_extensions:
@@ -208,3 +209,4 @@ nav:
           - K3s: infra/k3s/README.md
           - Terraform: infra/terraform/README.md
       - Dashboards: dashboards/README.md
+      - Logos and trademarks: docs/assets/logos/README.md

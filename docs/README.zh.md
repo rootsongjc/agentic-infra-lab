@@ -1,6 +1,6 @@
 ---
 title: 文档索引
-source_hash: 3dca41f7c8cc14cf
+source_hash: 592c579365a9f7b4
 ---
 
 设计文档。
@@ -14,5 +14,6 @@ source_hash: 3dca41f7c8cc14cf
 - [observability-options.md](observability-options.md)：怎样做到一个请求一条 trace，并让出口决策可见：现状、就地修补、带或不带 kagent 的 agent-substrate、更新的 vLLM-Omni；agent-substrate 是什么。负责人选择了就地修补（V1）；文档记录了这个决定、对 V1 的验证结果，以及仍未解决的问题。
 - [compatibility.md](compatibility.md)：已固定版本的兼容性矩阵，每一行都附有依据和状态。
 - [roadmap.md](roadmap.md)：P0/P1/P2 各阶段。
+- [assets/logos/README.md](assets/logos/README.md)：图中使用的 logo，以及每个 logo 的来源和条款。图本身（draw.io 源文件和导出的 SVG）在 `assets/diagrams/`。
 
 状态：描述的是计划中的设计，做过纸面检查和离线渲染（`make virtual-test`）。云上目标环境里什么都没有部署。Local 方案可以拉起来（`local.md`）；其余执行过的检查，是记录在 `deployment-options.md` 第 9 节里的几次一次性本地可行性验证。

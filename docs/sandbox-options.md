@@ -37,6 +37,10 @@ has one opening, to that listener; everything else stays closed by the policy
 ([`demo.md`](demo.md), section 10) [P10 to P15]. Where this document says below that
 egress is closed by a `NetworkPolicy`, read it with that opening.
 
+![The agent's tool call through Agentgateway and OpenSandbox to a sandbox pod; the three runtimes a pod can have, runc, gVisor (default) and Kata Containers (opt-in); and the two ways out of a sandbox](assets/diagrams/sandbox-runtimes.svg)
+
+*Both layers in one picture: the manager (top row), the runtime under the sandbox (middle), and the egress path, which is the same under all three runtimes.*
+
 ## 1. (a) The runtime under the sandbox
 
 What runs in a sandbox: image-processing code written by the agent, on a photo uploaded

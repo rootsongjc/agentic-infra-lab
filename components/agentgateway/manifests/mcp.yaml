@@ -13,10 +13,15 @@
 #   sandbox  the OpenSandbox MCP server (opensandbox-mcp 1.2.1, Streamable HTTP, /mcp). It
 #            has no published image; it runs from the demo application's image, in
 #            namespace opensandbox-system, and does not exist until that image does.
-#   image    the demo application's own `edit_image` tool. Not written yet.
+#   image    the demo application's own `edit_image` tool (apps/demo, port 8081).
 #   camera   the stage-camera tool. It runs on the machine the camera is plugged into, not
-#            in the cluster (docs/demo.md section 11). Not written yet.
+#            in the cluster (docs/demo.md section 11).
 #            Cloud: reached through an outbound tunnel from the stage machine.
+#            DROPPED on 2026-11-28 and not written: the room photo is uploaded from a
+#            phone. The target and its rule are kept as the design stood; without a
+#            backend the target is skipped (FailOpen), so the agent as built sees two
+#            tools, sandbox_command_run and image_edit_image. Removing the target
+#            changes the backend, the rule and the Secret below, not only this text.
 #
 # `failureMode: FailOpen`: a target that cannot be reached is skipped and the others keep
 # working. That is what lets Act 1 fall back to an uploaded photo when the camera is down,

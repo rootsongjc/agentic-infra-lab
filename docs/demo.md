@@ -48,6 +48,16 @@ a Kubernetes GPU workload config checker from a terminal in five steps. The five
 capabilities it exercised (inference, sandboxed execution, memory, session handoff,
 concurrency) are all still exercised; section 5 maps them.
 
+**The reduced demo as built**, before the design. Act 1 and Act 3 run in the Local option:
+
+![Act 1 as built: the presenter's phone, Agentgateway, the demo application and the harness, the model on the Mac, the sandbox, the image provider with three requests at once and its fallback, the big screen](assets/diagrams/demo-act1.svg)
+
+*Act 1 as built in the Local option, in the order of a job (1 to 5). The dashed boxes at the bottom are in the design below and are not built.*
+
+![Act 3 as built: the rate limit at the gateway, the blocked egress of a sandbox, and the trace of one job](assets/diagrams/demo-act3.svg)
+
+*Act 3 as built: the gateway rejects taps over its limit, refuses a sandbox's upload, and a job is one trace. What each view of the big screen reads is on the right.*
+
 ## 1. What the audience sees
 
 **Act 1, the group photo (about 1 min 45 s).** The presenter asks the agent to look at the
@@ -253,6 +263,18 @@ Either would need a new owner decision.
 
 ### The three tools, all through Agentgateway
 
+**As built (the reduced demo in the Local option): two tools, three calls.** The stage
+camera tool was dropped on 2026-11-28, so the agent has `sandbox_command_run` and
+`image_edit_image`, and a job is three calls of them through the gateway: `normalize` in
+the sandbox, `edit_image`, `finish` in the sandbox
+([`apps/demo`](../apps/demo/README.md), "What a job does"). The manifests still declare
+the third target, `camera`, and its rule: it has no backend, and the gateway is set to
+skip a target it cannot reach (`failureMode: FailOpen`). It was left in on purpose.
+Taking it out is more than a change of text: it changes the gateway's backend and its
+authorisation rule, the Secret `make deploy` creates for it and what the virtual test
+renders, and none of that was re-run. The rest of this section is the design with three
+tools, as it stood.
+
 **Decided by the owner on 2026-11-27: all tool calls go through Agentgateway**
 ([`design.md`](design.md), section 10). This closes the question the first iteration left
 open, when the harness reached the OpenSandbox MCP server and the demo application
@@ -268,7 +290,7 @@ the agent **exactly three tools**
 | --- | --- | --- | --- |
 | `camera_capture_frame()` | The camera tool, on the machine on stage (section 11) | Takes one still frame, uploads it to the demo application, returns a reference to it | Act 1 only |
 | `sandbox_command_run(sandbox_id, command)` | The OpenSandbox MCP server, `opensandbox-mcp` 1.2.1 | Runs a command in the job's sandbox | Everything that touches image bytes with ordinary code: decoding the upload, checking and normalising it, and finishing the result (label, thumbnail) |
-| `image_edit_image(prompt)` | The demo application | Asks the image model to edit the session's current image; the application forwards to Agentgateway's `/v1/images/edits` | The edit itself |
+| `image_edit_image(prompt)` | The demo application | Asks the image model to edit the session's current image; the application forwards to Agentgateway's `/v1/images/edits` (the design; as built it calls the provider itself, see "Image editing" below) | The edit itself |
 
 How the gateway does it, with the evidence:
 
@@ -413,7 +435,8 @@ Notes on individual hops:
   holds the provider's key; neither the demo app nor the sandbox sees it. **Temporarily not so**
   (owner decision, 2026-11-29): with the provider adapters the demo application holds the
   key and calls the provider itself ([`design.md`](design.md), section 10). The provider
-  the owner chose for Local is Alibaba Model Studio (Bailian), which edits the photo.
+  for Local is Azure (`gpt-image-2.5-flare`), with Alibaba Model Studio (Bailian) behind
+  it when Azure refuses or fails; both edit the photo.
 - **`image_edit_image` loops through the gateway twice**: once as a tool call to the
   demo application, once as the application's model call. The owner's decision names the
   camera tool and the sandbox tool; this design sends the third tool the same way, so

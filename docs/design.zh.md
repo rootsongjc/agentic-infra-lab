@@ -1,6 +1,6 @@
 ---
 title: 设计
-source_hash: c3bec38367ab25bf
+source_hash: c9004a620da842aa
 ---
 
 状态：**纸面上的计划**。这里描述的内容都没有部署，其中任何部分都没有在 GPU 上、在 KVM 下或在真实集群里运行过。已固定的版本对照上游来源检查过，也用离线渲染（`make virtual-test`）检查过；每一条版本结论背后的依据，以及仍然未知的事项，见 [`compatibility.md`](compatibility.md)。本文陈述上游项目的某个事实时，方括号里的行 ID（例如 [B3]）指向那条依据。
@@ -25,7 +25,8 @@ source_hash: c3bec38367ab25bf
 | K3s 角色 | server（控制面、数据存储）兼 worker | agent（worker） |
 | 带 GPU | 否 | **是** |
 | 运行沙箱 Pod（默认 gVisor，选了 Kata 则用 Kata） | **是** | 否 |
-| 其他工作负载 | 监控、Agentgateway、OpenSandbox 控制面、PowerContext、kagent（full） | 两个 vLLM 副本、图像模型、语音转文字、HAMi device plugin |
+| 由清单固定在这个节点上 | PowerContext（节点标签；只有这个节点上有它在本地构建的镜像）。沙箱 Pod，已计入上一行（RuntimeClass）。演示应用，在部署了它的地方（节点标签；目前只有 `local` profile） | 两个 vLLM 副本、图像模型、语音转文字（节点选择器 `gpu=on`）、HAMi device plugin |
+| 不固定 | 监控、Agentgateway、llm-d EPP、Jaeger、OpenSandbox 控制面、kagent（full）：它们的 values 和清单里没有节点约束。`minimal`：任一节点。`full`：在这里，因为 `gpu-0` 带污点 | 在 `minimal` 里它们也可能落在这里。在 `full` 里，污点 `nvidia.com/gpu=present:NoSchedule` 把所有不容忍它的 Pod 挡在外面（3.10a） |
 | 节点标签 | `agentic-infra-lab/node=cp-0`、`agentic-infra-lab/gvisor=true`；选用 Kata 时还有 `agentic-infra-lab/kata=true` | `agentic-infra-lab/node=gpu-0`、`gpu=on`（HAMi device plugin 的默认选择器 [D10]） |
 | Profile | 全部三个 | `minimal`、`full` |
 
@@ -36,7 +37,7 @@ source_hash: c3bec38367ab25bf
 - **控制面放在更便宜、寿命更长的节点上**。GPU 实例是贵的那部分，可以销毁重建而不丢集群状态。这样 `external-api` profile 只需要 `cp-0`。
 - **不用 VKE**，因为它不能接入裸金属 worker（与架构文档相同，没有变化）。
 
-没有节点约束的 Pod（Agentgateway、llm-d EPP、监控）可能落在任一节点上。计划里没有任何东西依赖它们落在哪里。确实依赖节点的 Pod 都做了固定：vLLM、图像模型和语音固定到 `gpu=on`，沙箱通过所选运行时的 RuntimeClass 固定，PowerContext 固定到 `cp-0`，只有这个节点上有它在本地构建的镜像。
+没有节点约束的 Pod（Agentgateway、llm-d EPP、监控、Jaeger、OpenSandbox 控制面、kagent）在 `minimal` 里可能落在任一节点上；在 `full` 里 `gpu-0` 带污点，它们留在 `cp-0`。计划里没有任何东西依赖它们落在哪里。确实依赖节点的 Pod 都做了固定：vLLM、图像模型和语音固定到 `gpu=on`，沙箱通过所选运行时的 RuntimeClass 固定，PowerContext 固定到 `cp-0`，只有这个节点上有它在本地构建的镜像。
 
 ### 规格、价格和供应情况：待确认
 
@@ -213,7 +214,7 @@ L40S 规格在哪里都没有列出，这是第一个待定事项（第 9 节）
 | 公开路由 | [`components/demo/manifests/demo-entry.yaml`](../components/demo/manifests/demo-entry.yaml)，命名空间 `demo`：`public` 监听器上给演示应用的若干 `HTTPRoute`；本地限流，`/api/tap` 每秒 20 个请求，`POST /api/jobs` 每分钟 30 个 [N17, N18]；一个 `NetworkPolicy`，允许 Gateway 的代理 Pod 和 Prometheus 访问应用 |
 | 还没有的 | 在 `local` profile 之外，是三个 MCP server；在 `local` 里，其中两个从 2026-11-28 起由演示应用的镜像部署，camera target 没有后端（摄像头工具已取消）。OpenSandbox MCP server 没有上游镜像 [N7]，从演示应用的镜像运行；`image` target 就是演示应用；`camera` target 是台上一台机器上的摄像头工具，这里是一个占位主机名，部署时换成隧道的名字 [N11]。各 profile 把这些 Service 声明为 `unbuilt`，这样 virtual test 才接受这些引用 |
 | 验证过的 | MCP 清单的 local 变体和公开路由在 K3s v1.37.2 上应用过一次，缺失的 server 用替身代替 [N6, N8, N9, N18] |
-| 安装后验证 | 用 `agent` 密钥在 `/mcp` 上调用 `tools/list` 返回三个工具，不带密钥时 Gateway 回答 401；`public` 监听器上的 `/v1/models` 回答 404 |
+| 安装后验证 | 用 `agent` 密钥在 `/mcp` 上调用 `tools/list` 返回三个工具（`local` profile 里已实现的情况是两个：`sandbox_command_run` 和 `image_edit_image`，因为 `camera` target 没有后端，被跳过），不带密钥时 Gateway 回答 401；`public` 监听器上的 `/v1/models` 回答 404 |
 
 ### 3.5b Agentgateway 作为沙箱的出口代理
 
@@ -379,7 +380,7 @@ Kubernetes 1.37 超出了 OpenSandbox 1.2.1 声明的范围（最高 v1.34）[A1
 | 安装 | Python 包 `deepseek-harness-sdk==0.2.2rc2`，是演示应用的一个依赖。它会拉取 `deepseek-harness-runtime-bin==0.2.2rc2`，后者带有 Linux x64 和 arm64 的 `dsh` 运行时 [L30]。没有 chart，也没有自己的镜像 |
 | 在哪里运行 | 作为演示应用的子进程，在该应用的 Pod 里（目前只在 `local` profile 里）。SDK 以它的 SDK profile 启动 `dsh`，通过 stdio 上的 JSON-RPC 与它通信 [L16]。**每个任务一个运行时进程**，启动时带一份生成的 profile patch，任务结束时关闭，因为每个任务就是这样拿到自己的 trace 上下文的 [P3]。在验证里，启动约 1 s，运行时占 0.55 GiB [P5] |
 | 模型 | Agentgateway，`http://inference-gateway.inference.svc.cluster.local/v1`，OpenAI 兼容 [G10] |
-| 工具 | 一个 MCP server：Agentgateway 的 `/mcp` 端点，请求头里带一个静态密钥 [N15]。它后面有三个工具：舞台摄像头、沙箱、图像编辑（3.5a）。此前是：直接访问两个 MCP server。意图是：它自己不带 shell 或文件工具；SDK 的 minimal profile 包含本地执行，能否去掉未知 [L33] |
+| 工具 | 一个 MCP server：Agentgateway 的 `/mcp` 端点，请求头里带一个静态密钥 [N15]。它后面有三个工具：舞台摄像头、沙箱、图像编辑（3.5a）。已实现的是两个：摄像头工具已在 2026-11-28 取消，它的 target 仍然声明在清单里，但没有后端。此前是：直接访问两个 MCP server。意图是：它自己不带 shell 或文件工具；SDK 的 minimal profile 包含本地执行，能否去掉未知 [L33] |
 | 链路追踪 | harness 不产生 span [N44]。演示应用给每个任务的运行时一个静态的 `traceparent` 请求头，用于模型 provider 和 MCP server；网关随后把该任务的模型调用和工具调用放进该任务的 trace [P1, P2] |
 | 记忆 | PowerContext 插件，安装在 Pod 卷上的 harness home 里 [G9] |
 | 重要的设置 | 关闭向 DeepSeek 上传会话日志 [L25]；harness home 不与其他任何东西共用 |
@@ -390,6 +391,10 @@ Kubernetes 1.37 超出了 OpenSandbox 1.2.1 声明的范围（最高 v1.34）[A1
 早先的设计，作为演示改变之前的计划记录保留下来：harness 运行在开发者的 MacBook 上，而不是集群里。`@deepseek-ai/dsh@0.2.2-rc.1`（需要 Node 24.9 或更新），配置一个协议为 `openai-completions` 的自定义模型 API，其 base URL 是 port-forward 出来的网关 [G10]；配置走 stdio 的 OpenSandbox MCP server [F4]；以及 PowerContext 插件 [G8]。
 
 ## 4. 安装顺序
+
+![安装步骤 1 到 26，按 make 目标分组：provision、bootstrap、deploy，然后是 verify、demo、benchmark 和 destroy](assets/diagrams/install-order.svg)
+
+*步骤按下表的顺序排列，按 `make` 目标分组。精确的依赖关系在后面的图里。（图中文字为英文。）*
 
 箭头表示 "必须先存在"。这个顺序由 virtual test 强制保证：如果某个步骤渲染出的自定义资源，其 CRD 要到后面的步骤才安装，这个步骤就失败；使用了此前没有任何步骤创建的命名空间的步骤也会失败。
 
@@ -530,6 +535,8 @@ Gateway 按一条 `HTTPRoute` 路由，其后端是 `InferencePool`；这个 poo
 
 图像编辑和转写请求从同一个 Gateway 进入，直接到各自唯一的 Pod：`POST /v1/images/edits` 到 `svc/flux2-klein-edit:8000`（18 GiB 切片），`POST /v1/audio/transcriptions` 到 `svc/whisper-turbo:8000`（3 GiB 切片），各由一条精确路径的 `HTTPRoute` 路由，不经过 EPP。
 
+**这是设计；对图像编辑来说，它还没有实现。** 今天唯一真正运行图像编辑的地方是 Local 方案里的演示应用，在那里应用自己通过 HTTPS 调用外部服务商，密钥放在应用自己的 Secret 里（Azure，后备是阿里云百炼；`apps/demo/ail_demo/imaging/`）。这次调用不经过网关：没有网关的 span、指标或策略作用于它，应用改为发出自己的 span。Local profile 确实在网关上声明了一条 `image-edit` 模型路由，配一个占位 Secret，应用里也为它写了一个 `gateway` 后端；但没有任何东西调用这条路由，那个后端也从未运行过。经过网关的路径仍是记录在案的设计（负责人 2026-11-29 的决定，第 10 节：一次有意的、暂时的偏离）；改回去需要做什么，见 [`../apps/demo/README.md`](../apps/demo/README.md) 的“密钥放在哪里”。
+
 在 `external-api` 里，路径止于 Agentgateway，它用 Secret 里的密钥，通过 HTTPS 调用外部 provider。
 
 ### 执行
@@ -627,6 +634,10 @@ span 是推送的，不是拉取的，通过 OTLP 发到 `jaeger.tracing.svc.clu
 所以，观众的一个请求就是一条 trace，harness 的各轮平铺在演示应用的一个 span 之下（[`demo.md`](demo.md) 第 10 节）。代价是每个任务一个 harness 运行时（风险 R26）。在负责人 2026-11-27 的决定之前，每一轮模型调用和每一次工具调用都是一条单独的 trace，按时间对齐。
 
 ## 6. GPU 显存预算
+
+![L40S 按 HAMi 配额切分：两个 11 GiB 的副本、图像模型 18 GiB、语音 3 GiB；以及一个副本在它的 11 GiB 里装了什么](assets/diagrams/gpu-budget.svg)
+
+*显卡的切分和一个副本的内部，按比例绘制。纸面预算。（图中文字为英文。）*
 
 **这是纸面预算，不是测量结果**。下面没有一个数字是在 GPU 上观察到的。这个划分由负责人在 2026-11-27 决定（第 10 节），取代了早先的计划：两个副本各 20 GiB，卡上其余部分不分配；理由和备选方案见 [`deployment-options.md`](deployment-options.md) 第 7 节。
 

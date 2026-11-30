@@ -23,6 +23,10 @@ memory budget (section 3), and a third local probe (section 9).
 
 ## 1. The two options
 
+![Where things run: Local, a Mac Mini with llama.cpp and one K3s node in an OrbStack machine; Cloud, two Vultr servers, cp-0 and gpu-0, in one VPC](assets/diagrams/topology.svg)
+
+*Local and Cloud side by side. Local is what `make provision` to `make deploy` bring up today; Cloud is the design and is not deployed.*
+
 Recorded owner decisions (2026-11-27, [`design.md`](design.md) section 10):
 
 | | **Local** | **Cloud** |

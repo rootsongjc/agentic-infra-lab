@@ -30,6 +30,9 @@ Design documentation.
 - [compatibility.md](compatibility.md): the compatibility matrix for the pinned versions,
   every row with its evidence and status.
 - [roadmap.md](roadmap.md): the P0/P1/P2 phases.
+- [assets/logos/README.md](assets/logos/README.md): the logos used in the diagrams, with
+  each one's source and terms. The diagrams themselves (draw.io sources and their SVG
+  exports) are in `assets/diagrams/`.
 
 Status: describes the planned design, checked on paper and by an offline render
 (`make virtual-test`). Nothing has been deployed on the cloud target. The Local option

@@ -1,6 +1,6 @@
 ---
 title: 演示：照片编辑 agent 的三幕现场演示
-source_hash: 541b3207e8c3b22c
+source_hash: 463182689045c6dc
 ---
 
 状态：**这是一份设计，其中一个精简版本已经构建并能运行**。演示应用已有第一版（[`apps/demo`](../apps/demo/README.md)）：第一幕和第三幕在 Local 方案里可以端到端运行。图像这一步是 Azure 上的真实编辑（`gpt-image-2.5-flare`）：每次编辑同时发出三个相同的请求，采用最先返回的图片；三个请求都被拒绝或失败时，由阿里云百炼（Bailian）接手。一个舞台任务用时 17.5 到 21 s，是在一台空闲的 Mac 上用合成的测试卡测得的。**舞台摄像头工具已经取消**（2026-11-28）：会场照片改为从手机上传，所以本文关于摄像头工具的内容（第 6 节和第 11 节，以及其他地方的摄像头步骤）是当时的设计，不会去实现。**没有构建或没有运行过的**：第二幕、用 PowerContext 做的记忆收尾、Cloud 方案、任何真实 GPU 上的运行。**还没有做的**：负责人用真人照片做的彩排，以及从会场接入这条路径上的一次运行。本文其余部分是 2026-11-27 的设计，没有改动。时延都是估计值，除非 [`compatibility.md`](compatibility.md) 里有对应的行另有说明；方括号里的 ID，如 [L1]、[K9] 或 [N22]，指的就是那些行；用演示应用测得的数据在它的 README 里。本设计的网关一侧（经 Agentgateway 的工具调用、限流、公开监听器、链路追踪、沙箱经网关出站）已经写成清单，并在一次性的本地虚拟机里应用过，缺失的代码用替身代替（`compatibility.md` 的 N 节和 P 节）。它运行在哪里，见 [`deployment-options.md`](deployment-options.md)。
@@ -19,6 +19,16 @@ source_hash: 541b3207e8c3b22c
 形式上参考的是 KubeCon + CloudNativeCon North America 2026 的闭幕 keynote（"Drone 2"）：一个现场的、看得见的场景，把各项技术串起来，并且有观众参与。它的作者描述了运行在 agent-substrate 和 kagent 上的 agent、承担三种角色的 Agentgateway（LLM 网关、出口网关、带身份提供方的 MCP 网关），以及用 OpenTelemetry 和 Jaeger 展示限流错误和每次工具调用的耗时 [N48]。agent 让无人机做了什么，那段描述里没有写 [N49]。本设计借鉴的是形式，而不是照搬：没有无人机，没有可操控的硬件，没有身份提供方；出口网关这个角色也比 keynote 里的简单：在那里它是 agent-substrate 的一部分，按身份识别沙箱 [N12]；在这里网关是沙箱的 HTTP 代理，按地址识别沙箱（第 10 节）。
 
 第一版**取代**了更早的代表性工作负载：一个 agent 在终端里分五步构建 Kubernetes GPU 工作负载配置检查器。它用到的五项能力（推理、沙箱内执行、记忆、会话交接、并发）现在仍然都会用到；第 5 节给出了对应关系。
+
+**已经实现的精简版演示**，放在设计之前。第一幕和第三幕在 Local 方案中运行：
+
+![已实现的第一幕：主持人的手机、Agentgateway、演示应用与 harness、Mac 上的模型、沙箱、同时发出三个请求并带后备的图像服务商、大屏](assets/diagrams/demo-act1-zh.svg)
+
+*Local 方案中已实现的第一幕，按一个任务的顺序（1 到 5）。底部的虚线框在下面的设计里有，但尚未实现。*
+
+![已实现的第三幕：网关的限流、沙箱被拦截的出站请求，以及一个任务的 trace](assets/diagrams/demo-act3-zh.svg)
+
+*已实现的第三幕：网关拒绝超出限额的点击，拒绝沙箱的上传，一个任务就是一条 trace。右侧是大屏各视图读取的内容。*
 
 ## 1. 观众看到什么
 
@@ -171,6 +181,8 @@ harness 原本设计为开发者 MacBook 上的终端程序。这个位置已经
 
 ### 三个工具，全部经过 Agentgateway
 
+**已实现的情况（Local 方案里的精简版演示）：两个工具，三次调用。** 舞台摄像头工具已在 2026-11-28 取消，所以 agent 拥有的是 `sandbox_command_run` 和 `image_edit_image`，一个任务就是经网关对它们的三次调用：沙箱里的 `normalize`、`edit_image`、沙箱里的 `finish`（[`apps/demo`](../apps/demo/README.md) 的“一个任务做什么”）。清单里仍然声明着第三个目标 `camera` 及其规则：它没有后端，而网关被设置为跳过无法访问的目标（`failureMode: FailOpen`）。这是有意保留的。把它去掉不只是改文字：会改变网关的 backend 和授权规则、`make deploy` 为它创建的 Secret，以及 virtual test 渲染的内容，而这些都没有重新运行过。本节其余部分是带三个工具的设计，保持原样。
+
 **负责人 2026-11-27 的决定：所有工具调用都经过 Agentgateway**（[`design.md`](design.md) 第 10 节）。第一版留下的那个问题就此了结；当时 harness 直接访问 OpenSandbox MCP server 和演示应用。
 
 harness 只配置了一个 MCP server：`http://inference-gateway.inference.svc.cluster.local/mcp`，`Authorization` 请求头里带一个静态密钥。在这一个端点之后，网关复用三个 MCP server，给每个工具加上所属 server 的名字作为前缀，展示给 agent 的**正好是三个工具**（[`mcp.yaml`](../components/agentgateway/manifests/mcp.yaml)）：
@@ -179,7 +191,7 @@ harness 只配置了一个 MCP server：`http://inference-gateway.inference.svc.
 | --- | --- | --- | --- |
 | `camera_capture_frame()` | 摄像头工具，在台上的那台机器上（第 11 节） | 取一帧静态画面，上传到演示应用，返回对它的引用 | 只用于第一幕 |
 | `sandbox_command_run(sandbox_id, command)` | OpenSandbox MCP server，`opensandbox-mcp` 1.2.1 | 在该任务的沙箱里运行一条命令 | 所有用普通代码处理图片字节的工作：解码上传的文件、检查并规范化，以及对结果做收尾（标签、缩略图） |
-| `image_edit_image(prompt)` | 演示应用 | 请图像模型编辑会话的当前图片；应用把请求转发到 Agentgateway 的 `/v1/images/edits` | 编辑本身 |
+| `image_edit_image(prompt)` | 演示应用 | 请图像模型编辑会话的当前图片；应用把请求转发到 Agentgateway 的 `/v1/images/edits`（这是设计；已实现的做法是应用自己调用服务商，见下面的“图像编辑”） | 编辑本身 |
 
 网关是怎么做到的，以及依据：
 
@@ -280,7 +292,7 @@ sequenceDiagram
 - **语音**。Agentgateway 把 `/v1/audio/transcriptions` 当作模型流量 [L1]；在 Cloud 方案里它去往 vLLM 上的 Whisper [L3]。
 - **EPP 这一跳只在 Cloud 里有**。在 Local 方案里，小模型是单个外部后端 [K12]；EPP 在另外那个模拟网关上演练。
 - **每个任务一个沙箱**。任务开始时创建，结束时删除，所以观众能看到沙箱来来去去。上传的文件第一次被解码是在沙箱**里面**：解析不可信的图片，正是沙箱该干的活。沙箱没有网络出口（它所在命名空间上的 `NetworkPolicy` [M7]）；图像模型由演示应用调用，而不是从沙箱里调用。
-- **图像编辑**在两种方案里都经过 Agentgateway [L1]。在 Local 方案里，服务商的密钥由网关持有；演示应用和沙箱都看不到它。**暂时不是这样**（负责人 2026-11-29 的决定）：使用服务商适配器时，密钥由演示应用持有，并由它自己调用服务商（[`design.md`](design.md) 第 10 节）。负责人为 Local 方案选的服务商是阿里云百炼（Bailian），它对照片本身做编辑。
+- **图像编辑**在两种方案里都经过 Agentgateway [L1]。在 Local 方案里，服务商的密钥由网关持有；演示应用和沙箱都看不到它。**暂时不是这样**（负责人 2026-11-29 的决定）：使用服务商适配器时，密钥由演示应用持有，并由它自己调用服务商（[`design.md`](design.md) 第 10 节）。Local 方案的服务商是 Azure（`gpt-image-2.5-flare`），Azure 拒绝或失败时由阿里云百炼（Bailian）接手；两者都对照片本身做编辑。
 - **`image_edit_image` 会两次经过网关**：一次是对演示应用的工具调用，一次是应用发出的模型调用。负责人的决定点名的是摄像头工具和沙箱工具；本设计让第三个工具也走同样的路，这样 "每一次工具调用都在网关上认证、授权并记入 trace" 这条规则就没有例外。应用在它自己的一个端口上提供这个工具，没有任何公开路由指向这个端口 [N24]。
 - **记忆**。像 "再夸张一点" 这样的后续指令没有宾语。harness 向 PowerContext 要这个会话的上下文，拿回上一条指令、当时用的提示词和当前图片的 id，模型据此写出新的提示词。说白了：单是 "当前图片" 这个指针，放在 cookie 里就行。PowerContext 之所以在路径上，是因为跨轮次、跨设备地携带意图正是它的职责，而实验 3 要测量的也是这个。PowerContext 自己需要哪些生成模型和嵌入模型，还没有定论（`compatibility.md`，G13）；如果它需要一个这套栈里没有的嵌入模型，后备做法是通过它的 HTTP API 确定性地存取每一轮的记录 [L19]。
 

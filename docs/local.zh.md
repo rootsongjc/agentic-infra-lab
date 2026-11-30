@@ -1,9 +1,13 @@
 ---
 title: 运行 Local 方案
-source_hash: d0cc431cb1f97a09
+source_hash: 511bbdd06223b5b0
 ---
 
 本页说明如何在装有 OrbStack 的 Mac 上把 Local 方案拉起来和拆掉，各个目标做了什么，以及实际运行时观察到了什么。设计和内存预算在 [`deployment-options.md`](deployment-options.md)；本页是操作手册。
+
+![各部分运行在哪里：Local 是一台 Mac Mini，上面有 llama.cpp 和 OrbStack 虚拟机里的一个 K3s 节点；Cloud 是同一 VPC 中的两台 Vultr 服务器](assets/diagrams/topology-zh.svg)
+
+*左半边是下面这些目标拉起来的东西：模型服务是 Mac 上的一个进程，其余都在 OrbStack 虚拟机里的一个 K3s 节点上，图像由外部服务商编辑。右半边是 Cloud 的设计，用于对照。*
 
 ## 命令
 
@@ -107,7 +111,7 @@ kubectl -n demo get secret demo-app -o jsonpath='{.data.presenter-token}' | base
 | 所有 Pod 的内存 request | 1884 Mi |
 | 所有 Pod 的内存用量（`kubectl top`） | 1303 Mi |
 | `k3s-server` 常驻内存 | 1.1 GiB |
-| `llama-server` 常驻内存，刚加载完模型时 | 1.9 GiB。几分钟后空闲时，macOS 几乎把它全部换出。空闲 12 分钟后，它的第一次应答很慢（读 100 个 token 用了 4 s，而不是 0.3 s）；现在只要有运行时在等任务，演示应用就每 20 s 给它发一轮很短的对话 |
+| `llama-server` 常驻内存，刚加载完模型时 | 1.9 GiB。几分钟后空闲时，macOS 几乎把它全部换出。空闲 12 分钟后，它的第一次应答很慢（读 100 个 token 用了 4 s，而不是 0.3 s）；现在只要有沙箱和运行时备好在等下一个任务，演示应用就每 40 s 把任务要走的路径走一遍，其中包括让等待中的运行时跑一轮很短的模型对话（[`apps/demo/ail_demo/worker.py`](../apps/demo/ail_demo/worker.py) 里的 `KEEP_WARM_EVERY`；这样的定时器只有这一个，模型服务没有别的保持唤醒机制） |
 | macOS 看到的 OrbStack | 9.2 到 10 GiB，即它的上限。这里面包括这台 Mac 上的其他容器和页缓存，所以不是这套栈自己的数字 |
 
 模型经 Agentgateway 返回一个六 token 的应答，用了 0.6 到 4.6 s；慢的那个数字是模型被换出后的第一次调用。
