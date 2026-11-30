@@ -1,0 +1,95 @@
+# Redirects of the public site (Cloudflare Pages reads this file from the site's root).
+# Format: source destination status. The first rule that matches is used; a rule with
+# a * matches everything below it. website/README.md, "Pages that were removed".
+#
+# Until 2026-11-30 the site published the repository's long documents. They are internal
+# now (docs/, the READMEs), and each old address leads to the short page that took its
+# place, in the same language. docs/runbook was never published and must stay a 404:
+# no rule here may match it, and website/check_site.py fails if one does.
+
+# English
+/docs/local /try-it/ 301
+/docs/local/ /try-it/ 301
+/profiles/local /try-it/ 301
+/profiles/local/ /try-it/ 301
+/docs/demo /demo/ 301
+/docs/demo/ /demo/ 301
+/apps/demo /demo/ 301
+/apps/demo/ /demo/ 301
+/components/demo /demo/ 301
+/components/demo/ /demo/ 301
+/docs/architecture /how-it-works/ 301
+/docs/architecture/ /how-it-works/ 301
+/docs/design /how-it-works/ 301
+/docs/design/ /how-it-works/ 301
+/docs/sandbox-options /how-it-works/ 301
+/docs/sandbox-options/ /how-it-works/ 301
+/docs/observability-options /how-it-works/ 301
+/docs/observability-options/ /how-it-works/ 301
+/docs/deployment-options /stack/ 301
+/docs/deployment-options/ /stack/ 301
+/docs/compatibility /stack/ 301
+/docs/compatibility/ /stack/ 301
+/docs/assets/logos /stack/ 301
+/docs/assets/logos/ /stack/ 301
+/dashboards /stack/ 301
+/dashboards/ /stack/ 301
+/docs/roadmap /roadmap/ 301
+/docs/roadmap/ /roadmap/ 301
+/experiments /roadmap/ 301
+/experiments/ /roadmap/ 301
+/docs / 301
+/docs/ / 301
+/components /stack/ 301
+/components/* /stack/ 301
+/profiles /stack/ 301
+/profiles/* /stack/ 301
+/harness /stack/ 301
+/harness/* /stack/ 301
+/infra /stack/ 301
+/infra/* /stack/ 301
+
+# Chinese
+/zh/docs/local /zh/try-it/ 301
+/zh/docs/local/ /zh/try-it/ 301
+/zh/profiles/local /zh/try-it/ 301
+/zh/profiles/local/ /zh/try-it/ 301
+/zh/docs/demo /zh/demo/ 301
+/zh/docs/demo/ /zh/demo/ 301
+/zh/apps/demo /zh/demo/ 301
+/zh/apps/demo/ /zh/demo/ 301
+/zh/components/demo /zh/demo/ 301
+/zh/components/demo/ /zh/demo/ 301
+/zh/docs/architecture /zh/how-it-works/ 301
+/zh/docs/architecture/ /zh/how-it-works/ 301
+/zh/docs/design /zh/how-it-works/ 301
+/zh/docs/design/ /zh/how-it-works/ 301
+/zh/docs/sandbox-options /zh/how-it-works/ 301
+/zh/docs/sandbox-options/ /zh/how-it-works/ 301
+/zh/docs/observability-options /zh/how-it-works/ 301
+/zh/docs/observability-options/ /zh/how-it-works/ 301
+/zh/docs/deployment-options /zh/stack/ 301
+/zh/docs/deployment-options/ /zh/stack/ 301
+/zh/docs/compatibility /zh/stack/ 301
+/zh/docs/compatibility/ /zh/stack/ 301
+/zh/docs/assets/logos /zh/stack/ 301
+/zh/docs/assets/logos/ /zh/stack/ 301
+/zh/dashboards /zh/stack/ 301
+/zh/dashboards/ /zh/stack/ 301
+/zh/docs/roadmap /zh/roadmap/ 301
+/zh/docs/roadmap/ /zh/roadmap/ 301
+/zh/experiments /zh/roadmap/ 301
+/zh/experiments/ /zh/roadmap/ 301
+/zh/docs /zh/ 301
+/zh/docs/ /zh/ 301
+/zh/components /zh/stack/ 301
+/zh/components/* /zh/stack/ 301
+/zh/profiles /zh/stack/ 301
+/zh/profiles/* /zh/stack/ 301
+/zh/harness /zh/stack/ 301
+/zh/harness/* /zh/stack/ 301
+/zh/infra /zh/stack/ 301
+/zh/infra/* /zh/stack/ 301
+
+# The diagrams moved with the pages; only those the short pages show are published.
+/docs/assets/diagrams/* /diagrams/:splat 301
