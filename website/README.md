@@ -106,8 +106,10 @@ committing: in a browser, at the width of a page and of a phone.
   draw.io's Text panel). An HTML label is exported as a `foreignObject`, which GitHub's
   and other SVG renderers do not draw and which the search below would not read; the
   check refuses it. Line breaks are typed, there is no automatic wrapping.
-- **The background is part of the drawing**: a light, locked rectangle behind
-  everything. An exported diagram is therefore the same picture in the site's light and
+- **The background is part of the drawing**: a white, locked rectangle with a thin
+  rounded border behind everything; the panels that group things are white too, told
+  apart by their borders. Light tints are kept only where they carry meaning (the
+  gateway, what is outside the lab, phones and screens, legend swatches). An exported diagram is therefore the same picture in the site's light and
   dark theme and on GitHub; nothing in it follows the reader's theme.
 - **Logos** are embedded in the file as images, from
   [`../docs/assets/logos/`](../docs/assets/logos/README.md), which records each one's

@@ -57,7 +57,7 @@
   text-align: center;
 }
 
-/* The draw.io diagrams (docs/assets/diagrams). Each has its own light background, so it
+/* The draw.io diagrams (docs/assets/diagrams). Each has its own white background, so it
    reads the same in the light and in the dark theme. On a narrow screen a diagram is not
    shrunk below a readable size: it scrolls sideways inside its paragraph. */
 .md-typeset p:has(> img[src*="assets/diagrams/"]) {
