@@ -149,18 +149,25 @@ Nothing below was done. Each is a change to how this Mac is reached or kept runn
 
 1. **On the Mac at home, with the demo's entry running** (`make demo PROFILE=local`,
    which prints this command too):
-   `tailscale serve --bg --https=8444 http://127.0.0.1:8088`
-   (8443 is taken by another service). The entry is then
-   `https://<this Mac's tailnet name>:8444`, for devices in the tailnet only. Do **not**
+   `tailscale serve --bg --https=8446 http://127.0.0.1:8088`
+   The port is a setting, `AIL_TAILSCALE_PORT`, default 8446: on this Mac 8443, 8444 and
+   8445 already serve other things of the owner's (seen 2026-11-30), and
+   `tailscale serve` on a port in use **replaces** what is served there. So `make demo`
+   and `hack/preshow.sh` read `tailscale serve status` first: on a free port they print
+   the command, on a port that serves something else they warn and print no command,
+   and once the demo is served they print its tailnet URLs. Neither runs
+   `tailscale serve`. The entry is then
+   `https://<this Mac's tailnet name>:8446`, for devices in the tailnet only. Do **not**
    use `tailscale funnel`: that would publish it.
 2. **The iPhone in the tailnet and online**, and the MacBook as it is.
 3. **Test from outside before 2026-12-05:** MacBook and phone on a phone hotspot, not on
-   the home network: `hack/preshow.sh https://<tailnet name>:8444 --job`, then one full
+   the home network: `hack/preshow.sh https://<tailnet name>:8446 --job`, then one full
    Act 1 and Act 3 by hand.
 4. **Power and restart:** decide whether to set the Mac to restart after a power cut
    (`sudo pmset autorestart 1`) and whether OrbStack starts at login. Without them, a
    power cut at home ends the live demo.
-5. **A quiet Mac:** stop other work on it for the show. With its usual workload the
+5. **A Mac with nothing else on it, from the day before** (decided 2026-11-30; the
+   checklist and the threshold are under "A Mac with nothing else on it"). Until then: stop other work on it for the show. With its usual workload the
    stack stalled twice (`local.md`, "Observed").
 6. **An Alibaba Model Studio (Bailian) API key of the Beijing region**, or the show runs
    the stub: one line in `.env.local` (`IMAGE_API_KEY=...`) and `make deploy
@@ -168,14 +175,78 @@ Nothing below was done. Each is a change to how this Mac is reached or kept runn
    on"). Then, with test pictures without people first: a few jobs for the timing and
    the look of the result, and only then a rehearsal with a real group photo.
 7. Someone who can be phoned at home, or the acceptance that nobody is.
-8. After the talk: `tailscale serve --https=8444 off`.
+8. After the talk: `tailscale serve --https=8446 off`.
+
+## A Mac with nothing else on it
+
+**Owner's decision, 2026-11-30: from the day before the show, every other task on this
+Mac is stopped, and stays stopped until the talk is over.** The reason is that day's
+rehearsal, which did not take place: the stack came up clean at 07:03 and passed every
+check, and at 09:27 the entry stopped answering. Nothing in the demo had changed. Two
+Supabase stacks of another workspace were running in the same OrbStack (one was started
+at about 09:49), the Mac's swap grew from 24 to 32 GB within five minutes and its free
+memory fell from 27 to 17 %; by 10:10 the cluster's API no longer answered, and inside
+OrbStack's virtual machine the load was 165 with about 580 MB available. K3s never
+restarted: it was starved, not broken.
+
+What to stop, the day before, and leave stopped:
+
+- [ ] **Every other container in OrbStack:** `docker ps` must list nothing.
+      `docker stop $(docker ps -q)`; for a Supabase project, `supabase stop` in it.
+- [ ] **Every other OrbStack machine:** `orb list` must show `ail-local` as the only one
+      running. `orb stop <name>` for the rest.
+- [ ] **Other agents' work on this Mac:** every Orca workspace and agent session other
+      than the demo's is paused or closed, with no scheduled or background job left
+      (builds, test runs, video renders, indexers). An agent that is merely open can
+      start work on its own.
+- [ ] **Heavy applications:** browsers with many tabs, IDEs, video tools, anything that
+      syncs or indexes. Quit them; do not just hide them.
+- [ ] Nothing new is started on this Mac until the talk is over: no deploy of anything
+      else, no update, no restart of OrbStack.
+
+**The threshold: the show does not start below it.** `hack/preshow.sh`, run on this Mac,
+checks it and says `NO-GO` with the reason; `make demo` repeats the check every minute
+and prints `NO-GO` when the Mac stops being fit, and again when it is fit once more.
+
+| Check | The show needs | What it was on 2026-11-30 |
+| --- | --- | --- |
+| `mac memory` | At least **25 % free** (`memory_pressure`; `AIL_MIN_MAC_FREE_PERCENT`) | 29 to 34 % while it worked (once 20 %); 17 to 19 % when it stalled |
+| `vm memory` | At least **1500 MB available** in `ail-local`, and its load at most twice its processors (`AIL_MIN_VM_AVAILABLE_MB`) | About 5000 MB of 10000 healthy; about 580 MB and load 165 when the cluster died |
+| `orbstack` | `ail-local` running, and no other machine running | - |
+| `containers` | No other container running in OrbStack | 28, from two Supabase stacks |
+| `cluster api` | `/readyz` answered within 5 s | Timed out |
+| `reachable` | The demo answers through the entry within 10 s | Accepted connections and never answered |
+
+The two memory figures come from one morning: they are where it worked and where it
+did not, not a studied limit. If a rehearsal on a quiet Mac shows more room, keep the
+thresholds; do not lower them to get a `GO`. Swap in use is printed and not judged: it
+was above 24 GB the whole morning, working or not.
+
+From the venue the MacBook cannot see the Mac's memory. There `hack/preshow.sh --job`
+is the check: a Mac in this state does not finish a stage job. Someone at home, or a
+remote shell over Tailscale, can run `hack/host_check.py` on the Mac itself.
+
+**The entry repairs itself.** `make demo` asks the demo for `/healthz` through the entry
+every 5 s and opens the entry again after two misses (same address, same token). That
+covers a port-forward gone dead or killed; it does not make a starved cluster answer.
+Why a watchdog and not a NodePort in place of the port-forward: a NodePort takes
+kubectl and the API server out of the path, which is sturdier in principle, but the
+entry would then be the machine's address instead of 127.0.0.1 (the `tailscale serve`
+command and the "this Mac only" default would both change), and it could not be tried
+without a cluster. The watchdog was proven on a stand-in for both cases, a forward that
+goes mute and one that is killed: back within about 5 to 10 s. A NodePort remains the
+option to try at a bring-up if the forward keeps needing to be reopened.
 
 ## Before the show
 
 The day before, at home:
 
+- [ ] **First: everything else on this Mac stopped** ("A Mac with nothing else on it").
+      `python3 hack/host_check.py` must print no `FAIL`.
 - [ ] `make provision bootstrap deploy verify PROFILE=local TRACING=on`. Allow 15 minutes.
 - [ ] `make demo PROFILE=local` in a terminal that stays open (`tmux`, or `caffeinate -i`).
+      Its check must end with `GO`; `NO-GO` names what failed. Watch that terminal: it
+      says when the entry had to be opened again, and when the Mac stops being fit.
 - [ ] Act 1 three times, each theme, **with a real group photo**: nothing so far says how
       well real faces come through (only drawn and synthetic figures were tried). Note
       the times, and which themes keep people best.
@@ -185,7 +256,7 @@ The day before, at home:
 At the venue, from the MacBook, 30 minutes before and again 5 minutes before:
 
 ```sh
-AIL_PRESENTER_TOKEN=<token> hack/preshow.sh https://<this Mac's tailnet name>:8444 --job
+AIL_PRESENTER_TOKEN=<token> hack/preshow.sh https://<this Mac's tailnet name>:8446 --job
 ```
 
 It prints one line per check and ends with `GO` or `NO-GO`: that the address is the
@@ -305,6 +376,19 @@ The egress drill: refused, the direct attempt blocked, the counter up by one. A 
 billed that day for this, 22 of them outside the cluster. Details and what was dropped:
 [`../apps/demo/README.md`](../apps/demo/README.md), "How fast a job is" and "The people
 stay themselves".
+
+On 2026-11-30, **a rehearsal that did not take place** (6 billed Azure requests, no
+Bailian): the stack up at 07:03, `make verify` 12 passed, 2 skipped (job 19 s),
+`hack/preshow.sh --job` GO (21 s); as stage acts on the final code, 200 taps at once
+(40 passed, 160 answered 429) and the egress drill (403 from the gateway, the direct
+attempt blocked, the counter 1 to 2). No stage job by the owner: from 09:27 the entry
+did not answer, and the stack was torn down at about 10:21 ("A Mac with nothing else
+on it"). Nobody was watching the entry at that moment: the log shows the outage from
+09:27, and it was read only at 10:20. Afterwards, without a cluster: the host check
+run on the Mac as it was (28 other containers found, `NO-GO`), `hack/preshow.sh`
+against a port that accepts and never answers (`NO-GO: ..., reachable`), and
+`make demo`'s watchdog against a stand-in entry that goes mute (opened again within
+seconds). Not run on a live stack: the watchdog and the host check with everything up.
 
 After that on 2026-11-29, **three requests at once** (42 billed Azure requests, three for
 each job; synthetic test card; the Mac otherwise idle): `make verify` 12 passed, 2

@@ -8,6 +8,12 @@
 # that hosts the demo. Exit status 0: go. Anything else: see docs/runbook.md, "When to
 # switch to the recording". With --job it also runs one stage job with a generated test
 # card (about half a minute), which is the only check that exercises the whole path.
+# Run on the Mac that hosts the demo (a 127.0.0.1 URL), it also says what that Mac's
+# `tailscale serve` does with the demo's port (AIL_TAILSCALE_PORT, default 8446), and
+# warns when that port already serves something else. It reads; it never serves anything.
+# There it also checks the Mac itself (hack/host_check.py): memory on the Mac and in the
+# demo's machine, the cluster's API, other machines and containers in OrbStack. The last
+# line is GO, or NO-GO with the names of the checks that failed.
 set -uo pipefail
 JOB=""; BASE="${AIL_DEMO_URL:-}"
 for arg in "$@"; do case "$arg" in --job) JOB=--job ;; *) BASE="$arg" ;; esac; done
@@ -15,8 +21,10 @@ for arg in "$@"; do case "$arg" in --job) JOB=--job ;; *) BASE="$arg" ;; esac; d
 BASE="${BASE%/}"
 TOKEN="${AIL_PRESENTER_TOKEN:?set AIL_PRESENTER_TOKEN}"
 call() { curl -sS --max-time "${T:-90}" -H "Cookie: ail_presenter=$TOKEN" "$@"; }
-fail=0
-say() { printf '%-5s %-22s %s\n' "$1" "$2" "$3"; [ "$1" != FAIL ] || fail=1; }
+fail=0; reasons=""
+say() { printf '%-5s %-22s %s\n' "$1" "$2" "$3"; [ "$1" != FAIL ] || { fail=1; reasons="$reasons${reasons:+, }$2"; }; }
+# The verdict, with what failed: "NO-GO: reachable, vm memory".
+verdict() { [ "$fail" = 0 ] && echo "GO" || echo "NO-GO: $reasons"; exit "$fail"; }
 
 # Where the URL points. Private to the tailnet or to this machine is the plan; a public
 # name is not, and is said so. This reads the URL only; it cannot tell whether a tailnet
@@ -35,12 +43,41 @@ else:
     print(f"WARN  {'entry':22} {host} is not a Tailscale name or address: the plan is Tailscale only, no public entry")
 PY
 
+# On the hosting Mac only (a 127.0.0.1 URL). First: is this Mac fit to run the show?
+# Memory on the Mac and in the demo's machine, the cluster's API, and whether anything
+# else runs in OrbStack (hack/host_check.py). Any FAIL there is NO-GO, whatever else passes.
+case "$BASE" in http://127.0.0.1:*|http://localhost:*)
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [ -f "$here/host_check.py" ] && command -v orb >/dev/null 2>&1; then
+    kubeconfig="${KUBECONFIG:-$here/../.out/local/kubeconfig}"; [ -f "$kubeconfig" ] || kubeconfig=""
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      say "$(printf '%s' "$line" | cut -c1-5 | tr -d ' ')" "$(printf '%s' "$line" | cut -c7-28 | sed 's/ *$//')" "$(printf '%s' "$line" | cut -c30-)"
+    done <<HOST
+$(python3 "$here/host_check.py" --kubeconfig "$kubeconfig" 2>&1)
+HOST
+  fi ;;
+esac
+# Then: is the demo's Tailscale port free, ours, or someone else's?
+case "$BASE" in http://127.0.0.1:*|http://localhost:*)
+  ts_tool="$(dirname "${BASH_SOURCE[0]}")/tailscale_port.py"; ts_port="${AIL_TAILSCALE_PORT:-8446}"
+  if [ -f "$ts_tool" ] && command -v tailscale >/dev/null 2>&1; then
+    ts="$(python3 "$ts_tool" "$ts_port" "http://127.0.0.1:${AIL_ENTRY_PORT:-${BASE##*:}}" 2>/dev/null)" || true
+    case "$ts" in
+      taken*) say WARN "tailscale" "port ${ts#taken }. Do not run tailscale serve on $ts_port: it would replace that. Set AIL_TAILSCALE_PORT" ;;
+      ours*)  say PASS "tailscale" "${ts#ours }" ;;
+      free*)  say PASS "tailscale" "port $ts_port is free; not served yet: tailscale serve --bg --https=$ts_port http://127.0.0.1:${AIL_ENTRY_PORT:-${BASE##*:}}" ;;
+      *)      say WARN "tailscale" "serve status could not be read; check that port $ts_port is free before serving on it" ;;
+    esac
+  fi ;;
+esac
+
 started=$(python3 -c 'import time; print(time.time())')
 health="$(T=10 call "$BASE/healthz" 2>&1)" && echo "$health" | grep -q '"ok":true' \
   && say PASS "reachable" "$BASE answered in $(python3 -c "import time; print(round((time.time()-$started)*1000))") ms" \
-  || { say FAIL "reachable" "no answer from $BASE: ${health:0:120}"; exit 1; }
+  || { say FAIL "reachable" "no answer from $BASE within 10 s: ${health:0:120}"; verdict; }
 
-report="$(call "$BASE/api/preflight")" || { say FAIL "preflight" "no answer"; exit 1; }
+report="$(call "$BASE/api/preflight")" || { say FAIL "preflight" "no answer"; verdict; }
 python3 - "$report" <<'PY' || fail=1
 import json, sys
 try:
@@ -104,5 +141,4 @@ if [ "$JOB" = "--job" ]; then
   fi
   call -o /dev/null -X POST "$BASE/api/control/purge"
 fi
-[ "$fail" = 0 ] && echo "GO" || echo "NO-GO"
-exit "$fail"
+verdict
