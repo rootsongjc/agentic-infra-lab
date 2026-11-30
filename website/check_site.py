@@ -184,9 +184,13 @@ def check_live_redirects(base: str, rules: list[tuple[str, str, int]], deadline:
         if source.endswith("*"):
             source, destination = source[:-1] + "x/", destination.replace(":splat", "x/")
         url = base + source.lstrip("/")
+        left = deadline - time.monotonic()
+        if left <= 1:
+            problems.append(f"{base}: the redirects were not all checked within the time limit (stopped at {source})")
+            break
         try:
             request = urllib.request.Request(url, headers={"User-Agent": AGENT})
-            with opener.open(request, timeout=max(1, min(TIMEOUT, deadline - time.monotonic()))) as answer:
+            with opener.open(request, timeout=min(TIMEOUT, left)) as answer:
                 got, location = answer.status, ""
         except urllib.error.HTTPError as error:
             got, location = error.code, error.headers.get("Location", "")
