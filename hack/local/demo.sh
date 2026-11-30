@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # make demo PROFILE=local: check the stack, then open the entry to the demo and print the
 # URLs. Runs in the foreground; Ctrl-C closes the entry. It changes nothing in the cluster.
+# While it runs it checks every few seconds that the demo answers through the entry and
+# opens the entry again when it does not (AIL_ENTRY_CHECK_SECONDS, default 5).
 #
 # The entry is a port-forward of the gateway's public listener. By default it listens on
 # 127.0.0.1 only, so the demo is reachable from this Mac and from nowhere else.
@@ -24,10 +26,23 @@ k -n demo rollout status deploy/demo-app --timeout=60s >/dev/null || die "the de
 "$ROOT/hack/local/llama.sh" status >/dev/null || die "the model server is not running; run: hack/local/llama.sh start"
 token="$(k -n demo get secret demo-app -o jsonpath='{.data.presenter-token}' | base64 -d)"
 
-k -n inference port-forward --address "$BIND" svc/inference-gateway "$PORT:8080" >/dev/null 2>"$OUT/entry.log" &
-forward=$!
-trap 'kill "$forward" 2>/dev/null || true' EXIT INT TERM
-for _ in $(seq 30); do curl -fsS --noproxy '*' --max-time 2 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && break; sleep 0.5; done
+# The entry is a port-forward, and a port-forward can go dead while it still listens: on
+# 2026-11-30, after a load spike on the Mac, it accepted connections and answered nothing
+# for 52 minutes, with the node Ready and nothing restarted. So it is watched: when the
+# demo does not answer through it twice in a row, it is closed and opened again.
+forward=""
+answers() { curl -fsS --noproxy '*' --max-time "${1:-4}" "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; }
+open_entry() {
+  [ -z "$forward" ] || { kill "$forward" 2>/dev/null || true; wait "$forward" 2>/dev/null || true; }
+  k -n inference port-forward --address "$BIND" svc/inference-gateway "$PORT:8080" >/dev/null 2>>"$OUT/entry.log" &
+  forward=$!
+  for _ in $(seq 30); do answers 2 && return 0; sleep 0.5; done
+  return 1
+}
+trap 'kill "$forward" 2>/dev/null || true' EXIT
+trap 'exit 0' INT TERM
+: >"$OUT/entry.log"
+open_entry || log "the entry does not answer yet; it is watched and opened again until it does"
 AIL_PRESENTER_TOKEN="$token" AIL_ENTRY_PORT="$PORT" AIL_TAILSCALE_PORT="$TS_PORT" "$ROOT/hack/preshow.sh" "http://127.0.0.1:$PORT" || log "the pre-show check failed; see above"
 
 host="$BIND"; [ "$BIND" != 0.0.0.0 ] || host="<this Mac's address>"
@@ -67,4 +82,13 @@ $ts_text
   Listening on $BIND:$PORT.$([ "$BIND" = 127.0.0.1 ] || echo " REACHABLE FROM OTHER MACHINES on that network.")
   Ctrl-C closes the entry.
 MSG
-wait "$forward"
+misses=0
+while sleep "${AIL_ENTRY_CHECK_SECONDS:-5}"; do
+  if answers; then misses=0; continue; fi
+  misses=$((misses + 1))
+  [ "$misses" -ge 2 ] || continue
+  log "$(date +%H:%M:%S) the entry on $BIND:$PORT did not answer twice: opening it again"
+  echo "$(date +%H:%M:%S) reopened: no answer twice" >>"$OUT/entry.log"
+  if open_entry; then log "$(date +%H:%M:%S) the entry answers again (same address, same token)"; misses=0
+  else log "$(date +%H:%M:%S) still no answer; trying again. If this goes on: is the cluster up? (make verify PROFILE=local)"; fi
+done
