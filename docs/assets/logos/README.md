@@ -34,6 +34,11 @@ are exported is in [`website/README.md`](../../../website/README.md), "Diagrams"
 | `agent-substrate.png` | Agent Substrate | [agent-substrate/substrate](https://github.com/agent-substrate/substrate) at `081ef6d`, `logo/ate-logo.png`, reduced from 2508 to 160 pixels | "Licensed under a choice of either Apache-2.0 or CC-BY-4.0" (`logo/LICENSE`). Designed and donated to the project by Nan Hockin |
 | `azure.svg` | Microsoft Azure | Microsoft's [Azure architecture icons](https://learn.microsoft.com/en-us/azure/architecture/icons/), set V25, `Icons/other/10018-icon-service-Azure-A.svg` | The icon terms on that page: "Microsoft permits the use of these icons in architectural diagrams, training materials, or documentation." Not cropped, flipped, rotated or distorted |
 
+**Four of these logos have owners who publish no terms for them: gVisor, OpenSandbox,
+PowerContext and DeepSeek Harness.** Decided by the owner on 2026-11-30: they stay, used
+as the others are, only to refer to the projects. Each will be replaced by a plain
+labelled box on request of the mark's owner.
+
 ## Drawn as a plain labelled box instead
 
 | Project or vendor | Why |

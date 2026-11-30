@@ -1,6 +1,6 @@
 ---
 title: Logo 与商标
-source_hash: 330e0c820ea93d1f
+source_hash: 7369d02a13b141ce
 ---
 
 本文档的图里使用了实验环境所组合的各开源项目的 logo，方便读者一眼认出它们。本页记录这个目录里每个文件的来源，以及使用它所依据的条款。**这些 logo 是各自所有者的商标，在这里只用来指代相应的项目；本实验环境与它们没有隶属关系，也没有得到它们的赞助或认可。** 本仓库的 Apache-2.0 许可证不涵盖这些 logo。
@@ -27,6 +27,8 @@ source_hash: 330e0c820ea93d1f
 | `deepseek-harness.svg` | DeepSeek Harness | [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)，提交 `841f76d`，`apps/web/public/favicon.svg` | 仓库为 MIT，没有为 logo 另列条款。仅用于指代该项目 |
 | `agent-substrate.png` | Agent Substrate | [agent-substrate/substrate](https://github.com/agent-substrate/substrate)，提交 `081ef6d`，`logo/ate-logo.png`，从 2508 像素缩小到 160 像素 | “Licensed under a choice of either Apache-2.0 or CC-BY-4.0”（`logo/LICENSE`）。由 Nan Hockin 设计并捐赠给该项目 |
 | `azure.svg` | Microsoft Azure | Microsoft 的 [Azure architecture icons](https://learn.microsoft.com/en-us/azure/architecture/icons/)，V25 版，`Icons/other/10018-icon-service-Azure-A.svg` | 该页面上的图标条款：“Microsoft permits the use of these icons in architectural diagrams, training materials, or documentation.” 没有裁剪、翻转、旋转或变形 |
+
+**其中四个 logo 的所有者没有为它们发布任何条款：gVisor、OpenSandbox、PowerContext 和 DeepSeek Harness。** 负责人在 2026-11-30 决定：保留它们，和其他 logo 一样只用来指代相应的项目。只要商标所有者提出要求，就把相应的 logo 换成带文字的普通方框。
 
 ## 改用带文字的普通方框
 
