@@ -1,63 +1,149 @@
 # website
 
 The documentation site: [MkDocs](https://www.mkdocs.org) with the
-[Material](https://squidfunk.github.io/mkdocs-material/) theme, built from the Markdown
-files where they already are. Its public edition is published on Cloudflare Pages, by
-hand: see "Publishing".
+[Material](https://squidfunk.github.io/mkdocs-material/) theme. It has two editions:
+
+| | Public | Internal |
+| --- | --- | --- |
+| For | Visitors: someone who heard the talk or scanned a QR code and wants to know what the lab is, what the demo showed and how to try it | Whoever works on the lab |
+| Built from | The short pages in [`../site/`](../site/), and nothing else | Every document of the repository where it lies: `README.md`, `docs/`, `experiments/`, `components/`, `profiles/`, `harness/`, `apps/`, `infra/`, `dashboards/`, and the pages of `site/` as well |
+| Configuration | [`../mkdocs.yml`](../mkdocs.yml) | [`../mkdocs.internal.yml`](../mkdocs.internal.yml), which inherits the first |
+| Published | On Cloudflare Pages, by hand: see "Publishing" | Never. For reading on this machine |
 
 ```sh
 make docs                          # strict build of the public site into .out/site
 make docs DOCS_AUDIENCE=internal   # every document as it is, for reading on this machine
-make docs-serve                    # http://127.0.0.1:8000, rebuilt on change
+make docs-serve                    # http://127.0.0.1:8000, rebuilt on change (the public site)
+make docs-serve DOCS_AUDIENCE=internal
 make docs-i18n                     # which pages have a Chinese translation, which are stale
 make docs-publish                  # PUBLISHES the public build of main; see "Publishing"
 make diagrams                      # re-export the draw.io diagrams that changed; see "Diagrams"
 make diagrams-check                # every diagram has an up-to-date export (CI runs it)
 ```
 
-Both install into a virtualenv under the git-ignored `.out/`; nothing is installed
+All of it installs into a virtualenv under the git-ignored `.out/`; nothing is installed
 system-wide.
+
+## Internal and external
+
+**Decided by the owner on 2026-11-30: the public site is for end users and for the
+people attending the event. It is short. Why each decision was made, the evidence
+tables, the options that were compared and the operating notes are internal and are not
+published.** Until then the public site was the long documents with sensitive passages
+cut out.
+
+| Where | What | Published |
+| --- | --- | --- |
+| [`../site/`](../site/) | The external pages: `index` (home), `stack`, `demo`, `try-it`, `how-it-works`, `roadmap`, `faq`, each with its `.zh.md`; and `_redirects` | Yes, and only this |
+| `../docs/`, `../README.md`, the READMEs of `apps/demo`, `components/`, `profiles/`, `harness/`, `infra/`, `experiments/`, `dashboards/`, and their `.zh.md` | The long documents: design, compatibility matrix, the options that were compared, the experiments' method, the runbook, the per-component notes | No |
+| `../docs/assets/diagrams/` | The diagrams, shared by both | Only the ones a page of `site/` shows |
+
+Why a directory of its own at the top, and not `docs/public/` or a list of pages in the
+configuration: what is published is then one `ls`, a page cannot be published by adding
+it to a navigation, and `docs/` stays what it is on GitHub. The check that runs before
+and after every publication fails on any page that does not come from `site/`
+(`pages_dir` in [`public.yml`](public.yml)).
+
+**Writing an external page.** For a visitor: what it is, what it does, how to try it.
+About 300 to 700 words, diagrams first. No decision log, no evidence status, no internal
+row identifiers, no dates of decisions, nothing about who pays or how the show is run.
+A page ends with at most one pointer, to another page of the site: the repository is
+private, so a link into it would be a dead end, and the public build turns such a link
+into plain text.
+
+**One source of truth for a figure.** An external page summarises; it does not own a
+number. Where it states one, a comment beside it names the long document and the words
+it was taken from:
+
+```markdown
+A job took 17.5 to 21 seconds in eight jobs.
+
+<!-- source: README.md "A stage job took 17.5 to 21 s (eight jobs, median 18.4 s" -->
+```
+
+The build (both editions) fails when that file no longer contains that text, apart from
+line breaks, and says which page to look at. So when a measurement changes in the long
+document, the short page cannot keep the old one unnoticed. The comments are removed
+from the built pages. Keep the hedge with the number (measured on an idle Mac, with a
+synthetic picture, not run in Cloud): one plain sentence.
 
 ## How it is put together
 
 | File | What it is |
 | --- | --- |
-| [`../mkdocs.yml`](../mkdocs.yml) | Configuration and the navigation |
-| `content/` | `docs_dir`: symbolic links to `README.md`, `docs/`, `experiments/`, `components/`, `profiles/`, `harness/`, `apps/`, `infra/`, `dashboards/`, and the site's stylesheet |
-| [`hooks.py`](hooks.py) | Which files are published, links to files that are not pages, the public build, Mermaid |
-| [`public.yml`](public.yml) | What a public build leaves out, drops, rewords and refuses |
-| [`requirements.in`](requirements.in), [`requirements.txt`](requirements.txt) | The two packages asked for, and every package pinned with hashes |
+| [`../mkdocs.yml`](../mkdocs.yml) | The public site: configuration and its navigation of seven pages |
+| [`../mkdocs.internal.yml`](../mkdocs.internal.yml) | The internal edition: `docs_dir`, the full navigation and its Chinese titles; everything else is inherited |
+| [`../site/`](../site/) | The external pages; `docs_dir` of the public site |
+| `content/` | `docs_dir` of the internal edition: symbolic links to `README.md`, `site/`, `docs/`, `experiments/`, `components/`, `profiles/`, `harness/`, `apps/`, `infra/`, `dashboards/` |
+| [`hooks.py`](hooks.py) | Which files are built, the diagrams of the public site, links to files that are not pages, the source notes, the public build's search, Mermaid |
+| [`public.yml`](public.yml) | What the public site must not contain, and the one directory it is built from |
+| [`extra.css`](extra.css) | The stylesheet of both editions |
+| [`requirements.in`](requirements.in), [`requirements.txt`](requirements.txt) | The packages asked for, and every package pinned with hashes |
 | [`fetch-mermaid.sh`](fetch-mermaid.sh) | Fetches the pinned Mermaid bundle, checked against its sha512 |
 | [`i18n_status.py`](i18n_status.py) | `make docs-i18n`: which pages are translated, and which translations are behind their source |
 | [`publish.sh`](publish.sh), [`check_site.py`](check_site.py) | `make docs-publish`, and the search of the built and of the live site that it runs |
 | [`../hack/diagrams.py`](../hack/diagrams.py) | `make diagrams` and `make diagrams-check`: the draw.io diagrams and their exports |
-| [`test_check_site.py`](test_check_site.py) | Unit tests of what that search allows for: `cd website && ../.out/docs-venv/bin/python -m unittest` |
+| [`test_check_site.py`](test_check_site.py), [`test_hooks.py`](test_hooks.py) | Unit tests: `cd website && ../.out/docs-venv/bin/python -m unittest` |
 
-**One source of truth.** No document was moved or copied. MkDocs wants all pages under
-one directory, and refuses the repository root (its output directory may not lie inside
-it). `content/` therefore holds symbolic links that mirror the repository's layout: the
-page built from `docs/design.md` has the path `docs/design.md`, so a relative link such
-as `../apps/demo/README.md` means the same on GitHub and on the site, and MkDocs checks
-it. The alternatives were worse: a plugin that pulls files in from outside `docs_dir`
-gives them new paths and breaks their relative links; copies drift.
+**The audience and the configuration belong together.** `make docs` picks the
+configuration from `DOCS_AUDIENCE`. The hook refuses a public build of anything but
+`site/`, and an internal build of `site/` alone, so a wrong pair of the two cannot
+produce a site.
 
-**What is published.** Only Markdown pages, `content/stylesheets/` and the exported
-diagrams (`docs/assets/diagrams/*.svg`; not their draw.io sources, not the logo files). The links lead into
-the source tree, and the hook removes everything else, so no script, manifest or
-application file reaches the site. Every Markdown file must be in the navigation
-(`mkdocs.yml`); one that is not fails the build.
+**The internal edition mirrors the repository.** No long document was moved or copied.
+MkDocs wants all pages under one directory, and refuses the repository root (its output
+directory may not lie inside it). `content/` therefore holds symbolic links that mirror
+the repository's layout: the page built from `docs/design.md` has the path
+`docs/design.md`, so a relative link such as `../apps/demo/README.md` means the same on
+GitHub and on the site, and MkDocs checks it. Only Markdown pages and the exported
+diagrams are built from behind those links, and every Markdown file must be in the
+navigation of `mkdocs.internal.yml`; one that is not fails the build.
 
-**Links.** A link to a directory with a README becomes a link to that page. A link to a
-file that is not a page (a script, a manifest) becomes a link to that file on GitHub in
-an internal build, and plain text in a public one, because the repository is private.
-A link to something that does not exist, or to a missing anchor, fails the build. Heading
-anchors follow GitHub's rules, so `page.md#anchor` works in both places.
+**The public site is `site/` as it is**: `site/demo.md` is the page `/demo/`,
+`site/demo.zh.md` is `/zh/demo/`. Two things are added by the hook. The stylesheet. And
+the diagrams: a page shows one as `../docs/assets/diagrams/name.svg`, which is the right
+path on GitHub and in the internal edition; in the public build the hook publishes the
+diagrams the pages show as `/diagrams/name.svg` and points the pages there. No other
+diagram and no other file of the repository reaches the site.
+
+**Links.** In the internal edition a link to a directory with a README becomes a link to
+that page, and a link to a file that is not a page (a script, a manifest) becomes a link
+to that file on GitHub. In the public build a link into the repository becomes plain
+text. A link to something that does not exist, or to a missing anchor, fails the build.
+Heading anchors follow GitHub's rules, so `page.md#anchor` works in both places.
 
 **Mermaid.** Mermaid is served by the site itself, pinned, and only on pages that have a
 diagram; the theme's default is to load an unpinned copy from a CDN in the reader's
-browser. Large diagrams keep a readable size and scroll sideways. The sequence diagrams
-and the dependency graph of the install order are Mermaid; the architecture and flow
-diagrams are drawn with draw.io ("Diagrams" below).
+browser. Large diagrams keep a readable size and scroll sideways. Only long documents
+have Mermaid diagrams (sequence diagrams, the dependency graph of the install order);
+the external pages use the draw.io diagrams ("Diagrams" below), so that every picture of
+the public site can be enlarged.
+
+## Click to enlarge
+
+Every image opens enlarged when it is clicked or tapped, in both editions:
+[mkdocs-glightbox](https://github.com/blueswen/mkdocs-glightbox), pinned in
+`requirements.in`. Its script and stylesheet come with the package and are served by the
+site (`assets/javascripts/glightbox.min.js`, `assets/stylesheets/glightbox.min.css`);
+nothing is loaded from another host. The Markdown is unchanged, `![alt](path.svg)`, so
+GitHub shows the pages as before.
+
+- The enlarged diagram fills the window (`extra.css`: an SVG has a nominal size of about
+  1000 pixels, and the lightbox would otherwise show it no larger). It is the SVG
+  itself, so it stays sharp at any size.
+- **On a phone:** tap to open, pinch to zoom, drag to move, the cross to close. In the
+  page a diagram now fits the column instead of scrolling sideways.
+- **On a desktop:** click to open; Escape or the cross closes. In a window narrower than
+  the diagram a second click shows it at full size and it can be dragged. In a wider
+  window the diagram is already larger than that, and there is no further zoom step.
+- The diagrams carry their own white background, so they read the same on the dark
+  overlay in the light and in the dark theme.
+- **Not covered: Mermaid diagrams.** The theme draws them inside the page, not as
+  images. They exist in the long documents only.
+
+Checked in headless Chromium against the built public site, both languages: every image
+of every page opens larger than in the page, inside the window, and closes; on a phone
+viewport a pinch zooms and a drag moves; in the dark theme; no request leaves the site.
 
 **Dependencies.** `requirements.txt` is compiled from `requirements.in`; after editing
 the latter:
@@ -77,17 +163,18 @@ Source and export lie side by side in [`../docs/assets/diagrams/`](../docs/asset
 `name.drawio` is what is edited, `name.svg` is what the documents show, on GitHub and on
 the site. The exports are committed, so neither CI nor a reader needs draw.io.
 
-| Diagram | Shown in | Chinese labels |
-| --- | --- | --- |
-| `overview` | `README.md` | `overview-zh.svg` |
-| `architecture` | `docs/architecture.md` | `architecture-zh.svg` |
-| `demo-act1`, `demo-act3` | `docs/demo.md`, `apps/demo/README.md` | `demo-act1-zh.svg`, `demo-act3-zh.svg` |
-| `topology` | `docs/deployment-options.md`, `docs/local.md` | `topology-zh.svg` |
-| `sandbox-runtimes` | `docs/sandbox-options.md`, `experiments/README.md` | The English image |
-| `telemetry`, `one-trace` | `docs/observability-options.md` | The English image |
-| `install-order`, `gpu-budget` | `docs/design.md` | The English image |
-| `experiment-1`, `experiment-3` | `experiments/README.md` | The English image |
-| `roadmap` | `docs/roadmap.md` | The English image |
+| Diagram | Shown in | On the public site | Chinese labels |
+| --- | --- | --- | --- |
+| `overview` | `README.md`, `site/index.md` | Yes | `overview-zh.svg` |
+| `architecture` | `docs/architecture.md`, `site/how-it-works.md` | Yes | `architecture-zh.svg` |
+| `demo-act1`, `demo-act3` | `docs/demo.md`, `apps/demo/README.md`, `site/demo.md` | Yes | `demo-act1-zh.svg`, `demo-act3-zh.svg` |
+| `topology` | `docs/deployment-options.md`, `docs/local.md`, `site/stack.md` | Yes | `topology-zh.svg` |
+| `sandbox-runtimes` | `docs/sandbox-options.md`, `experiments/README.md`, `site/how-it-works.md` | Yes | The English image |
+| `one-trace` | `docs/observability-options.md`, `site/how-it-works.md` | Yes | The English image |
+| `roadmap` | `docs/roadmap.md`, `site/roadmap.md` | Yes | The English image |
+| `telemetry` | `docs/observability-options.md` | No | The English image |
+| `install-order`, `gpu-budget` | `docs/design.md` | No | The English image |
+| `experiment-1`, `experiment-3` | `experiments/README.md` | No | The English image |
 
 **To change a diagram:** open `name.drawio` in draw.io desktop, edit, save, then
 
@@ -132,8 +219,9 @@ reference to a file outside itself.
 **The public build treats a diagram as text.** The `forbidden` patterns of
 [`public.yml`](public.yml) are searched in the labels of every published SVG as well,
 by the build and by [`check_site.py`](check_site.py); the logos embedded in it are
-left out of that search, being images. A diagram that is useful only in a page that is
-not published must not lie in `docs/assets/diagrams/`: everything there is published.
+left out of that search, being images. A diagram is published when a page of `site/`
+shows it, and only then; **a diagram that an external page shows must hold nothing
+internal**, since it is published whole.
 
 ## Chinese and English
 
@@ -149,7 +237,8 @@ language switch in the header that stays on the same page
 - **Search** is one index for both languages; Chinese text is segmented with `jieba` at
   build time. A Chinese query finds the Chinese pages, an English one the English pages
   and any Chinese page that contains the term.
-- **Navigation titles** in Chinese are in `mkdocs.yml`, under `nav_translations`.
+- **Navigation titles** in Chinese are under `nav_translations`: the seven of the public
+  site in `mkdocs.yml`, those of the internal edition in `mkdocs.internal.yml`.
 - The header of a Chinese page:
   ```yaml
   ---
@@ -160,11 +249,16 @@ language switch in the header that stays on the same page
   The body starts at `##`; the page's H1 is made from `title`. Paragraphs are not
   wrapped: a line break inside a Chinese paragraph would show as a space.
 
-**The Chinese pages are translations of the public text.** Where the public build leaves
-a passage out or rewords it, the Chinese page has the public wording and nothing else,
-and the runbook is not translated. So a `page.zh.md` holds nothing that `public.yml`
-would have to remove, and the `forbidden` list has the Chinese equivalents as the net
-under that: the build fails if such a term appears.
+**The external pages are written in both languages**, each for its readers: the Chinese
+pages of `site/` are Simplified Chinese for a mainland cloud-native audience, in short
+plain sentences, not a line-by-line rendering of the English. They say the same things
+and carry the same source notes. The `forbidden` list has the Chinese equivalents of
+every English pattern, and the build fails if such a term appears.
+
+**The translations of the long documents stay in the repository** for the internal
+edition and are no longer published. They were written as translations of what was then
+the public text: where that text left a passage out or reworded it, the Chinese page has
+the public wording, and the runbook is not translated.
 
 **Keeping them in step.** `source_hash` records which version of the English page the
 translation matches. `make docs-i18n` lists every page, whether it is translated, and
@@ -176,10 +270,13 @@ python3 website/i18n_status.py --stamp docs/page.zh.md
 ```
 
 A new translation: copy the header above with any `source_hash`, write the page, stamp
-it, and (for a file outside `docs/` and the other linked directories, such as
-`README.zh.md`) add its symbolic link in `website/content/`.
+it, and (for a file outside `site/`, `docs/` and the other linked directories, such as
+`README.zh.md`) add its symbolic link in `website/content/`. The pages of `site/` are
+tracked the same way: `python3 website/i18n_status.py --stamp site/*.zh.md` after
+bringing them in line.
 
-**What is translated.** Every published page has a `page.zh.md`. In
+**What is translated.** Every external page, and every long document but the runbook,
+has a `page.zh.md`. In
 `docs/compatibility.zh.md` only the headings and the text between the tables are
 Chinese: its 452 rows are the English ones, unchanged, because the other pages cite
 their IDs and status names; a note at the top of the page says so. The overview, the
@@ -196,41 +293,74 @@ and table data.
 
 ## The public build
 
-**Decided by the owner on 2026-11-29: the site is public, with sensitive content left out
-or reworded, on a subdomain of jimmysong.io.** The repository stays private and holds
-things that do not belong on a public site, so a build is **public unless
-`DOCS_AUDIENCE=internal`**, and only the public build can be published. When it is
+**Decided by the owner on 2026-11-29: the site is public, on a subdomain of
+jimmysong.io; on 2026-11-30: it holds the external pages only.** The repository stays
+private and holds things that do not belong on a public site, so a build is **public
+unless `DOCS_AUDIENCE=internal`**, and only the public build can be published. When it is
 unclear whether something is sensitive, it is kept out.
 
 What counts as sensitive: the names of the Azure resource, resource group, deployment
 and endpoint; the Mac at home, Tailscale and the ports of the remote set-up; paths on the
-owner's machine; account e-mail addresses; where key files are and what his accounts
-were charged; anything derived from his group photo.
+owner's machine; account e-mail addresses; where key files are, whose account pays and
+what the owner's accounts were charged; anything derived from his group photo.
 
-Two things were done in the documents themselves, because no reader needs the value: the
-Azure deployment's name is `<deployment>`, and the resource's region is "the eastern
-United States". Everything else is left as written and handled by the public build, in
+The external pages are written without any of that, and three nets lie under them, in
 [`public.yml`](public.yml):
 
-| Mechanism | What it does | Now |
-| --- | --- | --- |
-| `exclude_pages` | The page is not built | `docs/runbook.md`: operational notes for the owner alone |
-| `<!-- internal:start -->` ... `<!-- internal:end -->` in a document | The passage becomes a one-line note that something is left out | `apps/demo/README.md`: the comparison of image models on the owner's group photo |
-| `drop_rows` | A table row is removed | Three rows of "Recorded decisions" in `docs/design.md`: the demo runs from the Mac at home; access is Tailscale only; where the key is kept on the owner's machine |
-| `replace` | Wording is replaced | Whose account pays; what the owner's accounts were charged; "price does not matter"; where the keys are on his Mac; the Tailscale plan; the group photo |
-| `repository_links: false` | Links into the private repository, and the one in the header, become plain text | All pages |
-| `forbidden` | The finished site is searched, the text inside its diagrams included; one hit fails the build and removes the site | Patterns for every kind above, plus home-directory paths, e-mail addresses and the shapes of provider keys |
+| Mechanism | What it does |
+| --- | --- |
+| `pages_dir: site` | The built and the live site may hold no page that does not come from a Markdown file in `site/` ([`check_site.py`](check_site.py)) |
+| `exclude_pages` | `docs/runbook.md`: operational notes for the owner alone. It is not in `site/`, so it cannot be built; the search still looks for it, expects a 404 for it on the live site, and fails if a rule of `_redirects` would match it |
+| `forbidden` | The finished site is searched, the text inside its diagrams and `_redirects` included; one hit fails the build and removes the site. Patterns in English and in Chinese for every kind above, plus home-directory paths, e-mail addresses and the shapes of provider keys |
+| `repository_links: false` | A link into the private repository, and the one in the header, becomes plain text |
 
-A `replace` or `drop_rows` rule that no longer matches anything fails the build, so the
-lists cannot go stale unnoticed; a new sentence of a kind already ruled out is caught by
-`forbidden`. The build prints what it did:
+**Rules that were removed on 2026-11-30.** While the long documents were published,
+`public.yml` dropped three rows of "Recorded decisions" in `docs/design.md` and replaced
+fifteen wordings (whose account pays, what was charged, where the keys are, the
+Tailscale plan, the group photo), and `apps/demo/README.md` has a passage between
+`<!-- internal:start -->` and `<!-- internal:end -->`. None of those pages is built for
+the public any more, so the rules matched nothing and are gone; the markers in
+`apps/demo/README.md` are comments and do no harm. The mechanisms are still in the hook
+(`drop_rows`, `replace`, the markers), should an external page ever need one; a rule
+that matches nothing fails the build.
+
+The build prints what it did:
 
 ```text
-public build: 1 page(s) left out, 1 passage(s) and 3 row(s) dropped, 17 rewording(s); no forbidden string in .out/site
+public build: 7 page(s) of site/ in each language, 0 passage(s) and 0 row(s) dropped, 0 rewording(s); no forbidden string in .out/site
 ```
 
-To keep something else off the site, add it to `public.yml` or put the markers around
-it. To see what a public reader sees: `make docs-serve`.
+To see what a public reader sees: `make docs-serve`.
+
+## Pages that were removed
+
+On 2026-11-30 the public site went from 41 pages in each language to 7. Every address
+that existed has a redirect to the short page that took its place, in the same language,
+so nothing a visitor may have kept leads to a 404.
+
+**How:** Cloudflare Pages reads a file named `_redirects` at the root of the uploaded
+site, one rule a line: `source destination status`. The first rule that matches wins; a
+`*` at the end of a source matches everything below it, and `:splat` in the destination
+stands for what it matched. The file is [`../site/_redirects`](../site/_redirects); the
+public build copies it to the root of the site. It is not served as a page.
+
+| Old address (and the same under `/zh/`) | Leads to |
+| --- | --- |
+| `/docs/local/`, `/profiles/local/` | `/try-it/` |
+| `/docs/demo/`, `/apps/demo/`, `/components/demo/` | `/demo/` |
+| `/docs/architecture/`, `/docs/design/`, `/docs/sandbox-options/`, `/docs/observability-options/` | `/how-it-works/` |
+| `/docs/deployment-options/`, `/docs/compatibility/`, `/docs/assets/logos/`, `/dashboards/` | `/stack/` |
+| `/components/` and the other 14 pages below it, `/profiles/` and `external-api`, `minimal`, `full`, `/harness/` and `deepseek`, `/infra/` and `k3s`, `terraform` | `/stack/` |
+| `/docs/roadmap/`, `/experiments/` | `/roadmap/` |
+| `/docs/` (the index of the documents) | `/` |
+| `/docs/assets/diagrams/name.svg` | `/diagrams/name.svg`, which exists for the diagrams the external pages show |
+| `/` | Stays, with new content |
+
+Not redirected, on purpose: `/docs/runbook/`, which was never published and must answer
+404. [`check_site.py`](check_site.py) checks, before the upload, that no rule matches an
+excluded page, that every destination is a page of the built site and that no rule hides
+an address the site has; and after it, on the live addresses, that every rule answers
+with its 301 and its destination.
 
 ## Publishing
 
@@ -258,11 +388,13 @@ make docs-publish
    way back after a bad one.
 2. Builds the public site there, strictly. There is no option for the internal build.
 3. Searches the built site ([`check_site.py`](check_site.py)): the `forbidden` patterns of
-   `public.yml`, the repository's address, and that the excluded pages are absent.
+   `public.yml`, the repository's address, that every page comes from `site/`, that the
+   excluded pages are absent, and the rules of `_redirects`.
 4. Uploads it with `wrangler pages deploy` to the project's production branch.
 5. Fetches every page from the live addresses and searches them as served: each must be
    byte for byte what was built, apart from the two things the proxy is known to do on
-   the custom domain ("The domain"), and the excluded pages must answer 404.
+   the custom domain ("The domain"), the excluded pages must answer 404, and every
+   removed address must answer with its redirect.
 
 `DOCS_PUBLISH_DRY_RUN=yes make docs-publish` stops after step 3 and uploads nothing.
 
@@ -345,8 +477,8 @@ with `wrangler pages project list`, 2026-11-29).
 ### What the workflow does
 
 [`.github/workflows/docs.yml`](../.github/workflows/docs.yml). The `build` job runs on
-every pull request and on `main`: a strict build of both audiences, no credentials; only
-the public build is kept. The `deploy` job is **skipped until the repository variable
+every pull request and on `main`: a strict build of both audiences and the search of the
+public one, no credentials; only the public build is kept. The `deploy` job is **skipped until the repository variable
 `CLOUDFLARE_PAGES_PROJECT` exists**, runs for `main` only, and uploads that public build.
 
 | Setting | Kind | Value |

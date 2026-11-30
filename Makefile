@@ -21,12 +21,15 @@ STUB_TARGETS := provision bootstrap deploy verify demo benchmark destroy
 # With PROFILE=local a target runs hack/local/<target>.sh when that script exists.
 
 # The documentation site (MkDocs): website/README.md. Everything it needs is installed
-# into a virtualenv under the git-ignored .out/. A build is "public" (website/public.yml
-# applied) unless DOCS_AUDIENCE=internal.
+# into a virtualenv under the git-ignored .out/. A build is "public" unless
+# DOCS_AUDIENCE=internal: the public site is the short pages under site/ (mkdocs.yml,
+# website/public.yml applied); the internal edition is every document of the repository
+# (mkdocs.internal.yml) and is never published.
 DOCS_VENV := .out/docs-venv
 DOCS_AUDIENCE ?= public
 DOCS_ADDR ?= 127.0.0.1:8000
 DOCS_ENV := DOCS_AUDIENCE=$(DOCS_AUDIENCE) NO_MKDOCS_2_WARNING=1
+DOCS_CONFIG := $(if $(filter internal,$(DOCS_AUDIENCE)),mkdocs.internal.yml,mkdocs.yml)
 DIAGRAMS_ARGS ?=
 
 .DEFAULT_GOAL := help
@@ -44,8 +47,9 @@ help:
 	@echo "               credentials. Proves nothing about GPU, KVM or runtime behaviour."
 	@echo "               Options: VIRTUAL_TEST_ARGS='--profile minimal --skip-images'"
 	@echo "  docs         Build the documentation site into .out/site, strictly (any warning"
-	@echo "               fails). Public build by default; DOCS_AUDIENCE=internal builds"
-	@echo "               every document as it is. See website/README.md."
+	@echo "               fails). Public build by default: the short pages under site/."
+	@echo "               DOCS_AUDIENCE=internal builds every document of the repository,"
+	@echo "               for reading on this machine. See website/README.md."
 	@echo "  docs-serve   Serve the site on http://$(DOCS_ADDR) and rebuild on change"
 	@echo "  docs-i18n    Which pages have a Chinese translation, and which translations are"
 	@echo "               behind their English source (a warning, not a failure)"
@@ -85,11 +89,11 @@ $(DOCS_VENV)/.installed: website/requirements.txt
 
 docs: $(DOCS_VENV)/.installed
 	@./website/fetch-mermaid.sh
-	@$(DOCS_ENV) $(DOCS_VENV)/bin/mkdocs build --strict
+	@$(DOCS_ENV) $(DOCS_VENV)/bin/mkdocs build --strict -f $(DOCS_CONFIG)
 
 docs-serve: $(DOCS_VENV)/.installed
 	@./website/fetch-mermaid.sh
-	@$(DOCS_ENV) $(DOCS_VENV)/bin/mkdocs serve --dev-addr $(DOCS_ADDR)
+	@$(DOCS_ENV) $(DOCS_VENV)/bin/mkdocs serve -f $(DOCS_CONFIG) --dev-addr $(DOCS_ADDR)
 
 docs-i18n:
 	@python3 website/i18n_status.py

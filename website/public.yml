@@ -1,78 +1,35 @@
-# What a public build of the site leaves out. Applied by website/hooks.py unless the
-# build is run with DOCS_AUDIENCE=internal, which builds the repository's documents as
-# they are, for reading on this machine.
+# What the public site must not contain. Applied by website/hooks.py to the public build
+# (mkdocs.yml, the pages under site/) and by website/check_site.py to the built and to
+# the live site. The internal edition (DOCS_AUDIENCE=internal) is not touched by any of
+# this and is never published.
 #
-# The source files are not changed by any of this. What was reviewed, and how to extend
-# the lists: website/README.md. When in doubt, a thing is kept out.
-#
-# One more way to keep a passage out is in the document itself: everything between
-#   <!-- internal:start -->   and   <!-- internal:end -->
-# is replaced by a one-line note in a public build. Used in apps/demo/README.md for the
-# comparison of image models on the owner's group photo.
+# The public site is built from site/ alone: the long documents of the repository are
+# not part of it, so nothing has to be cut out of them any more. Until 2026-11-30 they
+# were published, and this file listed the rows dropped and the wording replaced in
+# them; with the pages gone those rules matched nothing and were removed. The mechanisms
+# are still in the hook, should a page of site/ ever need one: `drop_rows`, `replace`
+# (each rule must match, or the build fails), and in a page itself
+#   <!-- internal:start -->   ...   <!-- internal:end -->
+# What was reviewed, and how to extend the lists: website/README.md. When in doubt, a
+# thing is kept out.
 
-# Links from a page to a file of the repository (a script, a manifest) and the link to
-# the repository in the header. The repository is private, so they would lead to a login
-# page; false leaves the text and drops the link. Set to true if the repository is
-# published.
+# Links from a page to a file of the repository and the link to the repository in the
+# header. The repository is private, so they would lead to a login page; false leaves
+# the text and drops the link. Set to true if the repository is published.
 repository_links: false
 
-# Pages that are not built, and are dropped from the navigation.
+# The only directory pages are published from. check_site.py fails on any page of the
+# built or the live site that does not come from a Markdown file in it.
+pages_dir: site
+
+# Pages that must never be published. None of them is under site/, so the public build
+# cannot contain them; check_site.py still looks, in the built site and, as a 404, on the
+# live one, and site/_redirects must not redirect them.
 exclude_pages:
   # Operational notes for the owner alone: how the Mac at home is reached from the venue
   # (the tailnet, its devices, the ports in use), what he has to set up, the home line,
   # and the log of billed runs.
   - docs/runbook.md
-
-# Table rows that are dropped: a line containing the text is removed. A rule that
-# matches nothing fails the build. All three are rows of "Recorded decisions" in
-# docs/design.md.
-drop_rows:
-  # Where the demo runs from on the day, and that the owner is at the venue then.
-  - "**The live demo of 2026-12-12 runs on the Mac Mini at the owner's home"
-  # How the Mac at home is reached.
-  - "**Access from the venue is Tailscale only"
-  # Where the provider's key is kept on the owner's machine.
-  - "**The image provider's key is kept in the git-ignored `.env.local` of the checkout the owner deploys from**"
-
-# Wording replaced before a page is rendered. `match` is compared literally, except that
-# any run of spaces and line breaks in it matches any other. A rule that matches nothing
-# fails the build.
-replace:
-  # Whose account pays for the image model.
-  - match: "on the account of the owner's company"
-    with: "on an Azure account"
-  - match: "One Azure AI resource of the owner's company holds"
-    with: "One Azure AI resource holds"
-  - match: "(`gpt-image-2.5-flare`) on the company's existing AI resource"
-    with: "(`gpt-image-2.5-flare`) on an existing AI resource"
-  - match: "| Paid by | the owner's company, about 0.12 yuan a picture | the owner, 0.2 yuan a picture |"
-    with: "| Price | about 0.12 yuan a picture | 0.2 yuan a picture |"
-  # What the owner's own accounts were charged.
-  - match: "** (Bailian is billed to the owner himself). With"
-    with: "**. With"
-  - match: "Bailian is billed to the owner (0.2 yuan a picture; the development of the demo had cost him over 20 yuan). One deployment"
-    with: "One deployment"
-  - match: "(owner, 2026-11-29: price does not matter on Azure, and several requests at once are fine)"
-    with: "(owner, 2026-11-29: several requests at once are fine)"
-  - match: "**On Azure price does not matter; each edit sends"
-    with: "**Each edit sends"
-  - match: "30 billed requests"
-    with: "30 requests"
-  - match: "13 billed pictures"
-    with: "13 pictures"
-  # Where the keys are on the owner's machine.
-  - match: "and one command. On the owner's Mac they are there already, in the checkout he deploys from:"
-    with: "and one command:"
-  # How the Mac at home is reached; the runbook, which is not published.
-  - match: "and nothing was run over one. The plan is Tailscale only, set up by the owner ([`runbook.md`](runbook.md))."
-    with: "and nothing was run over one."
-  - match: "- [runbook.md](runbook.md): running the reduced live demo from a Mac at home: the show, how the venue reaches it and what the owner must approve, the pre-show check, risks, and when to switch to the recording."
-    with: ""
-  # The owner's group photo.
-  - match: "were compared on the owner's group photo (about 45 people) and the test card:"
-    with: "were compared:"
-  - match: "and one real group photo (the owner's, about 45 people) through the image models directly, not through a stage job."
-    with: "and one more picture through the image models directly, not through a stage job."
 
 # Regular expressions (case-insensitive) searched for in every text file of the built
 # site. One hit fails the public build and removes it. This is the net under the lists

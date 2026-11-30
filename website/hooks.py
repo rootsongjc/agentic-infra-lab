@@ -1,11 +1,17 @@
 """MkDocs hooks of the documentation site.
 
-Four jobs:
+There are two editions. The PUBLIC one (mkdocs.yml) is built from the short pages under
+site/ and from nothing else. The INTERNAL one (mkdocs.internal.yml, DOCS_AUDIENCE=internal)
+is built from website/content, links that mirror the repository, and shows every
+document, the pages of site/ among them. It is never published.
 
-0. Files. Under docs_dir only Markdown pages, the stylesheet and the exported diagrams
-   (docs/assets/diagrams/*.svg; their draw.io sources and the logo files stay behind) are
-   published. The pinned Mermaid bundle (website/fetch-mermaid.sh) is added and loaded on
-   the pages that have a Mermaid diagram.
+Five jobs:
+
+0. Files. Under docs_dir only Markdown pages are published; the internal build adds the
+   exported diagrams (docs/assets/diagrams/*.svg), the public build the diagrams its
+   pages show, as diagrams/*.svg, and site/_redirects. The stylesheet (website/extra.css)
+   is added to both. The pinned Mermaid bundle (website/fetch-mermaid.sh) is added and
+   loaded on the pages that have a Mermaid diagram.
 
 1. Links. The pages are built from where they live in the repository, and many of them
    link to things that are not pages: scripts, manifests, directories. Such a link is
@@ -18,14 +24,19 @@ Four jobs:
    matter. A page without a translation is shown in English under /zh/, with a note, and
    is left out of the search index so that nothing is found twice.
 
-2. Audience. The build is "public" unless DOCS_AUDIENCE=internal. A public build applies
-   website/public.yml: pages are left out; passages between `<!-- internal:start -->`
-   and `<!-- internal:end -->` and listed table rows are dropped; wording is replaced;
-   links to the (private) repository become plain text. At the end every text file of
-   the built site, and the text inside every diagram, is searched for strings that must
-   not be published; one hit fails
-   the build and removes the built site. A rule that no longer matches anything fails
-   it too, so the lists cannot silently go stale.
+2. Audience. The build is "public" unless DOCS_AUDIENCE=internal, and the audience must
+   fit the docs_dir: a public build of anything but site/ is refused. A public build
+   applies website/public.yml: links to the (private) repository become plain text, and
+   at the end every text file of the built site, and the text inside every diagram, is
+   searched for strings that must not be published; one hit fails the build and removes
+   the built site. The older mechanisms are still there for a page that needs them
+   (passages between `<!-- internal:start -->` and `<!-- internal:end -->`, `drop_rows`,
+   `replace`); a rule that matches nothing fails the build, so no list goes stale.
+
+4. Facts. A short page that states a figure names where it comes from:
+   `<!-- source: docs/local.md "Apple M4, 16 GB" -->`. The build fails when that file no
+   longer contains that text, so a figure cannot drift from the long document unnoticed.
+   The comments are removed from the pages.
 """
 
 from __future__ import annotations
@@ -48,6 +59,10 @@ log = logging.getLogger("mkdocs.hooks.ail")
 
 ROOT = Path(__file__).resolve().parent.parent
 RULES_FILE = ROOT / "website" / "public.yml"
+EXTERNAL = ROOT / "site"  # the pages of the public site
+STYLESHEET = ROOT / "website" / "extra.css"
+STYLESHEET_URI = "stylesheets/extra.css"
+DIAGRAMS = ROOT / "docs" / "assets" / "diagrams"
 BRANCH = "main"
 MERMAID_SRC = ROOT / ".out" / "docs-vendor" / "mermaid.min.js"  # website/fetch-mermaid.sh
 MERMAID_URI = "assets/javascripts/mermaid.min.js"
@@ -55,6 +70,13 @@ TEXT_SUFFIXES = {".html", ".json", ".xml", ".txt", ".js", ".css", ".svg"}
 # The exported diagrams: the only images of the site. A diagram is text, and is searched
 # like a page, without the logos embedded in it as data: URIs, which are not text.
 DIAGRAM = re.compile(r"^docs/assets/diagrams/[^/]+\.svg$")
+# A page of site/ shows a diagram as ../docs/assets/diagrams/name.svg, which is right on
+# GitHub and in the internal build. The public build has no docs/: the diagrams its pages
+# show are published as diagrams/name.svg (not under assets/, which the search skips).
+EXTERNAL_DIAGRAM = re.compile(r"\.\./docs/assets/diagrams/([^/)\s\"]+\.svg)")
+PUBLIC_DIAGRAMS = "diagrams/"
+# Where a figure on a short page comes from: <!-- source: path "text found there" -->
+SOURCE_NOTE = re.compile(r"[ \t]*<!--\s*source:\s*(\S+)\s+\"([^\"]+)\"\s*-->[ \t]*\n?")
 EMBEDDED = re.compile(r"data:[a-z]+/[a-z0-9.+-]+[;,][^\"')\s]*", re.IGNORECASE)
 
 
@@ -76,6 +98,22 @@ def _audience() -> str:
 def _flexible(text: str) -> re.Pattern:
     """A literal that also matches where the source wraps its lines differently."""
     return re.compile(r"\s+".join(re.escape(part) for part in text.split()))
+
+
+def check_sources(markdown: str, page: str, root: Path = ROOT) -> tuple[str, list[str]]:
+    """(the page without its source notes, the notes whose file no longer holds the text)."""
+    problems = []
+    for path, text in SOURCE_NOTE.findall(markdown):
+        target = root / path
+        if not target.is_file():
+            problems.append(f"{page}: source note names {path}, which does not exist")
+        elif not _flexible(text).search(target.read_text(encoding="utf-8")):
+            problems.append(f'{page}: {path} no longer contains "{text}"; check what it says '
+                            "now and bring the page and the note in line")
+    stripped = SOURCE_NOTE.sub("", markdown)
+    if re.search(r"<!--\s*source:", stripped):
+        problems.append(f'{page}: a source note is not of the form <!-- source: path "text" -->')
+    return stripped, problems
 
 
 def _prune(nav, excluded):
@@ -118,6 +156,11 @@ def on_config(config):
         audience = _audience()
         rules = yaml.safe_load(RULES_FILE.read_text(encoding="utf-8")) or {}
         public = audience == "public"
+        if public != (Path(config.docs_dir).resolve() == EXTERNAL.resolve()):
+            raise PluginError(
+                f"DOCS_AUDIENCE={audience} does not fit docs_dir {config.docs_dir}: the public "
+                "site is built from site/ with mkdocs.yml, the internal edition from "
+                "website/content with mkdocs.internal.yml. Use `make docs`.")
         _state.update(
             audience=audience,
             public=public,
@@ -129,6 +172,7 @@ def on_config(config):
             forbidden=[re.compile(p, re.IGNORECASE) for p in (rules.get("forbidden") or [])] if public else [],
             drop_rows=[{"text": t, "hits": 0} for t in (rules.get("drop_rows") or [])] if public else [],
             internal_blocks=0,
+            stale_sources=[],
             fallbacks=set(),
             repo_url=config.repo_url.rstrip("/"),
             repo_links=(not public) or bool(rules.get("repository_links")),
@@ -143,24 +187,36 @@ def on_config(config):
     if config.nav:
         config.nav = _prune(config.nav, _state["excluded"])
     config.extra["audience"] = _state["audience"]
-    log.info("audience: %s, language: %s (%d pages left out)", _state["audience"],
-             _language(config)[0], len(_state["excluded"]))
+    log.info("audience: %s, language: %s", _state["audience"], _language(config)[0])
     return config
 
 
 def on_files(files, config):
-    # Under docs_dir only Markdown pages, the stylesheet and the exported diagrams are
-    # published: the symbolic links lead into the source tree, and nothing else of it is
-    # to be copied into the site.
+    # Under docs_dir only Markdown pages are published, and in the internal build the
+    # exported diagrams: its symbolic links lead into the source tree, and nothing else of
+    # it is to be copied into the site. The public build keeps site/_redirects.
     docs_dir = Path(config.docs_dir)
+    public = _state["public"]
     for file in list(files):
         if not Path(file.abs_src_path or "").is_relative_to(docs_dir):
             continue  # the theme's and the plugins' own files
-        keep = (file.is_documentation_page() or file.src_uri.startswith("stylesheets/")
-                or bool(DIAGRAM.match(file.src_uri)))
+        keep = (file.is_documentation_page() or (public and file.src_uri == "_redirects")
+                or (not public and bool(DIAGRAM.match(file.src_uri))))
         if not keep or _source(file.src_uri) in _state["excluded"]:
             files.remove(file)
     _state["pages"] = {f.src_uri for f in files.documentation_pages()}
+    if not files.get_file_from_path(STYLESHEET_URI):
+        files.append(File.generated(config, STYLESHEET_URI, abs_src_path=str(STYLESHEET)))
+    if public:
+        # The diagrams the pages show, and no other: what lies in docs/assets/diagrams
+        # for the long documents is not published.
+        shown = sorted({name for page in sorted(EXTERNAL.glob("*.md"))
+                        for name in EXTERNAL_DIAGRAM.findall(page.read_text(encoding="utf-8"))})
+        for name in shown:
+            if not (DIAGRAMS / name).is_file():
+                raise PluginError(f"site/: a page shows docs/assets/diagrams/{name}, which does not exist")
+            if not files.get_file_from_path(PUBLIC_DIAGRAMS + name):
+                files.append(File.generated(config, PUBLIC_DIAGRAMS + name, abs_src_path=str(DIAGRAMS / name)))
     _state["mermaid"] = MERMAID_SRC.is_file()
     if _state["mermaid"]:
         files.append(File.generated(config, MERMAID_URI, abs_src_path=str(MERMAID_SRC)))
@@ -270,6 +326,10 @@ def _title_heading(markdown: str, page) -> str:
 
 
 def on_page_markdown(markdown, page, config, files):
+    markdown, stale = check_sources(markdown, page.file.src_uri)
+    _state["stale_sources"] += stale
+    if _state["public"]:
+        markdown = EXTERNAL_DIAGRAM.sub(lambda m: PUBLIC_DIAGRAMS + m.group(1), markdown)
     markdown = _title_heading(markdown, page)
     markdown = _fallback_note(markdown, page, config)
     if _state["public"]:
@@ -297,7 +357,7 @@ _BUNDLE = re.compile(r'<script src="[^"]*assets/javascripts/bundle\.[^"]*"></scr
 
 # The theme scales a diagram down to the column, which makes the large ones unreadable.
 # Give each a minimum width of 60% of its natural size (text of about 10px) and let the
-# box scroll sideways: website/content/stylesheets/extra.css. Small diagrams are unchanged.
+# box scroll sideways: website/extra.css. Small diagrams are unchanged.
 _MERMAID_MIN_WIDTH = """
 (function () {
   var m = window.mermaid, w = Object.create(m);
@@ -349,6 +409,10 @@ def on_post_build(config):
     _state["depth"] -= 1
     if _state["depth"] > 0:
         return  # an inner build, of one more language; the checks follow the last one
+    if _state["stale_sources"]:
+        shutil.rmtree(config.site_dir)
+        raise PluginError("a short page states something its source no longer says:\n  "
+                          + "\n  ".join(sorted(set(_state["stale_sources"]))))
     _language_sitemaps(Path(config.site_dir))
     if _state["fallbacks"]:
         # Those pages are copies of the English ones: the search would find everything twice.
@@ -371,7 +435,7 @@ def on_post_build(config):
     site = Path(config.site_dir)
     hits = []
     for path in sorted(site.rglob("*")):
-        if not path.is_file() or path.suffix not in TEXT_SUFFIXES:
+        if not path.is_file() or (path.suffix not in TEXT_SUFFIXES and path.name != "_redirects"):
             continue
         # The theme's own bundles are not content.
         if "assets" in path.relative_to(site).parts[:1]:
@@ -387,6 +451,7 @@ def on_post_build(config):
             "the public build contains text that website/public.yml forbids. Exclude the "
             "page, add a 'replace' rule, or build with DOCS_AUDIENCE=internal:\n  "
             + "\n  ".join(hits[:40]))
-    log.info("public build: %d page(s) left out, %d passage(s) and %d row(s) dropped, %d rewording(s); "
-             "no forbidden string in %s", len(_state["excluded"]), _state["internal_blocks"],
-             sum(r["hits"] for r in _state["drop_rows"]), sum(r["hits"] for r in _state["replacements"]), site)
+    log.info("public build: %d page(s) of site/ in each language, %d passage(s) and %d row(s) dropped, "
+             "%d rewording(s); no forbidden string in %s", len({_source(p) for p in _state["pages"]}),
+             _state["internal_blocks"], sum(r["hits"] for r in _state["drop_rows"]),
+             sum(r["hits"] for r in _state["replacements"]), site)

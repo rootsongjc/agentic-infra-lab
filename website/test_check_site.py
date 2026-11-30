@@ -6,7 +6,10 @@ import unittest
 
 import re
 
-from check_site import compare, search
+import tempfile
+from pathlib import Path
+
+from check_site import check_redirects, compare, expected_pages, redirected, redirects, search
 
 BUILT = (b"<html><body><!--email_off--><p>npm i @deepseek-ai/dsh@0.2.2-rc.1</p>"
          b"<!--/email_off--></body></html>\n")
@@ -59,6 +62,43 @@ class Diagrams(unittest.TestCase):
     def test_a_page_is_searched_as_it_is(self):
         page = '<p>src="data:image/png;base64,tailnet"</p>'
         self.assertEqual(len(search("index.html", page, self.PATTERNS)), 1)
+
+
+class Redirects(unittest.TestCase):
+    RULES = redirects("# moved\n/docs/local/ /try-it/ 301\n/components/* /stack/ 301\n"
+                      "/docs/assets/diagrams/* /diagrams/:splat 301\n")
+
+    def site(self, *pages):
+        root = Path(tempfile.mkdtemp())
+        for page in pages:
+            (root / page).mkdir(parents=True)
+            (root / page / "index.html").write_text("x")
+        return root
+
+    def test_first_match_and_splat(self):
+        self.assertEqual(redirected("/docs/local/", self.RULES), "/try-it/")
+        self.assertEqual(redirected("/components/hami/", self.RULES), "/stack/")
+        self.assertEqual(redirected("/docs/assets/diagrams/a.svg", self.RULES), "/diagrams/a.svg")
+        self.assertIsNone(redirected("/docs/runbook/", self.RULES))
+
+    def test_a_rule_may_not_match_an_excluded_page(self):
+        site = self.site("try-it", "stack")
+        self.assertEqual(check_redirects(self.RULES, site, ["docs/runbook/"]), [])
+        caught = check_redirects(redirects("/docs/* / 301"), site, ["docs/runbook/"])
+        self.assertTrue(any("must stay a 404" in line for line in caught))
+
+    def test_a_rule_must_lead_to_a_built_page(self):
+        found = check_redirects(self.RULES, self.site("stack"), [])
+        self.assertEqual(len(found), 1)
+        self.assertIn("/try-it/, which is not a page", found[0])
+
+
+class Pages(unittest.TestCase):
+    def test_only_the_pages_of_the_directory(self):
+        root = Path(tempfile.mkdtemp())
+        for name in ("index.md", "index.zh.md", "demo.md", "demo.zh.md"):
+            (root / name).write_text("x")
+        self.assertEqual(expected_pages(root, ["", "zh/"]), {"", "zh/", "demo/", "zh/demo/"})
 
 
 if __name__ == "__main__":

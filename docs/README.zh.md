@@ -1,9 +1,9 @@
 ---
 title: 文档索引
-source_hash: 592c579365a9f7b4
+source_hash: a7741d7ac7b9372b
 ---
 
-设计文档。
+设计文档。这些文档是内部文档，不在对外站点上；对外站点由 [`../site/`](../site/) 里的短页面构建（[`../website/README.md`](../website/README.md) 的 "Internal and external" 一节）。
 
 - [architecture.md](architecture.md)：各层和请求路径。
 - [design.md](design.md)：具体方案：拓扑、节点基线、每个组件的安装方式、安装顺序、带端口的请求路径、GPU 显存预算、风险、待定事项。

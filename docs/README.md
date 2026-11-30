@@ -1,6 +1,8 @@
 # docs
 
-Design documentation.
+Design documentation. These documents are internal: they are not on the public site,
+which is built from the short pages in [`../site/`](../site/)
+([`../website/README.md`](../website/README.md), "Internal and external").
 
 - [architecture.md](architecture.md): layers and request paths.
 - [design.md](design.md): the concrete plan: topology, node baseline, per-component

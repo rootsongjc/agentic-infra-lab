@@ -192,8 +192,10 @@ Tracing (Jaeger) is always installed in the Cloud profiles and off by default wi
 `make deploy-kagent PROFILE=full`, the last step of `deploy` for that profile (it changes
 the cluster the current kubeconfig context points at); every other target or profile prints that it
 is not implemented yet and exits non-zero. The Local option runs one job at a time;
-concurrency is demonstrated in Cloud. `make docs` builds this documentation as a site
-and `make docs-publish` publishes its public edition ([`website/README.md`](website/README.md)).
+concurrency is demonstrated in Cloud. `make docs` builds the public documentation site
+from the short pages in [`site/`](site/) and `make docs-publish` publishes it; these
+long documents are internal and are built only with `DOCS_AUDIENCE=internal`
+([`website/README.md`](website/README.md)).
 
 ### The virtual test
 
@@ -257,8 +259,9 @@ experiments/      The three experiments
 dashboards/       Grafana dashboards
 docs/             Architecture, design, deployment options, sandbox options, demo, compatibility
                   matrix, roadmap
-mkdocs.yml        The documentation site: configuration and navigation
-website/          The documentation site: how it is built from these files, and how it would be published
+site/             The public documentation site: short pages for visitors, in English and Chinese
+mkdocs.yml        The public site's configuration; mkdocs.internal.yml: the internal edition, every document
+website/          The documentation site: how the two editions are built, and how the public one is published
 ```
 
 The demo application is in [`apps/demo/`](apps/demo/). The camera tool was dropped
@@ -276,7 +279,7 @@ The demo application is in [`apps/demo/`](apps/demo/). The camera tool was dropp
 | Real validation (servers, GPU, a running cloud cluster) | Not started |
 | Infrastructure automation (`provision` to `destroy`), harness configuration | Local: implemented, without PowerContext. Cloud and the harness configuration: planned |
 | Demo application | A first version: Act 1 and Act 3 run end to end in the Local option, on localhost ([`apps/demo`](apps/demo/), [`docs/runbook.md`](docs/runbook.md)). The image step is on Azure (`gpt-image-2.5-flare`): each edit sends three identical requests at once and uses the first picture, and Alibaba Model Studio (Bailian) steps in when all three are refused or fail; without credentials a stub runs. A stage job took 17.5 to 21 s (eight jobs, median 18.4 s; 2026-11-29, an idle Mac, a synthetic test picture). Not done: a rehearsal with a photo of real people, any run from outside the Mac, memory |
-| Documentation site | The public edition of these documents, in English and in Chinese (in the compatibility matrix only the headings and introductions; its rows are in English), built by `make docs` and published by hand with `make docs-publish` ([`website/README.md`](website/README.md)) |
+| Documentation site | Two editions ([`website/README.md`](website/README.md)). The public one is seven short pages for visitors, in English and in Chinese ([`site/`](site/)), built by `make docs` and published by hand with `make docs-publish`. The internal one is every document of this repository, these long ones included, built with `DOCS_AUDIENCE=internal` and never published |
 | Experiments, dashboards | Planned |
 | Camera tool | Dropped (2026-11-28): the room photo is uploaded from a phone |
 
