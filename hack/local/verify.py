@@ -264,7 +264,7 @@ def check_egress_metric(kube: Kube):
 
 @check("demo job (Act 1)")
 def check_demo_job(kube: Kube):
-    """One stage job through the gateway's public listener, as the presenter's phone would start it."""
+    """One stage job through the gateway's public listener, started with the presenter controls the checks use."""
     import io
 
     from PIL import Image
@@ -279,7 +279,7 @@ def check_demo_job(kube: Kube):
             health = client.get("/healthz").json()
             client.post("/api/control/testcard").raise_for_status()   # a synthetic group picture, nobody real
             started = time.time()
-            client.post("/api/control/start", json={"theme": "fly"}).raise_for_status()
+            client.post("/api/control/start", json={"theme": "space"}).raise_for_status()
             job: dict = {}
             while time.time() - started < 240:
                 job = client.get("/api/state").json()["job"] or {}

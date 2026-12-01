@@ -1,19 +1,24 @@
 # apps/demo
 
-The demo application: the phone page, the big-screen page, a job queue and the agent
-loop. One of the two pieces of first-party code the design allows
+The demo application: the presenter's page, a job queue and the agent loop. One of the
+two pieces of first-party code the design allows
 ([`../../docs/demo.md`](../../docs/demo.md), section 6). This is the reduced demo for
 the Local option: Act 1 (the group photo) and Act 3 (the rate limit, the blocked egress,
 the trace of one request). How to run it as a show: [`../../docs/runbook.md`](../../docs/runbook.md).
 
+Since 2026-11-30 it has **one page and one user** (owner's decisions,
+[`../../docs/design.md`](../../docs/design.md), section 10): the presenter's console, on
+his MacBook, which is also what the big screen shows. There is no audience vote and no
+page for a phone. What the page is and how it is driven: "The page" below.
+
 ## What a job does
 
-![Act 1 as built: the presenter's phone, Agentgateway, the demo application and the harness, the model on the Mac, the sandbox, the image provider with three requests at once and its fallback, the big screen](../../docs/assets/diagrams/demo-act1.svg)
+![Act 1 as built: the presenter's page, Agentgateway, the demo application and the harness, the model on the Mac, the sandbox, the image provider with three requests at once and its fallback, and the same page on the big screen](../../docs/assets/diagrams/demo-act1.svg)
 
 *A job, with the numbers of the list below. Dashed boxes are in the design and not built.*
 
-1. The presenter's phone uploads the room photo and starts a job with a theme (chosen by
-   the vote, or directly). Both go through Agentgateway's public listener.
+1. The presenter's page takes the room photo with the browser's camera and, on Start,
+   sends it with the theme he chose: one request, through Agentgateway's public listener.
 2. The job takes the sandbox that stands ready (OpenSandbox SDK, gVisor, with the
    gateway's egress listener as its HTTP proxy) and puts the photo in it. One sandbox
    serves one job and is then deleted; it is only started ahead of its job.
@@ -143,49 +148,121 @@ off, at the risk of worse tool calls; it was not tried. The image provider's 3 s
 cheaper setting that was found; 0.26 megapixels is the documented minimum and was not
 tried.
 
-### On the big screen
+### The page
 
-With Azure the room waits about 18 s (17.5 to 21 s), and the screen shows that wait as it is.
+One page, served by the application as three plain files
+([`ail_demo/static/`](ail_demo/static/): `console.html`, `console.css`, `console.js`): no
+build step, no framework, nothing loaded from anywhere else, and a
+`Content-Security-Policy` that holds the browser to that. It is laid out for a projector:
+every size follows the window, so it is the same picture at 1366x768 and at 1920x1080,
+dark, with the body text at 9:1 contrast or better and nothing below 6:1 except a step
+that has not happened, which is dim on purpose.
 
-A clock runs from "Start" and turns green at the picture ("25.4 s to the picture"); it
-follows the application's own count, so a page opened in the middle of a job is right.
-Each step appears as it starts, with its time; the sandbox line says that the sandbox
-stood ready and what starting it had cost. The photo appears when the agent calls the
-image tool (about 5.5 s in), so the room sees itself while the edit runs. From then a
-line counts how long the image model has been working ("12.6 s so far"), and under the
-photo it says that nothing is shown until it is done. The agent's repeated calls of the
-last step are one line: "finish (the image model was still working; asked again at
-15.9 s, 24.9 s)".
+| Part | What it shows | Driven by |
+| --- | --- | --- |
+| Top | Which image backend runs, whether a sandbox stands ready, whether tracing is on, whether the page is connected; the job's clock | The application's state, pushed over one WebSocket (plain HTTP every 2 s while that is down). The clock follows the application's own count of how long the job has run |
+| The pipeline | Seven steps in the order of a job: photo upload, sandbox, the agent's three tool calls through the gateway (check the photo, write the prompt, label the picture), the image model with one line for each raced request, the result. Each has its component, a few words, and its time | [`ail_demo/pipeline.py`](ail_demo/pipeline.py), which reads the job's record: the stage the worker is in, the tool calls the harness reported, when the edit was started, what became of each request, who ran the last step. The harness reports a tool call when it is made and again when it returns, so a tool call's step ends at its return and the agent's next turn is shown on the next step. A step is `done` only when the record says it happened. The seconds counted on a step under way are the page's, from the job's clock |
+| Photo and result | Left: the live camera, then the still, then the photo as the sandbox normalised it. Right: the edited photo. Under them the notes, in plain words: the race and who won it, a refusal, the fallback to the second provider, a step the application ran instead of the agent, a reminder, the stub; and the prompt the agent wrote with what the application added | The same record (`notes` in `pipeline.py`) |
+| The timeline | One row per hop on a common time axis: the component, a label in plain words, a bar. A call made inside another is indented; the slow hop is marked, and inside it the request that was used and where its time went; a request the gateway refused (403) or rate-limited (429) and an image request the provider refused are marked. Three tabs: the job, the burst, the drill. It fills in while a job runs | `/api/trace/<id>`, asked every second while it runs. **From Jaeger** when tracing is on and the trace is there (marked TRACE): the gateway's span of each model call and tool call, and the application's own spans. **Otherwise the application's own timings** (marked OWN TIMINGS): its spans, and each tool call from the moment the harness reported it to the moment it reported its return; the model's turns between them are not rows then, because only the gateway sees those. The burst's rows are the page's own measurement of when each answer came, and say so |
+| Controls | 1 Photo, 2 Theme and Start, 3 the burst, 4 the egress drill, each with its result in place | See "Act 3" for the last two |
 
-The trace view (key `4`) works during a job: the application sends each of its spans
-when it ends, the gateway's arrive as its calls end, and the image model's is drawn as
-"still running" until it is there. It is asked for every second while a job runs.
+What the page is given is not animated or timed by the page: the same job looked at
+twice gives the same picture. The gateway's spans all hang directly under the job (the
+harness sends the job's span as the parent of every call), so the timeline places each
+under the application's stage during which it began; that is a grouping by time, not a
+claim about who called whom.
 
-None of this makes the wait shorter. What the presenter can do with it is in
+Keys, shown on the buttons: `C` camera on, take the picture, retake; `P` pick a file;
+`1` `2` `3` the theme (the Moon, which is chosen when the page opens, wool felt, and cartoon); `Enter` start; `B` the burst; `D` the drill; `F` the two pictures
+large; `T` the timeline large, with every row; `Esc` closes either; `L` switches the language. A held key does not
+repeat, and a button pressed with the mouse gives the keyboard back to the page, so
+`Enter` always means Start.
+
+Every control answers: hover, pressed (also when its key is pressed), focus, chosen,
+busy and disabled each look different, and beside each group one line says what it is
+waiting for or what went wrong. **Start cannot be sent twice:** the button is busy from
+the press until the job has ended, and the application refuses a second job while one
+waits or runs (`409`), whatever sent it. The drill is refused the same way while one runs.
+
+**Two languages.** The page is in English and in Chinese: the switch "EN / 中文" at the
+top, or `L`. English is the default; the choice is remembered in the browser. It
+switches at once, without a reload and without touching a running job, because no
+sentence is fixed anywhere: the page has one table per language
+([`static/strings.en.json`](ail_demo/static/strings.en.json),
+[`static/strings.zh.json`](ail_demo/static/strings.zh.json), the same keys in both), and
+what the application reports about a job (a step's text, a note, a row of the timeline,
+an error) is a key with its values, not a sentence ([`ail_demo/i18n.py`](ail_demo/i18n.py)).
+The page fills the sentence in each time it draws. Shown as they are in both languages:
+the names of projects and products (OpenSandbox, gVisor, Agentgateway, Jaeger,
+Prometheus, Azure), commands (`normalize`, `finish`), an HTTP status line and headers
+as received, the drill's command and its output, a provider's or the application's own
+words for why something failed, the theme's instruction (what the agent is given), the
+prompt the agent wrote and what the application added to it. The simulator's own
+choices and the label drawn into the picture (inside the sandbox) are English only.
+The page without a token says its two sentences in both languages at once.
+
+**The camera.** The page asks the browser for a camera (`getUserMedia`), lists the
+cameras and remembers the choice, shows the picture live, and takes a still, which it
+scales to 1536 px and re-encodes (no EXIF) and uploads only with Start. On a Mac an
+iPhone nearby is one of the cameras (Continuity Camera). A browser gives a page the
+camera only in a secure context: `https://`, which `tailscale serve` provides in the
+show, or `http://127.0.0.1`, on the Mac Mini itself. Anywhere else (the Mac Mini's
+address on a network over plain HTTP) there is no camera: the page says so and takes a
+file, from a dialog or dropped on the left picture. It does the same when the browser
+refuses the camera or finds none. Tried: with Chromium's fake camera (the list, the
+live picture, the still, the upload), a refused permission, and a page that is not a
+secure context. **Not tried: a real camera, and the iPhone**; what to try is in
+[`../../docs/runbook.md`](../../docs/runbook.md), "The camera".
+
+**Looking at the page without a cluster.**
+
+```sh
+pip install -r requirements-test.txt uvicorn websockets
+python -m ail_demo.simulate        # prints http://127.0.0.1:8090/?token=...
+```
+
+[`ail_demo/simulate.py`](ail_demo/simulate.py) stands in for everything behind the page:
+no gateway, no model, no agent, no sandbox, no image provider. A scripted worker fills
+the same job record through the real worker's own methods, with waits modelled on the
+rehearsal, so every state can be seen: each step, the race, a refusal, the fallback, the
+step the application runs, two failures, a cold start, the stub; the burst against a
+stand-in for the gateway's limit; the drill held, leaking and broken; with and without
+a (simulated) trace. The page says SIMULATION for as long as it runs, and the result
+picture is the stub's, which carries its own label. It listens on 127.0.0.1 only and
+the application never starts it.
+
+None of this makes the wait shorter: with Azure the room waits about 18 s (17.5 to
+21 s). What the presenter can do with it is in
 [`../../docs/runbook.md`](../../docs/runbook.md), "The eight minutes".
 
 ## Act 3
 
 ![Act 3 as built: the rate limit at the gateway, the blocked egress of a sandbox, and the trace of one job](../../docs/assets/diagrams/demo-act3.svg)
 
-*The three parts of Act 3 and what the big screen reads for each.*
+*The three parts of Act 3 and what the page reads for each.*
 
 - **Rate limit.** `/api/tap` counts and does nothing else; the gateway limits the route.
-  The screen shows the gateway's own counters, read through Prometheus (passed, and
-  rejected with 429), beside what reached the application and what the phones counted.
+  "Send 200 at once" sends 200 requests from the page. The page counts the answers as
+  they come (passed, and rejected with 429) and shows the gateway's refusal as it
+  received it (the status and the `retry-after` header); a few seconds later it adds the
+  gateway's own counters, read through Prometheus, and how many requests reached the
+  application. The Burst tab of the timeline shows when each answer came.
 - **Blocked egress.** A drill the presenter starts: the application creates a sandbox,
   puts a generated test card in it and, with the `operator` key, runs two upload
   attempts through the gateway's tool endpoint, as a tricked agent would: through the
   proxy to an outside host name, which the gateway must refuse, and around the proxy
   straight to the application's own receiving end (`/api/drop`), which the
-  `NetworkPolicy` must stop. The screen shows the command, the answers as the tool
-  result carries them, the gateway's counter of refused egress requests before and
-  after, and how many requests arrived at that receiving end, which must be none.
+  `NetworkPolicy` must stop. The page shows the verdict in place ("REFUSED · 403", or
+  that something got out, or that the drill itself failed), what each attempt got, the
+  gateway's counter of refused egress requests before and after, and how many requests
+  arrived at that receiving end, which must be none. The Drill tab of the timeline has
+  the drill's rows, the refused request marked, and under them the command and the
+  answers as the tool result carries them.
 - **Trace.** The application sends its own spans of a job (the job, its stages, the image
   backend) to Jaeger under the job's trace id, which is also the parent the harness
-  sends with every model and tool call. The screen draws the hops that matter out of the
-  trace: 13 rows of 41 spans in a run. With tracing off it shows the application's stage
-  timings and says that they are not a trace.
+  sends with every model and tool call. The timeline draws the hops that matter out of
+  the trace ("The page"); the earlier trace view drew 13 rows of 41 spans in a run. With
+  tracing off it shows the application's own timings and says that they are not a trace.
 
 Prometheus and Jaeger are read with a fixed list of queries
 ([`ail_demo/telemetry.py`](ail_demo/telemetry.py)); there is no free-form query endpoint.
@@ -283,12 +360,12 @@ synthetic test card. Times are whole requests on a new connection:
 
 | Model | Time | People on the 45-person photo | Banner text | Scene | Price a picture |
 | --- | --- | --- | --- | --- | --- |
-| **`gpt-image-2.5-flare`** (kept) | 15.1 to 17.0 s | all kept, faces plausible at that size | kept, once the prompt names it | Moon: everyone holds a helmet. Flying: mild | 0.010 to 0.017 USD (800 to 1,700 tokens in, 118 out) |
+| **`gpt-image-2.5-flare`** (kept) | 15.1 to 17.0 s | all kept, faces plausible at that size | kept, once the prompt names it | Moon: everyone holds a helmet. An earlier theme: mild | 0.010 to 0.017 USD (800 to 1,700 tokens in, 118 out) |
 | `gpt-image-2` | 15.8 to 19.3 s | all kept | kept | as good, darker | the same rates |
 | `gpt-image-1.5` | 16.3 s | kept, redrawn larger | lost | changed | not on the price list read |
 | `gpt-image-1-mini` | 14.4 s | **replaced by other people** | lost | changed | not on the price list read |
 | `FLUX.1-Kontext-pro` | 9.7 s | **about half of them gone** | lost | changed | 0.04 USD |
-| `FLUX.2-pro` | 9.0 to 10.7 s (14.5 s with a 1536 px input) | all kept, very close to the photo | kept | **weak**: 3 helmets for 45 people; asked harder, it blanked several faces; "Flying" came back as the photo, or with large invented people in the back row | about 0.04 USD (0.03 for the first megapixel out, 0.015 a megapixel in) |
+| `FLUX.2-pro` | 9.0 to 10.7 s (14.5 s with a 1536 px input) | all kept, very close to the photo | kept | **weak**: 3 helmets for 45 people; asked harder, it blanked several faces; an earlier theme came back as the photo, or with large invented people in the back row | about 0.04 USD (0.03 for the first megapixel out, 0.015 a megapixel in) |
 | `FLUX.2-flex` | 13.0 s | **several faces blanked** | kept | changed | not on the price list read |
 
 Not deployed: `gpt-image-2.5-sunburst` (compared before: slower), `gpt-image-1`
@@ -324,11 +401,12 @@ In time it gives about a second: of three at once the first answered after 14.6,
 and 15.7 s while the middle one took 16.7, 16.4 and 15.9 s (direct calls); in stage
 jobs the first answer came after 12.4 to 14.1 s.
 
-Nothing is hidden: while the edit runs the screen says "3 identical requests at once,
-the first picture is used"; afterwards a line says what became of each ("request 2
-answered first and is used (13.3 s); request 1 cancelled, another had answered; ..."),
-and the trace has one span for each request under "image backend: azure", named with
-its outcome, the used one with its two phases. The job's state carries the same as
+Nothing is hidden: while the edit runs the image model's step on the page shows one
+line for each request and says "3 identical requests race"; afterwards each line says
+what became of its request, and a note says it in a sentence ("3 identical requests
+raced at azure: request 2 answered first (13.3 s) and is used; requests 1 and 3 were
+cancelled."); the trace has one span for each request under "image backend: azure",
+named with its outcome, the used one with its two phases. The job's state carries the same as
 `race`. Connections for all the requests are opened when the job starts.
 
 The deployment's capacity is its requests a minute: it was raised from 3
@@ -359,9 +437,8 @@ step and the screen said so.
 
 **How well people survive.** Better than with Bailian. Test picture: eight different
 synthetic adults in a meeting room (made by the same Azure model from a text; nobody
-real). In every edit looked at (Moon five times, flying twice, ink twice) **all eight people were there, each plainly themselves**: face, hair,
-glasses, beard, build, clothes. On the Moon every one of them held a helmet. Flying
-lifted everyone clear of the floor. Bailian on the same picture and prompt: all eight
+real). In every edit looked at (Moon five times, two earlier themes twice each) **all eight people were there, each plainly themselves**: face, hair,
+glasses, beard, build, clothes. On the Moon every one of them held a helmet. Bailian on the same picture and prompt: all eight
 there and recognisable, softer faces, two helmets among eight. Drawn figures: eight of
 eight unchanged, each with a helmet. Real faces remain the owner's rehearsal. This
 picture, scaled down, is now the test card of `make verify` and `hack/preshow.sh --job`
@@ -371,7 +448,7 @@ picture, scaled down, is now the test card of `make verify` and `hack/preshow.sh
 with no reason given beyond the stage: twice a synthetic group in which some figures
 looked like children (output stage; the adults-only picture was never refused), once a
 plain gradient with a prompt about "everyone" (input stage), and once the drawn test
-card with the flying theme (output stage), which the same card and theme had passed
+card with an earlier theme (output stage), which the same card and theme had passed
 minutes before. So a refusal can come without a visible cause. Twice in 21 requests the
 connection also dropped with no answer; the adapter tries once more. When Azure refuses
 or fails, Bailian edits the picture if its key is present (`AIL_IMAGE_FALLBACK=off`
@@ -454,11 +531,11 @@ people; the owner's key, used with his permission):
 - **Latency:** the provider answered in 3.6 to 4.8 s in all 13 calls; the download took
   0.1 to 0.2 s (a PNG of 1.3 to 1.4 MB).
 - **Output size:** 1248x832 for a 3:2 photo, 1184x896 for 4:3, 1024x1024 for a square.
-- **Faithfulness depends on the prompt.** A style prompt (ink-wash) keeps the picture:
+- **Faithfulness depends on the prompt.** A style prompt keeps the picture:
   the layout, every object's place and colour, and the text on the screen in the drawn
   room, letter for letter; the road photo stayed the same road. A prompt about
   "everyone" on a picture with no people makes the model **invent people**: on the
-  drawn room it added a dozen figures and kept the room ("fly"), or kept the wall and
+  drawn room it added a dozen figures and kept the room, or kept the wall and
   replaced the floor and chairs with the moon ("astronauts on the moon"); on the road
   and the abstract picture it replaced the whole scene. What it does with real people
   in a real room is still not known: these pictures had none, on purpose.
@@ -523,11 +600,17 @@ was used.** Two test pictures: eight plainly different drawn figures in a drawn 
 and a photo-like picture of eight different synthetic people that the provider made
 from that drawing. 16 calls outside the cluster, then the jobs of the timing runs.
 
+**The two style themes, tried on 2026-12-01** outside the cluster: the test card (the eight synthetic adults), one request for each edit straight through the Azure adapter, no race, quality `low`, 1008x672, the prompt being the theme's instruction, its detail and the sentence added to every prompt. Four requests, four pictures, none refused: wool felt 19.5 and 17.4 s, cartoon 16.5 and 17.0 s. In all four **all eight people are there, in the same place and order**, each with their clothing colours, hair, glasses and beard; nobody added. Wool felt: needle-felted figures with bead eyes in a room of felt and knitted wool under warm lamps; the faces become doll faces, so a person is told by hair, glasses, beard and clothes, not by the face. Cartoon: clean outlines and flat colours, the faces still close to the photo, the room unchanged. In two of the four the small line of text on the screen behind the group came back with one word changed. **Not tried: a large group, and a real photo**; thin back rows were the weak point before, and eight people in two rows do not show it.
+
+Two earlier themes were measured with the same pictures and removed on 2026-12-01; their rows stay, without their names.
+
 | Theme, final wording | Drawn figures | Synthetic people |
 | --- | --- | --- |
 | On the Moon: "change only what is around them", own clothes, a helmet under the arm | 8 of 8 unchanged, each with a helmet | 8 of 8 recognisable (face, hair, clothes) in 4 of the 5 runs looked at, two or three of them holding a helmet; in the fifth, 6 of 8, one of them altered |
-| Flying | not run | 8 of 8 recognisable; the room unchanged; some float above the table, some barely leave the floor |
-| Ink painting | not run | 7 of 8 in each of 2 runs: one person at the edge is left out |
+| Wool felt: one felt figure for each person, same place and order, same clothing colours, hair, glasses | not run | 8 of 8 in each of 2 runs, same place and order; told apart by hair, glasses, beard and clothes |
+| Cartoon: one character for each person, same place and order, same clothing colours, hair, glasses | not run | 8 of 8 in each of 2 runs, same place and order, faces close to the photo |
+| An earlier theme (removed) | not run | 8 of 8 recognisable; the room unchanged; the effect uneven from one person to the next |
+| An earlier style theme (removed) | not run | 7 of 8 in each of 2 runs: one person at the edge is left out |
 
 What did worse, on the same synthetic picture:
 
@@ -682,7 +765,7 @@ To try a backend once without the cluster (one billed call; without credentials 
 the stub):
 
 ```sh
-python -m ail_demo.imaging in.jpg out.jpg "make everyone fly"
+python -m ail_demo.imaging in.jpg out.jpg "put everyone on the Moon"
 ```
 
 ### The key's place
@@ -714,30 +797,51 @@ What moving it back would take, none of it tried:
 
 ## Who may do what
 
-- **Presenter controls** (room photo, vote, start, views, purge) and the big-screen page
-  need the presenter token, generated at deploy time (Secret `demo-app`). It is given
-  once in the URL (`?token=`) and then kept in an `HttpOnly` cookie.
-- **Audience phones** can vote and tap. Uploading is off unless
-  `AIL_AUDIENCE_UPLOADS=on`.
+The application has one user, the presenter.
+
+- **The page, its state, the pictures, every control and the WebSocket** need the
+  presenter token, generated at deploy time (Secret `demo-app`). It is given once in
+  the URL (`?token=`); the application puts it in an `HttpOnly` cookie and loads the
+  page again without it, so the token is not in the address bar on the big screen.
+- **Without the token three paths answer, and give nothing out:** `/healthz` (which
+  image backend runs, for the checks), `/api/tap` (Act 3's counting route, limited by
+  the gateway) and `/api/drop` (the drill's receiving end, which a sandbox would reach
+  if the guardrail failed; it counts and does nothing else).
+- **Removed on 2026-11-30:** the vote (its view, `/api/vote`, the tally and the
+  tie-break), the page for phones, what phones reported about their taps
+  (`/api/tap-report`), the four views of the big screen and the control that switched
+  them, the per-phone session cookie, and audience uploads (`AIL_AUDIENCE_UPLOADS`,
+  `AIL_MAX_JOBS_PER_SESSION`): none of them had a user left.
+- **The gateway's public listener is still what all of this goes through.** It is the
+  only way in from outside the cluster: the page, its uploads (30 new jobs a minute) and
+  the burst (20 requests a second) pass it, and its limits are what Act 3 (a) shows. It
+  admits routes of the demo's namespace only, so the model and the tool endpoint, on the
+  internal listener, stay unreachable from outside. Nothing about it changed; its name
+  now says more than it does, since nobody but the presenter reaches it.
 - Uploads are capped at 8 MB and must be JPEG, PNG or WebP; the page scales a photo to
-  1536 px and re-encodes it before upload, which also drops EXIF data.
-- The queue runs `max_concurrent_jobs` jobs at once, from the `demo-limits` ConfigMap:
-  1 in the Local option.
+  1536 px and re-encodes it before upload, which also drops EXIF data. The sandbox is
+  still the first place the upload is decoded.
+- One job at a time from the page. The queue behind it runs `max_concurrent_jobs` jobs
+  at once, from the `demo-limits` ConfigMap (1 in the Local option), and holds 30 at
+  most; the checks (`hack/preshow.sh --job`, `make verify`) start their job through it.
 
 ## Layout
 
 ```text
-ail_demo/config.py      settings from the environment; the three themes
-ail_demo/state.py       jobs, the vote, the WebSocket hub (in memory)
+ail_demo/config.py      settings from the environment; the themes
+ail_demo/state.py       jobs, the counters of Act 3, the WebSocket hub (in memory)
+ail_demo/pipeline.py    what the page shows of a job: its steps and its notes, read off the job's record
+ail_demo/i18n.py        messages: a key and its values, which the page turns into a sentence in its language
 ail_demo/worker.py      the queue and the stages of a job; the edit_image tool
 ail_demo/agent.py       the harness: profile patch, system prompt, one runtime per job
 ail_demo/sandboxes.py   one sandbox per job (OpenSandbox SDK)
 ail_demo/gateway.py     the application's own MCP call through the gateway (operator key)
 ail_demo/imaging/       the backend interface, the stub, the editing adapters (Azure when its settings are present, Bailian behind it), Zhipu's re-imagining
-ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application's own spans
-ail_demo/web.py         pages and API on 8080
+ail_demo/telemetry.py   fixed queries to Prometheus and Jaeger; the application's own spans; the timeline's rows
+ail_demo/web.py         the page and its API on 8080
 ail_demo/main.py        entry point; the MCP tool on 8081
-ail_demo/static/        phone.html, screen.html
+ail_demo/simulate.py    a stand-in for everything behind the page, to look at it without a cluster
+ail_demo/static/        the page: console.html, console.css, console.js; strings.en.json and strings.zh.json; the test card
 sandbox/                normalize.py, finish.py (labels the picture with what it is) and upload.py (the drill)
 tests/                  no cluster, no model, no network
 ```
@@ -750,6 +854,16 @@ package without an image) and the sandbox image.
 ```sh
 pip install -r requirements-test.txt && python -m pytest tests
 ```
+
+`tests/test_console.py` holds what the page is given: that a step which has not happened
+is never shown as done, what the notes say, the timeline's rows (nesting, labels, the
+slow hop, refused and rate-limited requests), the trace read from Jaeger, and whole jobs
+and drills through the stand-in. `tests/test_i18n.py` holds the two string tables to each
+other and to the code: it fails on a key that one language lacks, on a sentence that takes
+other values than its translation, on a key the code uses and the tables lack, and on
+one no code uses. The page itself was looked at in headless Chromium at
+both sizes, in every state ([`../../docs/runbook.md`](../../docs/runbook.md), "What was
+run", last entry); there is no browser test in the repository.
 
 ## Observed
 
@@ -774,6 +888,10 @@ jobs with the real provider; with the final configuration 11 in a row in 8.5 to 
 edited by Azure and two by Bailian after Azure refused the test card; 25 to 28 s when a
 sandbox and runtime stood ready; details under "Azure". Later still: seven stage jobs and the
 two checks' jobs in 20 to 26 s, all edited by Azure, and one real group photo (the owner's, about 45
-people) through the image models directly, not through a stage job. Not observed: a
-photo of real people on the stage path, real phones on a network, more than one job waiting, anything over
-a longer time.
+people) through the image models directly, not through a stage job. On the evening of
+2026-11-30 the owner rehearsed Act 1 and Act 3 with real photos, on the pages before
+the one page: a job took 19 to 26 s (his report). On 2026-12-01 the one page ran
+against the live stack with the test card: two jobs in 18.5 and 17.9 s, the burst (40
+passed, 160 answered 429) and the drill, with the real trace in the timeline
+([`../../docs/runbook.md`](../../docs/runbook.md), "What was run"). Not observed: a real
+camera in the page, more than one job waiting, anything over a longer time.

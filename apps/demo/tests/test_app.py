@@ -26,59 +26,103 @@ def settings(tmp_path, **changes) -> Settings:
     return dataclasses.replace(Settings(), data_dir=tmp_path, presenter_token="secret-token", **changes)
 
 
-# -- the vote: most votes; a tie goes to who reached the count first; no votes: the first theme
-def test_vote_rules(tmp_path):
-    state = State(settings(tmp_path))
-    assert state.decide() == "fly"
-    state.cast("a", "ink")            # ignored: the vote is not open
-    assert state.tally()["ink"] == 0
-    state.vote_open = True
-    state.cast("a", "ink"); state.cast("b", "space"); state.cast("c", "space"); state.cast("d", "ink")
-    assert state.decide() == "space"  # both have 2; space reached 2 first
-    state.cast("a", "space")          # one vote per session: a's vote moves
-    assert state.tally() == {"fly": 0, "space": 3, "ink": 1}
-    state.cast("e", "nonsense")
-    assert len(state.votes) == 4
-
-
-def test_queue_limits(tmp_path):
-    state = State(settings(tmp_path, max_queue_length=3, max_jobs_per_session=1))
-    state.submit("phone", "x", None, b"p", presenter=False)
+def test_queue_is_bounded(tmp_path):
+    state = State(settings(tmp_path, max_queue_length=2))
+    state.submit("x", None, b"p")
+    state.submit("x", None, b"p")
     with pytest.raises(QueueFull):
-        state.submit("phone", "x", None, b"p", presenter=False)   # per-session limit
-    state.submit("stage", "x", None, b"p", presenter=True)
-    state.submit("stage", "x", None, b"p", presenter=True)        # the presenter is not limited per session
-    with pytest.raises(QueueFull):
-        state.submit("stage", "x", None, b"p", presenter=True)    # but the queue is bounded
+        state.submit("x", None, b"p")
 
 
-# -- presenter controls need the token; uploads are capped and must be images
-def test_presenter_controls_and_uploads(tmp_path):
+# -- the application has one user: everything but three paths needs the presenter token
+def test_everything_needs_the_token_and_the_token_leaves_the_address(tmp_path):
+    conf = settings(tmp_path)
+    state = State(conf)
+    client = TestClient(web.build(conf, state), follow_redirects=False)
+    job = state.submit("x", None, b"p")
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / f"{job.id}.jpg").write_bytes(jpeg())
+    assert client.get("/").status_code == 403 and "secret-token" not in client.get("/").text
+    for path in ("/api/state", f"/api/jobs/{job.id}", f"/api/images/{job.id}.jpg", "/api/guardrails", "/api/preflight",
+                 f"/api/trace/{job.trace_id}", "/screen"):
+        assert client.get(path).status_code == 403, path
+    for path in ("/api/jobs", "/api/control/drill", "/api/control/purge", "/api/control/photo"):
+        assert client.post(path).status_code == 403, path
+    with pytest.raises(Exception):
+        with client.websocket_connect("/ws"):
+            pass
+    assert client.post("/api/control/purge?token=wrong").status_code == 403
+    # what answers without it gives nothing out: a health word, and two counters
+    assert set(client.get("/healthz").json()) == {"ok", "image_backend", "image_backend_real", "image_backend_mode"}
+    assert client.post("/api/tap").status_code == 204 and client.post("/api/drop").status_code == 204
+    assert (state.taps, state.drop_hits) == (1, 1)
+    # the vote, the phone page and what the phones reported are gone
+    presenter = TestClient(web.build(conf, state), cookies={"ail_presenter": "secret-token"})
+    for path in ("/api/vote", "/api/tap-report", "/api/control/vote-open", "/api/control/view", "/static/phone.html"):
+        assert presenter.post(path).status_code in (404, 405), path
+
+    # the link carries the token once; the page is then loaded without it, so it is not on the big screen
+    first = client.get("/?token=secret-token")
+    assert first.status_code == 303 and first.headers["location"] == "/" and "ail_presenter=secret-token" in first.headers["set-cookie"]
+    assert "httponly" in first.headers["set-cookie"].lower()
+    page = client.get("/")
+    assert page.status_code == 200 and "secret-token" not in page.text
+    assert "default-src 'self'" in page.headers["content-security-policy"] and page.headers["cache-control"] == "no-store"
+    assert client.get("/screen").headers["location"] == "/"          # the old address of the big screen
+    assert client.get("/api/state").json()["job"]["id"] == job.id
+    with client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["job"]["id"] == job.id
+
+
+def test_start_uploads_once_and_caps_hold(tmp_path):
     conf = settings(tmp_path, max_upload_bytes=20_000)
     state = State(conf)
-    client = TestClient(web.build(conf, state))
-    assert client.get("/screen").status_code == 403
-    assert client.post("/api/control/vote-open").status_code == 403
-    assert client.post("/api/control/vote-open?token=wrong").status_code == 403
-    assert client.post("/api/jobs", files={"photo": ("a.jpg", jpeg())}, data={"theme": "fly"}).status_code == 403
-    assert state.vote_open is False and not state.jobs
+    client = TestClient(web.build(conf, state), cookies={"ail_presenter": "secret-token"})
+    photo = {"photo": ("a.jpg", jpeg())}
+    assert client.post("/api/jobs", files={"photo": ("a.txt", b"<html>not an image")}, data={"theme": "space"}).status_code == 415
+    assert client.post("/api/jobs", files={"photo": ("a.jpg", jpeg((1200, 1200)) * 3)}, data={"theme": "space"}).status_code == 413
+    assert client.post("/api/jobs", files=photo, data={"theme": "nonsense"}).status_code == 400
+    assert client.post("/api/jobs", data={"theme": "space"}).status_code == 400 and not state.jobs
+    assert client.post("/api/jobs", files=photo, data={"theme": "space"}).status_code == 202
+    (job,) = state.jobs.values()
+    assert (job.instruction, job.origin, job.upload_bytes) == (conf.theme("space").instruction, "page", len(jpeg()))
+    # a second Start while the first waits or runs is refused: Enter twice starts one job
+    again = client.post("/api/jobs", files=photo, data={"theme": "felt"})
+    assert again.status_code == 409 and "one at a time" in again.json()["error"] and len(state.jobs) == 1
+    job.status = "done"
+    assert client.post("/api/jobs", files=photo, data={"theme": "felt"}).status_code == 202
 
-    assert client.post("/api/control/vote-open?token=secret-token").status_code == 200
-    assert state.vote_open is True
+    # the controls the checks use (hack/preshow.sh --job, make verify): a photo first, then a job
+    state.jobs.clear()
+    assert client.post("/api/control/start", json={"theme": "space"}).status_code == 409
     assert client.post("/api/control/photo", files={"photo": ("a.txt", b"<html>not an image")}).status_code == 415
     assert client.post("/api/control/photo", files={"photo": ("a.jpg", jpeg((1200, 1200)) * 3)}).status_code == 413
-    assert state.stage_photo is None
-    assert client.post("/api/control/start", json={"theme": "fly"}).status_code == 409   # no photo yet
-    assert client.post("/api/control/photo", files={"photo": ("a.jpg", jpeg())}).status_code == 200
-    assert client.post("/api/control/start", json={"theme": "fly"}).status_code == 200
-    assert [j.instruction for j in state.jobs.values()] == [conf.theme("fly").instruction]
+    assert client.post("/api/control/photo", files=photo).status_code == 200
+    started = client.post("/api/control/start", json={"theme": "space"})
+    assert started.status_code == 200 and started.json()["job"]["pipeline"][0]["text"]["k"] == "step.upload.control"
+
+
+def test_the_page_loads_nothing_from_elsewhere():
+    """Plain files served by the application: no build step, no framework, no third-party address."""
+    import re
+
+    static = web.STATIC
+    assert sorted(p.name for p in static.iterdir()) == [
+        "console.css", "console.html", "console.js", "strings.en.json", "strings.zh.json", "testcard.jpg"]
+    for name in ("console.html", "console.css", "console.js", "strings.en.json", "strings.zh.json"):
+        text = (static / name).read_text()
+        outside = [u for u in re.findall(r"""(?:https?:)?//[\w.-]+\.[a-z]{2,}[^\s"'`)]*""", text) if "127.0.0.1" not in u]
+        assert not outside, (name, outside)
+        assert "@import" not in text and "<script>" not in text and " style=" not in text   # the policy allows no inline code
+    page = (static / "console.html").read_text()
+    assert set(re.findall(r'(?:src|href)="([^"]+)"', page)) == {"/static/console.css", "/static/console.js", "data:,"}
 
 
 # -- without a key the stub runs, whatever was configured, and says what it is
 def test_no_key_means_stub(tmp_path):
     backend = make_backend(settings(tmp_path, image_backend="dashscope", image_api_key=""))
     assert backend.name == "stub" and backend.real is False
-    out = asyncio.run(backend.edit(jpeg((320, 240)), "make everyone fly"))
+    out = asyncio.run(backend.edit(jpeg((320, 240)), "put everyone on the Moon"))
     picture = Image.open(io.BytesIO(out))
     assert picture.size == (320, 240) and out != jpeg((320, 240))
     with pytest.raises(ValueError):
@@ -105,10 +149,10 @@ def test_adapters_build_requests_and_read_answers(tmp_path, kind, reply):
 
     conf = settings(tmp_path, image_backend=kind, image_api_key="KEY-123")
     backend = adapters.ADAPTERS[kind](conf, transport=httpx.MockTransport(handler))
-    assert asyncio.run(backend.edit(jpeg(), "make everyone fly")) == b"EDITED"
+    assert asyncio.run(backend.edit(jpeg(), "put everyone on the Moon")) == b"EDITED"
     first = seen[0]
     body = first.content
-    assert b"make everyone fly" in body
+    assert b"put everyone on the Moon" in body
     assert jpeg() in body or base64.b64encode(jpeg()) in body
     credentials = first.headers.get("authorization", "") + first.headers.get("x-key", "")
     assert ("KEY-123" in credentials) == (kind != "gateway")   # through the gateway, the gateway holds the key
@@ -135,13 +179,13 @@ def test_a_paid_result_is_fetched_again_before_it_is_given_up(tmp_path, monkeypa
 
     conf = settings(tmp_path, image_backend="dashscope", image_api_key="KEY-123")
     backend = adapters.DashScopeBackend(conf, transport=httpx.MockTransport(handler(2)))
-    assert asyncio.run(backend.edit(jpeg(), "fly")) == b"EDITED"
+    assert asyncio.run(backend.edit(jpeg(), "moon")) == b"EDITED"
     assert calls == {"POST": 1, "GET": 3}
 
     calls.update(POST=0, GET=0)
     backend = adapters.DashScopeBackend(conf, transport=httpx.MockTransport(handler(99)))
     with pytest.raises(BackendError) as failure:
-        asyncio.run(backend.edit(jpeg(), "fly"))
+        asyncio.run(backend.edit(jpeg(), "moon"))
     assert calls == {"POST": 1, "GET": len(backend.FETCH_WAITS)}
     assert sum(backend.FETCH_WAITS) > 30   # longer than the cluster's DNS keeps a failed answer
     assert "result.invalid" in str(failure.value) and "SECRET" not in str(failure.value)
@@ -194,7 +238,7 @@ def test_a_result_host_that_comes_up_late_is_still_reached(tmp_path, monkeypatch
                                         transport=Provider())
     late.start()
     try:
-        assert asyncio.run(backend.edit(jpeg(), "fly")) == b"EDITED"
+        assert asyncio.run(backend.edit(jpeg(), "moon")) == b"EDITED"
     finally:
         for running in server:
             running.shutdown(); running.server_close()
@@ -294,8 +338,8 @@ def test_image_tool_finds_the_job_it_is_called_for(tmp_path):
     state = State(conf)
     worker = Worker.__new__(Worker)
     worker.settings, worker.state, worker.sandboxes = conf, state, {}
-    first = state.submit("a", "x", None, b"p", presenter=True)
-    second = state.submit("b", "x", None, b"p", presenter=True)
+    first = state.submit("x", None, b"p")
+    second = state.submit("x", None, b"p")
     first.status = "running"
     worker.sandboxes = {first.id: Box(), second.id: Box()}
     assert "not been checked" in asyncio.run(worker.edit_image("p"))["error"]          # one job: found without an id
@@ -322,7 +366,7 @@ def test_candidate_adapters_send_what_the_official_references_ask_for(tmp_path):
     photo = jpeg((1024, 768))
     for kind in ("dashscope", "ark"):
         conf = settings(tmp_path, image_backend=kind, image_api_key="KEY-123")
-        assert asyncio.run(adapters.ADAPTERS[kind](conf, transport=httpx.MockTransport(handler)).edit(photo, "fly")) == b"PNG"
+        assert asyncio.run(adapters.ADAPTERS[kind](conf, transport=httpx.MockTransport(handler)).edit(photo, "moon")) == b"PNG"
 
     url, body, auth = sent["dashscope.aliyuncs.com"]
     assert url == "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
@@ -337,7 +381,7 @@ def test_candidate_adapters_send_what_the_official_references_ask_for(tmp_path):
 
     url, body, auth = sent["ark.cn-beijing.volces.com"]
     assert url == "https://ark.cn-beijing.volces.com/api/v3/images/generations" and auth == "Bearer KEY-123"
-    assert body["image"].startswith("data:image/jpeg;base64,") and body["prompt"] == "fly"
+    assert body["image"].startswith("data:image/jpeg;base64,") and body["prompt"] == "moon"
     assert body["response_format"] == "b64_json" and body["watermark"] is False   # the provider's default is true
     assert body["size"] == "1109x832"                            # the photo's 4:3 shape, at the 921,600 pixel minimum
     assert ark_size(jpeg((1536, 864))) == "1536x864"             # already large enough: unchanged
@@ -356,12 +400,12 @@ def test_azure_sends_the_documented_edit_request_and_reports_a_refusal(tmp_path)
 
     conf = settings(tmp_path, **AZURE)
     photo = jpeg((1536, 1024))
-    assert asyncio.run(adapters.AzureBackend(conf, transport=httpx.MockTransport(ok)).edit(photo, "fly")) == b"EDITED"
+    assert asyncio.run(adapters.AzureBackend(conf, transport=httpx.MockTransport(ok)).edit(photo, "moon")) == b"EDITED"
     (request,) = seen
     assert str(request.url) == "https://res.invalid/openai/v1/images/edits" and request.headers["api-key"] == "AZ-KEY-1"
     assert request.headers["content-type"].startswith("multipart/form-data")
     body = request.content
-    for name, value in (("model", "my-image"), ("prompt", "fly"), ("n", "1"), ("size", "1008x672"),
+    for name, value in (("model", "my-image"), ("prompt", "moon"), ("n", "1"), ("size", "1008x672"),
                         ("quality", "low"), ("output_format", "jpeg")):
         assert f'name="{name}"\r\n\r\n{value}\r\n'.encode() in body
     assert b'name="image"; filename="photo.jpg"' in body and photo in body
@@ -373,7 +417,7 @@ def test_azure_sends_the_documented_edit_request_and_reports_a_refusal(tmp_path)
                                                    "moderation_details": {"moderation_stage": "output"}}})
 
     with pytest.raises(BackendError, match="refused by the provider's safety system .stage: output."):
-        asyncio.run(adapters.AzureBackend(conf, transport=httpx.MockTransport(refused)).edit(photo, "fly"))
+        asyncio.run(adapters.AzureBackend(conf, transport=httpx.MockTransport(refused)).edit(photo, "moon"))
 
     calls = []
 
@@ -382,7 +426,7 @@ def test_azure_sends_the_documented_edit_request_and_reports_a_refusal(tmp_path)
         raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
 
     with pytest.raises(BackendError, match="no answer from the image provider, twice"):
-        asyncio.run(adapters.AzureBackend(conf, transport=httpx.MockTransport(dropped)).edit(photo, "fly"))
+        asyncio.run(adapters.AzureBackend(conf, transport=httpx.MockTransport(dropped)).edit(photo, "moon"))
     assert len(calls) == 2
 
 
@@ -409,16 +453,16 @@ def test_azure_race_uses_the_first_picture_and_fails_only_when_every_request_has
 
     photo = jpeg((640, 480))
     one = backend([(0.0, refusal), (0.01, "drop"), (0.05, picture(b"THIRD"))])
-    edited, copies = asyncio.run(one.edit_raced(photo, "fly"))
+    edited, copies = asyncio.run(one.edit_raced(photo, "moon"))
     assert edited == b"THIRD" and outcomes(copies) == ["refused", "dropped", "used"]
 
     two = backend([(0.2, picture(b"SLOW")), (0.01, picture(b"QUICK")), (0.2, picture(b"SLOW"))])
-    edited, copies = asyncio.run(two.edit_raced(photo, "fly"))
+    edited, copies = asyncio.run(two.edit_raced(photo, "moon"))
     assert edited == b"QUICK" and outcomes(copies) == ["cancelled", "used", "cancelled"]
 
     none = backend([(0.0, refusal), (0.0, "drop"), (0.01, refusal)])
     with pytest.raises(BackendError, match=r"all 3 requests failed .2 refused, 1 dropped.: the picture was refused") as failed:
-        asyncio.run(none.edit_raced(photo, "fly"))
+        asyncio.run(none.edit_raced(photo, "moon"))
     copies = failed.value.copies
     assert outcomes(copies) == ["refused", "dropped", "refused"] and all("ms" in copy for copy in copies)
 
@@ -447,7 +491,7 @@ def test_azure_opens_its_connection_ahead_and_times_the_edit(tmp_path):
     async def job() -> bytes:
         await backend.warm()
         kept = backend._keep()
-        edited = await backend.edit(jpeg((640, 480)), "fly")
+        edited = await backend.edit(jpeg((640, 480)), "moon")
         assert backend._keep() is kept     # one client, so the edit can use the connection warm() opened
         return edited
 
@@ -474,9 +518,25 @@ def test_provider_refusals_are_reported(tmp_path):
         asyncio.run(adapters.ArkBackend(conf, transport=refuse).edit(jpeg(), "x"))
 
 
+def test_a_tool_call_that_came_back_is_noted_on_the_call(tmp_path):
+    from ail_demo.worker import Worker
+
+    state = State(settings(tmp_path))
+    worker = Worker.__new__(Worker)
+    worker.state = state
+    job = state.submit("x", None, b"p")
+    job.started = __import__("time").monotonic()
+    worker._record(job, {"returned": True})                       # nothing was called yet: ignored
+    worker._record(job, {"tool": "sandbox_command_run", "detail": "normalize"})
+    worker._record(job, {"returned": True})
+    worker._record(job, {"returned": True})                       # once per call
+    (step,) = job.steps
+    assert step["returned"] >= step["at"] and not job.finish_called
+
+
 def test_agent_is_reminded_only_when_it_stopped_after_the_edit():
     normalize = {"tool": "sandbox_command_run", "detail": "normalize"}
-    edit = {"tool": "image_edit_image", "detail": "fly"}
+    edit = {"tool": "image_edit_image", "detail": "moon"}
     assert agent.needs_reminder([normalize, edit])
     assert not agent.needs_reminder([normalize, edit, {"tool": "sandbox_command_run", "detail": "finish"}])
     assert not agent.needs_reminder([normalize])   # no edit: the retry handles it
@@ -521,7 +581,7 @@ def test_the_edit_runs_beside_the_agent_and_says_what_the_application_added(tmp_
             async def export(self, trace_id, spans):
                 worker_spans.extend(spans)
         worker.telemetry, worker._exports = Sent(), set()
-        job = state.submit("a", conf.theme("space").instruction, "space", b"p", presenter=True)
+        job = state.submit(conf.theme("space").instruction, "space", b"p")
         job.status, worker.sandboxes = "running", {job.id: box}
         answer = await worker.edit_image("put everyone on the Moon.")
         assert answer["ok"] and "finish" in answer["next"] and not job.edited      # answered before the edit is done
@@ -550,6 +610,7 @@ def test_the_edit_runs_beside_the_agent_and_says_what_the_application_added(tmp_
     del Backend.fallback
     assert job.edited and box.files["/work/edited.jpg"] == b"SECOND" and job.backend == "dashscope"
     assert any("provider refused" in step["detail"] and "dashscope instead" in step["detail"] for step in job.steps)
+    assert job.fallback == {"from": "dashscope", "to": "dashscope", "reason": "provider refused"}
     job, box, backend = asyncio.run(one(fail=True))
     assert not job.edited and job.edit_error == "provider refused"
     assert box.files["/work/edit-error.txt"] == b"provider refused" and "/work/edited.jpg" not in box.files
@@ -593,7 +654,7 @@ def test_zhipu_describes_then_draws(tmp_path):
         return httpx.Response(200, json={"created": 1, "data": [{"url": "https://cdn.invalid/out.png"}]})
 
     photo = jpeg((1536, 864))
-    picture, info = asyncio.run(zhipu(tmp_path, handler).edit_detailed(photo, "make everyone fly"))
+    picture, info = asyncio.run(zhipu(tmp_path, handler).edit_detailed(photo, "put everyone on the Moon"))
     assert picture == b"NEW-PICTURE"
     (vision_path, vision, auth1), (image_path, image, auth2) = calls
     assert vision_path == "/api/paas/v4/chat/completions" and image_path == "/api/paas/v4/images/generations"
@@ -604,7 +665,7 @@ def test_zhipu_describes_then_draws(tmp_path):
     assert "不要辨认" in text_part["text"]                    # told not to identify anyone
     assert set(image) == {"model", "prompt", "size"}          # only documented fields: no image is sent
     assert image["model"] == "glm-image" and image["size"] == "1728x960"   # the recommended size closest to 16:9
-    assert image["prompt"].startswith("make everyone fly") and "约三十人坐成几排" in image["prompt"]
+    assert image["prompt"].startswith("put everyone on the Moon") and "约三十人坐成几排" in image["prompt"]
     assert info["description"] == "约三十人坐成几排，面向讲台。" and info["description_cut"] is False
     assert "KEY-123" not in json.dumps(info)
 
@@ -615,9 +676,9 @@ def test_zhipu_prompt_stays_within_the_documented_limit():
     prompt, cut = compose("turn everyone into astronauts on the moon", "人" * 2000)
     assert cut and prompt.startswith("turn everyone into astronauts")
     assert len(prompt) <= PROMPT_LIMIT and 990 < len(prompt.encode()) <= PROMPT_LIMIT   # within the limit by characters and by bytes
-    prompt, cut = compose("fly", "人" * 250)                    # the length the vision model is asked for fits whole
+    prompt, cut = compose("moon", "人" * 250)                    # the length the vision model is asked for fits whole
     assert not cut
-    prompt, cut = compose("fly", "三十人。")
+    prompt, cut = compose("moon", "三十人。")
     assert not cut and prompt.endswith("三十人。")
     assert pick_size(jpeg((768, 1024))) == "1088x1472" and pick_size(jpeg((500, 500))) == "1280x1280"
 

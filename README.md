@@ -223,7 +223,7 @@ The representative workload is a live, interactive demo in three acts of about e
 minutes. **Act 1:** the agent takes a picture of the room with a camera on stage, the
 audience votes on a theme with their phones, and the edited group photo appears on the
 big screen. **Act 2:** anyone scans a QR code, photographs something, says or types an
-instruction ("make everyone fly"), and the result joins a gallery wall beside a live view
+instruction ("put everyone on the Moon"), and the result joins a gallery wall beside a live view
 of the infrastructure. **Act 3:** two deliberate interceptions and a trace: the room taps
 and the gateway rate-limits, an attempt to send a photo out of a sandbox fails, and the
 trace of one request shows the time per hop. The close uses memory: "more dramatic"
@@ -266,7 +266,8 @@ website/          The documentation site: how the two editions are built, and ho
 ```
 
 The demo application is in [`apps/demo/`](apps/demo/). The camera tool was dropped
-(2026-11-28) and is not written; the room photo is uploaded from a phone.
+(2026-11-28) and is not written; the room photo is taken in the presenter's page, with
+the browser's camera.
 
 ## Status
 
@@ -279,10 +280,10 @@ The demo application is in [`apps/demo/`](apps/demo/). The camera tool was dropp
 | Local option | Feasibility probed on a Mac Mini in throwaway VMs: the whole stack once under Lima with Kata, the sandbox path once under OrbStack with gVisor (now the default), and the gateway side of the three-act demo once under OrbStack (tool calls through the gateway, the rate limit, tracing). Since 2026-11-28 `make provision` to `make verify` bring it up in one OrbStack machine with gVisor ([`docs/local.md`](docs/local.md)); PowerContext is skipped (not built). Act 1 and Act 3 of the demo run there end to end, the image edited by an external provider (the row "Demo application") |
 | Real validation (servers, GPU, a running cloud cluster) | Not started |
 | Infrastructure automation (`provision` to `destroy`), harness configuration | Local: implemented, without PowerContext. Cloud and the harness configuration: planned |
-| Demo application | A first version: Act 1 and Act 3 run end to end in the Local option, on localhost ([`apps/demo`](apps/demo/), [`docs/runbook.md`](docs/runbook.md)). The image step is on Azure (`gpt-image-2.5-flare`): each edit sends three identical requests at once and uses the first picture, and Alibaba Model Studio (Bailian) steps in when all three are refused or fail; without credentials a stub runs. A stage job took 17.5 to 21 s (eight jobs, median 18.4 s; 2026-11-29, an idle Mac, a synthetic test picture). Not done: a rehearsal with a photo of real people, any run from outside the Mac, memory |
+| Demo application | A first version: Act 1 and Act 3 run end to end in the Local option, on localhost ([`apps/demo`](apps/demo/), [`docs/runbook.md`](docs/runbook.md)). The image step is on Azure (`gpt-image-2.5-flare`): each edit sends three identical requests at once and uses the first picture, and Alibaba Model Studio (Bailian) steps in when all three are refused or fail; without credentials a stub runs. A stage job took 17.5 to 21 s (eight jobs, median 18.4 s; 2026-11-29, an idle Mac, a synthetic test picture). Since 2026-11-30 the built demo is one page on the presenter's laptop, shown on the big screen: he takes the photo in it and picks the theme (no audience vote, no phone), and it shows the job's steps as they happen, a timeline of the trace and the two guardrail controls. The owner rehearsed with real photos that evening, before this page (19 to 26 s a job, his report). On 2026-12-01 the one page ran against the live stack on the Mac itself: two jobs with the synthetic test picture in 17.9 and 18.5 s, the burst and the drill. Not done: a real camera in the page, any run from outside the Mac, memory |
 | Documentation site | Two editions ([`website/README.md`](website/README.md)). The public one is seven short pages for visitors, in English and in Chinese ([`site/`](site/)), built by `make docs` and published by hand with `make docs-publish`. The internal one is every document of this repository, these long ones included, built with `DOCS_AUDIENCE=internal` and never published |
 | Experiments, dashboards | Planned |
-| Camera tool | Dropped (2026-11-28): the room photo is uploaded from a phone |
+| Camera tool | Dropped (2026-11-28): the room photo is taken in the presenter's page |
 
 The phases are described in [`docs/roadmap.md`](docs/roadmap.md).
 

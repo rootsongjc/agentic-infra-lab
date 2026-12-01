@@ -31,8 +31,8 @@ spec:
         - name: demo-app
           port: 8080
 ---
-# A standing ceiling on everything else the public listener serves (pages, votes, state,
-# the WebSocket upgrade, presenter controls): 100 requests a second for the whole entry.
+# A standing ceiling on everything else the public listener serves (the presenter's page,
+# its state, the WebSocket upgrade, presenter controls): 100 requests a second for the whole entry.
 # It is there from the start for the day the entry is reachable from outside; the tap
 # and job routes have their own, tighter limits below. Not tuned and not load-tested.
 apiVersion: agentgateway.dev/v1alpha1
@@ -52,7 +52,8 @@ spec:
           unit: Seconds
           burst: 200
 ---
-# Act 3 (a): the route the whole room taps on. Its own route, so that the limit below
+# Act 3 (a): the route the burst is sent to (200 requests at once from the presenter's
+# page; in the design, the whole room tapping). Its own route, so that the limit below
 # applies to it alone and so that `route` in the gateway's metrics names it.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -75,9 +76,9 @@ spec:
         - name: demo-app
           port: 8080
 ---
-# One bucket for the whole room: 20 requests per second, with a burst of 20. Deliberately
+# One bucket for the whole entry: 20 requests per second, with a burst of 20. Deliberately
 # not keyed per client, so that the outcome on stage does not depend on how the public
-# entry presents client addresses: a few dozen phones tapping exceed it at once. The
+# entry presents client addresses: 200 requests sent at once exceed it. The
 # gateway answers the excess with 429, `retry-after` and `x-ratelimit-*` headers, and
 # counts it in `agentgateway_requests_total{reason="RateLimit"}`. In the probe 120
 # requests sent at once got 40 answers from the application and 80 rejections. The
@@ -100,8 +101,8 @@ spec:
           burst: 20
 ---
 # Uploads and jobs: the standing protection, as opposed to the staged one above. 30 new
-# jobs per minute for the whole entry; the application's own per-session limits and its
-# bounded queue come after it (docs/demo.md section 4).
+# jobs per minute for the whole entry; the application's own rule of one job at a time
+# from the page and its bounded queue come after it (docs/demo.md section 4).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

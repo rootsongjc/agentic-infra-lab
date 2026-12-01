@@ -61,8 +61,7 @@ case "$ts_state" in
       AIL_TAILSCALE_PORT=<port> make demo PROFILE=local" ;;
   ours*)
     ts_text="  From the venue (Tailscale only): already served.
-    Big screen:         $ts_url/screen?token=$token
-    Presenter's phone:  $ts_url/?token=$token
+    The presenter's page:  $ts_url/?token=$token
   After the talk: tailscale serve --https=$TS_PORT off" ;;
   *)
     ts_note="Port $TS_PORT is free in this Mac's tailscale serve now."
@@ -74,9 +73,11 @@ case "$ts_state" in
 esac
 cat >&2 <<MSG
 
-  Big screen:         http://$host:$PORT/screen?token=$token
-  Presenter's phone:  http://$host:$PORT/?token=$token
-  (Without the token: the audience page. Not used: the show has no audience phones.)
+  The presenter's page:  http://$host:$PORT/?token=$token
+  (One page, on the presenter's MacBook, shown on the big screen. The token goes into a
+   cookie and out of the address when the page loads. Without the token: nothing.)
+  The camera in that page works over https:// and on http://127.0.0.1 only; on any
+  other http:// address the page says so and takes a file instead.
 
 $ts_text
 

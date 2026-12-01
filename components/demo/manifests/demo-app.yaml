@@ -60,7 +60,6 @@ spec:
           env:
             - {name: AIL_MAX_CONCURRENT_JOBS, valueFrom: {configMapKeyRef: {name: demo-limits, key: max_concurrent_jobs}}}
             - {name: AIL_MAX_QUEUE_LENGTH, valueFrom: {configMapKeyRef: {name: demo-limits, key: max_queue_length}}}
-            - {name: AIL_MAX_JOBS_PER_SESSION, valueFrom: {configMapKeyRef: {name: demo-limits, key: max_jobs_per_session}}}
             - {name: AIL_MCP_KEY_AGENT, valueFrom: {secretKeyRef: {name: demo-app, key: mcp-agent}}}
             - {name: AIL_MCP_KEY_OPERATOR, valueFrom: {secretKeyRef: {name: demo-app, key: mcp-operator}}}
             - {name: AIL_OPENSANDBOX_API_KEY, valueFrom: {secretKeyRef: {name: demo-app, key: opensandbox-api-key}}}

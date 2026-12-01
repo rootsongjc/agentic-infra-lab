@@ -38,8 +38,9 @@ spec:
             kind: HTTPRoute
           - group: agentgateway.dev
             kind: AgentgatewayModel
-    # The public listener: the only one the audience's phones reach (through the public
-    # entry, docs/demo.md section 4). It accepts routes from the `demo` namespace only, so
+    # The public listener: the only one reached from outside the cluster (through the
+    # entry, docs/demo.md section 4). Since 2026-11-30 its one user is the presenter's page;
+    # in the design it is also what audience phones would reach. It accepts routes from the `demo` namespace only, so
     # the model routes and the MCP route, which live in `inference` and attach to
     # `default`, are never reachable from outside. Rate limits for the show are on its
     # routes (components/demo).

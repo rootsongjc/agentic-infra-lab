@@ -8,17 +8,17 @@
   },
   "demo-act1.drawio": {
     "exports": {
-      "demo-act1-zh.svg": "d4f891e0d2b45faa111477afafeac3c50712c00232f82141213c5bc3f3ac56e2",
-      "demo-act1.svg": "4ea4df212026fcb6b0416438a05b1c4abfdad5a03f2936041789c60450ee738d"
+      "demo-act1-zh.svg": "981cc6815891f078df07e8ade0277795c08f4c4e013ec481e0274b9a591e1dc5",
+      "demo-act1.svg": "ffebc0457209dc8210a5c3ec5f3b08135955984774bc49820198c94bad9832a4"
     },
-    "sha256": "7bc1112f50d5f0c4e32ca11040724e503aed819ea6c05909358ef8497c6920b4"
+    "sha256": "6ed193c187e1b4061312e0d639c94aa790ee75a661edf77c2e517f2039a2275a"
   },
   "demo-act3.drawio": {
     "exports": {
-      "demo-act3-zh.svg": "a0631d2f2775c11ec6b5c6f2a041c6e0e4096329468a37a7d5a1658417871835",
-      "demo-act3.svg": "0b3aecc34ec4706b50a3354d56fb4ee101bf1fb41d572ba651774c3c52181d59"
+      "demo-act3-zh.svg": "d8b32392e1d8851c84af4bf8f18cd262dd41c9f9eebca350489d53d9f9c56fab",
+      "demo-act3.svg": "de2789517a8eb15df0c1dc839c6268d75a439c92986c750958052bc14512532f"
     },
-    "sha256": "d9d55a0223c14b6e91e2b98fe63dde706eb5adaff92fa2b2d885a8a8f7ea3bd1"
+    "sha256": "2f6bef05937f2fe83ff34aa5a9a7d6a4402f5b5f2b81ed2291cf953d4c50e423"
   },
   "experiment-1.drawio": {
     "exports": {
@@ -28,9 +28,9 @@
   },
   "experiment-3.drawio": {
     "exports": {
-      "experiment-3.svg": "d520c733f74dedc7394da17521927adf5046965f0c980dac982da8fc8daa7178"
+      "experiment-3.svg": "4abc4c8843934458d8c7e4d5a009d6e7a87101cd7ea7f4a33a7b47292353e515"
     },
-    "sha256": "798866c331772923064826f8759e351511f00b8e0016645bd175b6013bb13300"
+    "sha256": "84346b0eb1571b75618555e3d9e45d1d346beaa9519f239b8e590351a5dd5a12"
   },
   "gpu-budget.drawio": {
     "exports": {
@@ -52,10 +52,10 @@
   },
   "overview.drawio": {
     "exports": {
-      "overview-zh.svg": "dad1ae49b48b06bbf1fe493873f860c4a61534b8c98fb675d77fb53aaf6bcf85",
-      "overview.svg": "adf3725db8999e7b6e5740894443bb05e6c80be0d8a94a8a3b8b262bd563815d"
+      "overview-zh.svg": "0351d902083cda9d5ec18dfd79562e920a0e52ef5398c7262eea4cae44c137ef",
+      "overview.svg": "ae79d683fc9b216f181f8540371dc8c40116cd849aea294df4808779cca7e5bc"
     },
-    "sha256": "030c8bfe15987416c01363ce5835ba22c3e665cc354428397493131c826f7d45"
+    "sha256": "3e379e674f915cd034050c01d86880eb8219e2d7661d647f6bc7f1bbcd8b39bf"
   },
   "roadmap-public.drawio": {
     "exports": {

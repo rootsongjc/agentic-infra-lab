@@ -1,6 +1,6 @@
 ---
 title: 运行 Local 方案
-source_hash: 12c37cc0bcaf015a
+source_hash: 585cc84bf833cefa
 ---
 
 本页说明如何在装有 OrbStack 的 Mac 上把 Local 方案拉起来和拆掉，各个目标做了什么，以及实际运行时观察到了什么。设计和内存预算在 [`deployment-options.md`](deployment-options.md)；本页是操作手册。
@@ -74,11 +74,10 @@ K3s 启动时不带 `HTTP_PROXY`/`HTTPS_PROXY`：带上它就起不来（`compat
 export KUBECONFIG=.out/local/kubeconfig
 kubectl -n inference port-forward svc/inference-gateway 18088:8080
 kubectl -n demo get secret demo-app -o jsonpath='{.data.presenter-token}' | base64 -d
-# big screen:        http://127.0.0.1:18088/screen?token=<token>
-# presenter's phone: http://127.0.0.1:18088/?token=<token>
+# the presenter's page: http://127.0.0.1:18088/?token=<token>
 ```
 
-`make demo PROFILE=local` 先做一次健康检查，再做同样的事，并打印这些 URL。它不会触及 Mac 之外的任何东西：这里没有任何步骤会设置公开入口。从别处主持演示的做法在 `runbook.md` 里。
+`make demo PROFILE=local` 先做一次健康检查，再做同样的事，并打印这个 URL。它不会触及 Mac 之外的任何东西：这里没有任何步骤会设置公开入口。从别处主持演示的做法在 `runbook.md` 里。
 
 `make verify` 还会用一张生成的测试卡跑一个舞台任务，并报告结果，包括图像后端是不是桩。
 
@@ -86,7 +85,7 @@ kubectl -n demo get secret demo-app -o jsonpath='{.data.presenter-token}' | base
 
 - **图像这一步是桩**，直到 `.env.local` 里有了凭证。配了 Azure 的三项设置，用的就是 Azure 的`gpt-image-2.5-flare`（2026-11-29 起的服务商）；只有百炼的密钥时，用的是阿里云百炼。两者都是对照片本身做编辑（[`apps/demo/README.md`](../apps/demo/README.md)，"The image step"）。两者都在 2026-11-29 用手绘和合成的人像跑过；真人照片还没有试过。使用服务商时，密钥放在应用里，这是对设计的一处有意的、临时的偏离（[`design.md`](design.md) 第 10 节）。
 - **PowerContext 被跳过**。它没有公开发布的镜像，在 arm64 上构建也没有试过。`make deploy` 会略过这一步并说明，除非节点的 containerd 里已经有 `powercontext-server:1.6.0-seekdb` 这个镜像。所以没有记忆，也没有后续任务。
-- **摄像头工具不存在**。会场照片从手机上传。网关的 `camera` 工具目标原先没有后端、被跳过，已在 2026-11-30 从清单里删除；用新清单时，当天在运行中的集群上调用 `tools/list`，提供给 agent 的正是它的两个工具。
+- **摄像头工具不存在**。会场照片在主持人的页面里用浏览器的摄像头拍摄。网关的 `camera` 工具目标原先没有后端、被跳过，已在 2026-11-30 从清单里删除；用新清单时，当天在运行中的集群上调用 `tools/list`，提供给 agent 的正是它的两个工具。
 - **没有从 Mac 之外进入的入口**，也没有经这样的入口运行过任何东西。
 - `make benchmark` 仍然是桩。
 

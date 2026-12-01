@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -18,6 +19,7 @@ import yaml
 
 from .config import Settings
 
+log = logging.getLogger("ail.agent")
 SERVER = "tools"
 SANDBOX_TOOL = f"mcp__{SERVER}__sandbox_command_run"
 IMAGE_TOOL = f"mcp__{SERVER}__image_edit_image"
@@ -158,9 +160,14 @@ class Runtime:
 
     def _run(self, instruction: str, sandbox_id: str, job_id: str, on_step) -> str:
         seen: list[dict] = []   # the tool calls the agent made, in order
+        kinds: dict[str, int] = {}   # how many session events of each type came (types only, never their content)
 
         def observe(notification) -> None:
             if notification.method == "session.event":
+                kind = str((notification.payload.get("event") or {}).get("type", "?"))
+                kinds[kind] = kinds.get(kind, 0) + 1
+                if kind == "tool/result" and on_step:
+                    on_step({"returned": True})   # the call made last has come back
                 step = tool_step(notification.payload.get("event") or {})
                 if step:
                     seen.append(step)
@@ -175,6 +182,7 @@ class Runtime:
             if on_step:
                 on_step({"tool": "reminder", "detail": "the agent stopped before the last step and was reminded"})
             reply = self.session.run(REMINDER.format(sandbox_id=sandbox_id), on_notification=observe).final_response
+        log.info("runtime %s: session events by type: %s", self.name, dict(sorted(kinds.items())))
         return reply
 
     async def start(self) -> "Runtime":

@@ -29,19 +29,35 @@ class Theme:
 # `instruction` is what the agent is given and writes its prompt from: short, because
 # every word it writes takes time on stage. `detail` is what the application adds to the
 # agent's prompt for this theme, and imaging.KEEP_PEOPLE is added to every prompt: what
-# must not change does not depend on the small model's wording. The screen shows both parts.
+# must not change does not depend on the small model's wording. The page shows both parts.
+# The first theme is the one the page starts with (owner, 2026-12-01: the Moon, then wool
+# felt, warm because the talk is in winter, and a cartoon).
 THEMES = (
-    Theme("fly", "Flying", "make everyone float in the air above their seats",
-          "Every person hovers in mid-air with both feet clearly off the floor, at different heights, in the same room."),
     # In their own clothes, a helmet under the arm: asking for spacesuits made the image
     # model redraw the people, and fewer of them came out as themselves (apps/demo/README.md).
     Theme("space", "On the Moon", "put everyone on the Moon, helmets off",
           "Leave every person exactly where they stand and change only what is around them: the floor becomes grey "
           "lunar ground and the walls become black sky with the Earth above the horizon. Every single person, in every "
           "row, holds a white space helmet under one arm; every head is bare."),
-    Theme("ink", "Ink painting", "repaint the whole scene as a Chinese ink-wash painting",
-          "Every person stays in place."),
+    # The two style themes redraw everybody, which is where a large group lost people in the
+    # back rows: so each says one figure for each person, same place and order, row by row,
+    # and what tells one person from the next (clothing colours, hair, glasses).
+    Theme("felt", "Wool felt", "remake the photo as a cute needle-felted wool scene, warm and cosy",
+          "Every person in the photo becomes one small needle-felted wool figure in the same place and the same "
+          "order, row by row, the back rows and the edges included, in the same pose: the same clothing colours, the "
+          "same hair colour and hairstyle, glasses and beards kept, so that each one can be told apart. The room "
+          "becomes soft felt and knitted wool in warm winter light, cosy, like a handmade stop-motion set."),
+    Theme("cartoon", "Cartoon", "redraw the photo as a cheerful cartoon",
+          "Every person in the photo becomes one cartoon character in the same place and the same order, row by "
+          "row, the back rows and the edges included, in the same pose: the same clothing colours, the same hair "
+          "colour and hairstyle, glasses and beards kept, so that each one can be told apart. Clean outlines and "
+          "flat bright colours; the same room behind them, drawn the same way."),
 )
+
+
+# What the page says the limit on the burst's route is. The page has this sentence in both
+# languages; another value (AIL_TAP_LIMIT) is shown as it was set.
+TAP_LIMIT = "20 requests a second, burst 20"
 
 
 @dataclass(frozen=True)
@@ -82,13 +98,11 @@ class Settings:
     # Set only when tracing is on (the optional ConfigMap `tracing-env`): where to read traces and send spans.
     jaeger_url: str = os.environ.get("AIL_JAEGER_URL", "").rstrip("/")
     otlp_url: str = os.environ.get("AIL_OTLP_URL", "").rstrip("/")
-    tap_limit: str = os.environ.get("AIL_TAP_LIMIT", "20 requests a second for the whole room, burst 20")
+    tap_limit: str = os.environ.get("AIL_TAP_LIMIT", TAP_LIMIT)
     drill_target: str = os.environ.get("AIL_DRILL_TARGET", "http://photo-drop.example.invalid/upload")
-    audience_uploads: bool = os.environ.get("AIL_AUDIENCE_UPLOADS", "off") == "on"
     data_dir: Path = Path(os.environ.get("AIL_DATA_DIR", "/data"))
     max_concurrent_jobs: int = int(os.environ.get("AIL_MAX_CONCURRENT_JOBS", "1"))
     max_queue_length: int = int(os.environ.get("AIL_MAX_QUEUE_LENGTH", "30"))
-    max_jobs_per_session: int = int(os.environ.get("AIL_MAX_JOBS_PER_SESSION", "5"))
     max_upload_bytes: int = int(os.environ.get("AIL_MAX_UPLOAD_BYTES", str(8 * 1024 * 1024)))
     # on: the next job's sandbox and harness runtime are started ahead, one of each per job slot.
     warm: bool = (os.environ.get("AIL_WARM") or "on") == "on"

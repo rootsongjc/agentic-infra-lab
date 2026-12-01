@@ -95,11 +95,7 @@ note = {"stub": ": the STUB, no image model. Do not present its output as an edi
         "reimagine": ": a RE-IMAGINING, not an edit. A new picture from a description of the photo; say so on stage",
         "edit": ": a real provider that edits the photo itself"}[mode]
 print(f"{'WARN' if mode == 'stub' else 'PASS':5} {'image backend':22} {r['image_backend']}{note}")
-print(f"{'PASS' if r['tracing'] else 'WARN':5} {'tracing':22} {'on' if r['tracing'] else 'off: the trace view shows the application timings instead'}")
-if r.get("audience_uploads"):
-    print(f"WARN  {'uploads':22} audience uploads are ON; the plan is presenter only")
-else:
-    print(f"PASS  {'uploads':22} presenter only")
+print(f"{'PASS' if r['tracing'] else 'WARN':5} {'tracing':22} {'on' if r['tracing'] else 'off: the timeline shows the application timings instead'}")
 if not r.get("warm", True):
     print(f"WARN  {'ready':22} starting ahead is off: a job takes about 8 s longer")
 elif r.get("prepared"):
@@ -118,7 +114,7 @@ if [ "$JOB" = "--job" ]; then
   # The test card comes from the application: a synthetic group picture, nobody real.
   if ! call --fail -o /dev/null -X POST "$BASE/api/control/testcard" 2>/dev/null; then
     say FAIL "stage job" "the test card was not accepted"
-  elif ! started_state="$(call --fail -H 'content-type: application/json' -d '{"theme":"fly"}' "$BASE/api/control/start" 2>/dev/null)"; then
+  elif ! started_state="$(call --fail -H 'content-type: application/json' -d '{"theme":"space"}' "$BASE/api/control/start" 2>/dev/null)"; then
     say FAIL "stage job" "the job was not accepted (queue full, or a limit)"
   else
     job_id="$(python3 -c 'import json,sys; print((json.loads(sys.argv[1]).get("job") or {}).get("id",""))' "$started_state" 2>/dev/null)"

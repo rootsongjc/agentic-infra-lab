@@ -15,4 +15,3 @@ metadata:
 data:
   max_concurrent_jobs: "4"
   max_queue_length: "30"
-  max_jobs_per_session: "5"

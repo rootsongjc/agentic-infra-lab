@@ -6,10 +6,11 @@ from its code in [`../../apps/demo`](../../apps/demo/)
 
 [`manifests/demo-entry.yaml`](manifests/demo-entry.yaml), namespace `demo`:
 
-- the application's routes on the Gateway's `public` listener, the only listener the
-  audience reaches;
+- the application's routes on the Gateway's `public` listener, the only listener
+  reached from outside the cluster (since 2026-11-30 by the presenter's page alone; in
+  the design by the audience too);
 - the rate limit the third act of the demo stages on `/api/tap` (20 requests a second
-  for the whole room), and a standing limit on new jobs;
+  for the whole entry), and a standing limit on new jobs;
 - a `NetworkPolicy`: only the gateway's proxy pods and Prometheus may connect to the
   application.
 

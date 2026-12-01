@@ -5,13 +5,23 @@ application exists ([`apps/demo`](../apps/demo/README.md)): Act 1 and Act 3 run 
 in the Local option. The image step is a real edit on Azure (`gpt-image-2.5-flare`): each
 edit sends three identical requests at once and uses the first picture, and Alibaba Model
 Studio (Bailian) steps in when all three are refused or fail. A stage job took 17.5 to
-21 s, measured on an idle Mac with a synthetic test card. **The stage camera tool was
-dropped** (2026-11-28): the room photo is uploaded from a phone, so what this document
-says about the camera tool (sections 6 and 11, and the camera step elsewhere) is the
-design as it stood and is not being built. **Not built or not run:** Act 2, the memory
+21 s, measured on an idle Mac with a synthetic test card; in the owner's rehearsal with
+real photos on the evening of 2026-11-30 a job took 19 to 26 s (his report). **Since
+2026-11-30 the built demo is one page on the presenter's MacBook, shown on the big
+screen** (owner's decisions, [`design.md`](design.md), section 10): the presenter takes
+the room photo in that page with the browser's camera (his iPhone is one of the Mac's
+cameras) and picks the theme; the page shows the job's real steps as they happen, the
+photo beside the result, a timeline of the job's hops from the trace, and the two
+guardrail controls of Act 3 with their results. **There is no audience vote and no page
+for phones any more**: what this document says about the vote, the audience's phones,
+the QR code and the tap view (sections 4, 10 and 11 and elsewhere) is the design as it
+stood and is not built. **The stage camera tool was dropped** (2026-11-28), so what this
+document says about the camera tool (sections 6 and 11, and the camera step elsewhere)
+is likewise the design as it stood. **Not built or not run:** Act 2, the memory
 close-out with PowerContext, the Cloud option, anything on a real GPU. **Not done yet:**
-the owner's rehearsal with a photo of real people, and a run over the path from the
-venue. The rest of this document is the design of 2026-11-27, unchanged. Latencies are
+a real camera in the one page (it ran against the live stack with the test card on
+2026-12-01: [`runbook.md`](runbook.md), "What was run"), and a run over the
+path from the venue. The rest of this document is the design of 2026-11-27, unchanged. Latencies are
 estimates unless a row in
 [`compatibility.md`](compatibility.md) says otherwise; bracketed IDs such as [L1], [K9] or
 [N22] point to those rows; what was measured with the application is in its README. The gateway side of this design (tool calls through
@@ -62,7 +72,7 @@ concurrency) are all still exercised; section 5 maps them.
 
 **Act 1, the group photo (about 1 min 45 s).** The presenter asks the agent to look at the
 room. While a QR code is on the screen, the audience votes on their phones for a theme:
-flying, space, ink painting. The vote closes, the agent takes one picture with the camera
+space or a cartoon, for example. The vote closes, the agent takes one picture with the camera
 on stage, edits it in the winning theme, and the big screen shows the room, transformed.
 One request, prepared and rehearsed: the reliable opener.
 
@@ -408,8 +418,8 @@ The stage job is the same job, started by the presenter instead of a phone, with
 more tool call at the front:
 
 1. The vote closes. The demo application builds the instruction from the winning theme
-   (section 11): "Take a picture of the room with the stage camera, then make everyone
-   fly."
+   (section 11): "Take a picture of the room with the stage camera, then put everyone
+   on the Moon."
 2. It creates the job and its sandbox, and runs the harness.
 3. The model's first tool call is `camera_capture_frame`. The gateway forwards it to the
    camera tool on stage. The tool takes one frame and uploads it to the demo application
@@ -1025,8 +1035,8 @@ model. The GPU budget stays at 43 of 48 GiB.
 No model is involved.
 
 - **The choices** are a short, fixed list prepared before the show (proposed: three):
-  a label for the button and an instruction for the agent, for example "Flying" and
-  "make everyone fly". Each instruction is tried in rehearsal.
+  a label for the button and an instruction for the agent, for example "On the Moon" and
+  "put everyone on the Moon". Each instruction is tried in rehearsal.
 - **Collecting.** The phone page shows one button per theme. A tap sends
   `POST /api/vote`; the demo application keeps one vote per browser session, in memory,
   and a later tap changes it. The vote is open from the moment the presenter opens it
