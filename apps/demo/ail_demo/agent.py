@@ -58,7 +58,8 @@ def persona(settings: Settings) -> str:
     return PERSONA.format(sandbox=SANDBOX_TOOL, image=IMAGE_TOOL, hint=hint)
 
 
-def build_patch(settings: Settings, traceparent: str) -> list[dict]:
+def build_patch(settings: Settings, traceparent: str, *, system_prompt: str | None = None,
+                mcp_path: str = "/mcp") -> list[dict]:
     gateway = settings.gateway_url.rstrip("/")
     patch: list[dict] = [
         {"id": "agent-default-model", "config": {"provider": "gateway", "model": settings.model}},
@@ -67,9 +68,9 @@ def build_patch(settings: Settings, traceparent: str) -> list[dict]:
             "headers": {"traceparent": traceparent},
             "models": [{"id": settings.model, "contextWindow": 8192, "maxTokens": 256}]}}}},
         {"id": "system-prompt", "config": {"includeHarnessIdentity": False, "includeRuntimeContext": False,
-                                           "personaPrefix": persona(settings)}},
+                                           "personaPrefix": system_prompt if system_prompt is not None else persona(settings)}},
         {"insert": [{"id": "mcp-tools", "name": "@deepseek-ai/dsh-mcp-client", "config": {
-            "transport": "streamable-http", "serverName": SERVER, "url": f"{gateway}/mcp",
+            "transport": "streamable-http", "serverName": SERVER, "url": f"{gateway}{mcp_path}",
             "headers": {"Authorization": f"Bearer {settings.mcp_agent_key}", "traceparent": traceparent},
             "toolCallTimeoutMs": 150000, "closeTimeoutMs": 2000, "expandTemplates": False,
             "failOnStartupError": True}}]},
@@ -127,8 +128,10 @@ class Runtime:
     Every call into the SDK is made from the runtime's one thread.
     """
 
-    def __init__(self, settings: Settings, name: str, traceparent: str) -> None:
+    def __init__(self, settings: Settings, name: str, traceparent: str, *,
+                 system_prompt: str | None = None, mcp_path: str = "/mcp", warm_up: bool = True) -> None:
         self.settings, self.name, self.traceparent = settings, name, traceparent
+        self.system_prompt, self.mcp_path, self.warm_up = system_prompt, mcp_path, warm_up
         self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="harness")
         self._patch = settings.data_dir / "work" / name / "patch.yml"
         self.harness = None
@@ -142,7 +145,8 @@ class Runtime:
         began = time.monotonic()
         work = self._patch.parent
         work.mkdir(parents=True, exist_ok=True)
-        self._patch.write_text(yaml.safe_dump(build_patch(self.settings, self.traceparent)))
+        self._patch.write_text(yaml.safe_dump(build_patch(self.settings, self.traceparent, system_prompt=self.system_prompt,
+                                                               mcp_path=self.mcp_path)))
         self._patch.chmod(0o600)  # it holds the agent's MCP key
         self.harness = DeepSeekHarness(
             provider="gateway", model=self.settings.model, profile="sdk", patches=(str(self._patch),),
@@ -153,7 +157,8 @@ class Runtime:
         # call, and the model server has to read the system prompt and the tool list once
         # (about 1200 tokens, 3 s). One turn in a session of its own pays for both ahead
         # of the job. The job gets a fresh session: nothing of this is in its context.
-        self.harness.start_session().run(WARM_UP)
+        if self.warm_up:
+            self.harness.start_session().run(WARM_UP)
         self.session = self.harness.start_session()
         self.started_at = time.monotonic()
         self.start_ms = int((self.started_at - began) * 1000)
@@ -201,6 +206,19 @@ class Runtime:
         """`on_step` is called, from the runtime's thread, with each tool call as it happens."""
         return await asyncio.get_running_loop().run_in_executor(
             self._thread, self._run, instruction, sandbox_id, job_id, on_step)
+
+    async def run_prompt(self, prompt: str, on_step) -> str:
+        """Run a task with its own prompt and no photo-specific reminder."""
+        def observe(notification) -> None:
+            if notification.method == "session.event":
+                event = notification.payload.get("event") or {}
+                if event.get("type") in ("tool/call", "tool/result"):
+                    on_step(event)
+
+        def run() -> str:
+            return self.session.run(prompt, on_notification=observe).final_response
+
+        return await asyncio.get_running_loop().run_in_executor(self._thread, run)
 
     async def close(self) -> None:
         """Ends the runtime process. Safe while a run is under way: that run then raises."""

@@ -271,11 +271,9 @@ def check_demo_job(kube: Kube):
 
     if not kube.json("-n", "demo", "get", "deployments").get("items"):
         return "SKIP", "the demo application is not deployed"
-    token = kube.secret("demo", "demo-app", "presenter-token")
     with kube.forward("inference", "svc/inference-gateway", 8080) as port:
         import httpx
-        with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=30,
-                          cookies={"ail_presenter": token}) as client:
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=30) as client:
             health = client.get("/healthz").json()
             client.post("/api/control/testcard").raise_for_status()   # a synthetic group picture, nobody real
             started = time.time()

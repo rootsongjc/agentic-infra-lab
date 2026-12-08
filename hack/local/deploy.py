@@ -106,13 +106,11 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
             made += [not existed and "inference/external-image-api (placeholder)"]
     if "demo-app" in step_ids:
         # What the application needs from Secrets of other namespaces, copied on every
-        # deploy so that it follows them; its presenter token is kept once made.
+        # deploy so that it follows them.
         def read(namespace: str, name: str, key: str) -> str:
             doc = json.loads(cluster.run("-n", namespace, "get", "secret", name, "-o", "json").stdout)
             return base64.b64decode(doc["data"][key]).decode()
 
-        presenter = (read("demo", "demo-app", "presenter-token") if cluster.secret_exists("demo", "demo-app")
-                     else token())
         key = os.environ.get("IMAGE_API_KEY", "")
         # Which backend runs (the same rule as the application's imaging.resolve_kind): with a
         # key and nothing configured, Alibaba Model Studio (`dashscope`), the provider the
@@ -143,16 +141,18 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
         data = {"mcp-agent": read("inference", "mcp-api-keys", "agent"),
                 "mcp-operator": read("inference", "mcp-api-keys", "operator"),
                 "opensandbox-api-key": read("opensandbox-system", "opensandbox-api-key", "api-key"),
-                "presenter-token": presenter, "image-backend": backend,
+                "image-backend": backend,
                 "image-model": os.environ.get("AIL_IMAGE_MODEL", ""),
                 "image-base-url": os.environ.get("AIL_IMAGE_BASE_URL", ""),
                 "warm": os.environ.get("AIL_WARM", ""),
                 "image-pixels": os.environ.get("AIL_IMAGE_PIXELS", ""),
                 "vision-model": os.environ.get("AIL_ZHIPU_VISION_MODEL", "")}
-        fallback = backend == "azure" and bool(key) and os.environ.get("AIL_IMAGE_FALLBACK", "on") == "on"
-        data["image-fallback"] = os.environ.get("AIL_IMAGE_FALLBACK", "")
+        fallback_mode = os.environ.get("AIL_IMAGE_FALLBACK") or "on"
+        fallback = backend == "azure" and bool(key) and fallback_mode == "on"
+        data["image-fallback"] = fallback_mode
         data["azure-quality"] = os.environ.get("AIL_AZURE_IMAGE_QUALITY", "")
-        data["azure-race"] = os.environ.get("AIL_AZURE_RACE", "")
+        race = max(1, min(int(os.environ.get("AIL_AZURE_RACE") or 1), 6))
+        data["azure-race"] = str(race)
         # Deliberate and temporary (owner decision, 2026-11-29): the providers' keys sit in
         # the application's Secret, not at the gateway. docs/design.md, section 10.
         # Only what the chosen backend needs goes in.
@@ -171,7 +171,6 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
                 log("the demo application's settings changed: it is being restarted")
         if wanted and backend == "stub" and wanted != "stub":
             log(f"AIL_IMAGE_BACKEND={wanted} but its credentials are missing: the stub runs instead")
-        race = max(1, min(int(os.environ.get("AIL_AZURE_RACE") or 3), 6))
         note = {"stub": " (no paid API is called)",
                 "azure": f" (Azure, deployment {azure['azure-deployment']}, a REAL provider: it edits the photo; every job "
                          f"is {race} billed call{'s, sent at once, the first picture used' if race > 1 else ''}" + ("; if it refuses or fails, Alibaba Model Studio edits instead, billed "

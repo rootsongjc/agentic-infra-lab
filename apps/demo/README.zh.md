@@ -1,6 +1,6 @@
 ---
 title: apps/demo
-source_hash: d9ef963cc535e004
+source_hash: adebbc84722f11cd
 ---
 
 演示应用：主讲人的页面、任务队列和 agent 循环。它是设计允许的两段自有代码之一（[`../../docs/demo.md`](../../docs/demo.md) 第 6 节）。这里是为 Local 方案做的精简版演示：第一幕（合影）和第三幕（限流、被拦下的出站请求、一个请求的 trace）。怎样把它作为一场演示来运行：见 [`../../docs/runbook.md`](../../docs/runbook.md)。
@@ -11,7 +11,9 @@ source_hash: d9ef963cc535e004
 
 ![已实现的第一幕：主持人的页面、Agentgateway、演示应用与 harness、Mac 上的模型、沙箱、同时发出三个请求并带后备的图像服务商，以及投在大屏上的同一个页面](../../docs/assets/diagrams/demo-act1-zh.svg)
 
-*一个任务，编号与下面的列表一致。虚线框在设计里有，但尚未实现。*
+*一个任务，编号与下面的列表一致。虚线框在设计里有，但尚未实现。图中保留的是早期的 Azure 三路竞速配置。*
+
+**从 2026-12-08 起**，默认配置和正式演示每个任务只向 Azure 提交一次图像编辑。编辑失败或连接中断时，已配置百炼密钥的环境会直接切到百炼。显式将 `AIL_AZURE_RACE` 设为大于 1 可启用历史竞速配置。
 
 1. 主讲人的页面用浏览器的摄像头拍下会场照片；按下 Start 时，把照片和他选的主题一起发出：一个请求，经过 Agentgateway 的公开监听器。
 2. 任务取用已经备好的沙箱（OpenSandbox SDK，gVisor，以网关的 egress 监听器作为 HTTP 代理），把照片放进去。一个沙箱只服务一个任务，之后就删除；它只是在任务之前提前启动。
@@ -98,7 +100,7 @@ source_hash: d9ef963cc535e004
 
 每个控件都有反馈：悬停、按下（按快捷键时也一样）、聚焦、选中、忙碌和禁用，各有不同的样子；每组控件旁边有一行字，说明它在等什么或者出了什么问题。**Start 不可能发出两次**：从按下到任务结束，按钮一直是忙碌状态；只要有任务在排队或运行，应用就拒绝第二个任务（`409`），不管它是谁发的。演练在运行期间也以同样的方式被拒绝。
 
-**两种语言**。页面有英文和中文两个版本：用顶部的 "EN / 中文" 开关切换，或者按 `L`。默认是英文，选择会记在浏览器里。切换立即生效，不用刷新，也不影响正在运行的任务，因为哪里都没有写死的句子：页面每种语言有一张表（[`static/strings.en.json`](ail_demo/static/strings.en.json)、[`static/strings.zh.json`](ail_demo/static/strings.zh.json)，两张表的键相同），应用报告任务情况时（步骤的文字、说明、时间线的一行、错误）给的是键和取值，不是句子（[`ail_demo/i18n.py`](ail_demo/i18n.py)）。页面每次绘制时再把句子填出来。两种语言里都保持原样的：项目和产品的名字（OpenSandbox、gVisor、Agentgateway、Jaeger、Prometheus、Azure）、命令（`normalize`、`finish`）、收到的 HTTP 状态行和响应头、演练的命令及其输出、服务商或应用对失败原因的原话、主题的指令（交给 agent 的那句话）、agent 写的提示词以及应用追加的内容。模拟器自己的选项和画在图片上的标注（在沙箱里画的）只有英文。不带 token 时看到的那个页面，两句话用两种语言同时写出。
+**两种语言**。页面有英文和中文两个版本：用顶部的 "EN / 中文" 开关切换，或者按 `L`。默认是英文，选择会记在浏览器里。切换立即生效，不用刷新，也不影响正在运行的任务，因为哪里都没有写死的句子：页面每种语言有一张表（[`static/strings.en.json`](ail_demo/static/strings.en.json)、[`static/strings.zh.json`](ail_demo/static/strings.zh.json)，两张表的键相同），应用报告任务情况时（步骤的文字、说明、时间线的一行、错误）给的是键和取值，不是句子（[`ail_demo/i18n.py`](ail_demo/i18n.py)）。页面每次绘制时再把句子填出来。两种语言里都保持原样的：项目和产品的名字（OpenSandbox、gVisor、Agentgateway、Jaeger、Prometheus、Azure）、命令（`normalize`、`finish`）、收到的 HTTP 状态行和响应头、演练的命令及其输出、服务商或应用对失败原因的原话、主题的指令（交给 agent 的那句话）、agent 写的提示词以及应用追加的内容。模拟器自己的选项和画在图片上的标注（在沙箱里画的）只有英文。
 
 **摄像头**。页面向浏览器申请摄像头（`getUserMedia`），列出可用的摄像头并记住选择，实时显示画面，然后定格一张照片：缩放到 1536 px 并重新编码（没有 EXIF），只在按下 Start 时上传。在 Mac 上，附近的 iPhone 也是摄像头之一（连续互通相机）。浏览器只在安全上下文里把摄像头交给页面：`https://`（演示时由 `tailscale serve` 提供），或 `http://127.0.0.1`（在 Mac Mini 本机上）。在其他地方（比如通过普通 HTTP 访问 Mac Mini 在局域网里的地址）没有摄像头：页面会说明这一点，改为接收文件，可以从对话框里选，也可以拖到左边的图片上。浏览器拒绝授权或者找不到摄像头时，也是同样的处理。试过的：Chromium 的假摄像头（列表、实时画面、定格、上传）、被拒绝的授权、非安全上下文的页面。**没有试过：真实的摄像头，以及 iPhone**；该试什么写在 [`../../docs/runbook.md`](../../docs/runbook.md) 的 "The camera" 里。
 
@@ -106,7 +108,7 @@ source_hash: d9ef963cc535e004
 
 ```sh
 pip install -r requirements-test.txt uvicorn websockets
-python -m ail_demo.simulate        # prints http://127.0.0.1:8090/?token=...
+python -m ail_demo.simulate        # prints http://127.0.0.1:8090/demos/image/
 ```
 
 [`ail_demo/simulate.py`](ail_demo/simulate.py) 顶替页面背后的一切：没有网关，没有模型，没有 agent，没有沙箱，没有图像提供方。一个照脚本走的 worker 通过真实 worker 自己的方法填写同一份任务记录，等待时间按彩排的情况设定，所以每一种状态都能看到：每个步骤、竞速、一次拒绝、退到第二提供方、由应用执行的步骤、两种失败、冷启动、桩；对着一个顶替网关限流的替身发突发；演练被拦住、漏出去和自身出错三种情况；有或没有（模拟的）trace。只要它在运行，页面就一直写着 SIMULATION，结果图片是桩生成的，图上自带标注。它只监听 127.0.0.1，应用自己绝不会启动它。
@@ -179,7 +181,7 @@ python -m ail_demo.simulate        # prints http://127.0.0.1:8090/?token=...
 
 *（本页的公开版本略去了一段内容。）*
 
-**同时发三个请求**（负责人，2026-11-29：同时发几个请求没有问题）。一次编辑在同一时刻向同一个 deployment 发出 `AIL_AZURE_RACE` 个相同的请求（默认 3；设为 1 则只发一个）。最先带着图片返回的那个被采用，其余的被取消。只要还有别的请求在进行，某个请求被拒绝或中断就不要紧；只有全部失败时，才和以前一样由百炼接手。每个请求都计费，被取消的很可能也是：它被取消时，Azure 已经为它处理了整段时间。
+**同时发三个请求**（负责人，2026-11-29：同时发几个请求没有问题）。一次编辑在同一时刻向同一个 deployment 发出 `AIL_AZURE_RACE` 个相同的请求（当时设为 3）。最先带着图片返回的那个被采用，其余的被取消。只要还有别的请求在进行，某个请求被拒绝或中断就不要紧；只有全部失败时，才和以前一样由百炼接手。每个请求都计费，被取消的很可能也是：它被取消时，Azure 已经为它处理了整段时间。
 
 这样做是为了现场演示，不是为了时钟。Azure 拒绝了 19 张测试图片中的 4 张，有几次看不出原因，13 次里还有 2 次连接中断：只发一个请求时，每一次这样的情况都意味着回退到百炼或者任务失败；发三个时，它只是屏幕上的一行字。在时间上大约省一秒：同时发三个时，最先的那个分别在 14.6、13.5 和 15.7 s 后应答，而居中的那个用了 16.7、16.4 和 15.9 s（直接调用）；在舞台任务里，第一个应答在 12.4 到 14.1 s 后到达。
 
@@ -345,7 +347,7 @@ IMAGE_API_KEY=...               # optional: a Model Studio key of the Beijing re
 
 ```sh
 make deploy PROFILE=local       # puts them into the application's Secret
-make verify PROFILE=local       # its stage job goes through the provider: billed (Azure: three requests)
+make verify PROFILE=local       # its stage job goes through the provider: billed (Azure: one edit by default)
 ```
 
 其他选择，每种多写一行：`AIL_IMAGE_BACKEND=dashscope`（百炼，快的那个）、`stub`（没有图像模型，用于在保留密钥的情况下做其他所有部分的工作）、`ark`、`zhipu`；`AIL_IMAGE_FALLBACK=off`（只用 Azure）。百炼的密钥只从 `IMAGE_API_KEY` 读取；shell 里的 `DASHSCOPE_API_KEY` 不会被读取。
@@ -371,12 +373,10 @@ python -m ail_demo.imaging in.jpg out.jpg "put everyone on the Moon"
 
 ## 谁可以做什么
 
-应用只有一个用户：主讲人。
+自 2026-12-08 起，Local 的入口由本机回环地址和 Tailscale 访问规则控制。访问 `/demos` 即可使用两个演示，包括上传照片、查看状态和确认修复。
 
-- **页面、它的状态、图片、每一个控制项和 WebSocket** 都需要主讲人 token，它在部署时生成（Secret `demo-app`）。它在 URL 里给出一次（`?token=`）；应用把它放进 `HttpOnly` cookie，然后不带 token 重新加载页面，所以 token 不会出现在大屏上的地址栏里。
-- **不带 token 时只有三条路径有应答，而且什么都不泄露**：`/healthz`（运行的是哪个图像后端，给各项检查用）、`/api/tap`（第三幕的计数路由，由网关限流）和 `/api/drop`（演练的接收端，护栏失效时沙箱会访问到它；它只计数，别的什么都不做）。
 - **2026-11-30 移除的**：投票（它的视图、`/api/vote`、计票和平票规则）、给手机用的页面、手机上报的点击情况（`/api/tap-report`）、大屏的四个视图和切换它们的控制项、每台手机的会话 cookie，以及观众上传（`AIL_AUDIENCE_UPLOADS`、`AIL_MAX_JOBS_PER_SESSION`）：它们都已经没有用户了。
-- **这一切仍然经过网关的公开监听器。** 它是从集群外进来的唯一入口：页面、页面的上传（每分钟 30 个新任务）和突发（每秒 20 个请求）都经过它，第三幕 (a) 展示的就是它的限流。它只接纳演示命名空间里的路由，所以内部监听器上的模型和工具端点从外面仍然访问不到。它本身没有任何变化；只是现在只有主讲人会访问它，名字说的比实际多了。
+- **这一切仍然经过网关的公开监听器。** 它是从集群外进来的唯一入口：页面、页面的上传（每分钟 30 个新任务）和突发（每秒 20 个请求）都经过它，第三幕 (a) 展示的就是它的限流。它只接纳演示命名空间里的路由，所以内部监听器上的模型和工具端点从外面仍然访问不到。
 - 上传上限是 8 MB，必须是 JPEG、PNG 或 WebP；页面在上传前把照片缩放到 1536 px 并重新编码，这也去掉了 EXIF 数据。沙箱仍然是第一个解码上传内容的地方。
 - 页面一次只能发起一个任务。它背后的队列同时运行 `max_concurrent_jobs` 个任务，这个值来自 ConfigMap `demo-limits`（Local 方案里是 1），最多容纳 30 个；各项检查（`hack/preshow.sh --job`、`make verify`）通过这个队列启动它们的任务。
 

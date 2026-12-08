@@ -27,12 +27,12 @@ def _result(response: httpx.Response) -> dict:
 
 
 async def call_tool(gateway_url: str, key: str, tool: str, arguments: dict, *, traceparent: str | None = None,
-                    timeout: float = 120.0) -> dict:
+                    timeout: float = 120.0, mcp_path: str = "/mcp") -> dict:
     """One MCP session: initialize, call one tool, return its result."""
     headers = {"Authorization": f"Bearer {key}", "Accept": ACCEPT, "Content-Type": "application/json"}
     if traceparent:
         headers["traceparent"] = traceparent
-    url = gateway_url.rstrip("/") + "/mcp"
+    url = gateway_url.rstrip("/") + mcp_path
     async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
         init = await client.post(url, headers=headers, json={
             "jsonrpc": "2.0", "id": 1, "method": "initialize",

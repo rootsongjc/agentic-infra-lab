@@ -21,8 +21,8 @@ destroyed again and again.
 | Image editing | An external API | A self-hosted open-weight model on the same GPU |
 | State | **Runs today** | **Designed, not deployed** |
 
-<!-- source: README.md "A Mac Mini (Apple M4, 16 GB), no NVIDIA GPU" -->
-<!-- source: README.md "Two Vultr servers, one L40S 48 GB" -->
+<!-- source: README.md "a Mac Mini (Apple M4, 16 GB), no NVIDIA GPU" -->
+<!-- source: README.md "two Vultr servers and one 48 GB L40S" -->
 
 ## What works today
 

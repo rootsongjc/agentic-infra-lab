@@ -6,7 +6,6 @@
 # Secrets read here are created at deploy time and are not in this repository:
 #   mcp-api-keys (namespace inference)  copied into `demo` as `demo-app` by the deploy step
 #   opensandbox-api-key                 likewise
-#   demo-app: presenter-token           generated at deploy time
 apiVersion: v1
 kind: Service
 metadata:
@@ -63,7 +62,6 @@ spec:
             - {name: AIL_MCP_KEY_AGENT, valueFrom: {secretKeyRef: {name: demo-app, key: mcp-agent}}}
             - {name: AIL_MCP_KEY_OPERATOR, valueFrom: {secretKeyRef: {name: demo-app, key: mcp-operator}}}
             - {name: AIL_OPENSANDBOX_API_KEY, valueFrom: {secretKeyRef: {name: demo-app, key: opensandbox-api-key}}}
-            - {name: AIL_PRESENTER_TOKEN, valueFrom: {secretKeyRef: {name: demo-app, key: presenter-token}}}
             # Image backend: `stub` unless the deploy step found a provider and a key.
             # With `zhipu`, `dashscope` or `ark` the provider's key is in this application's Secret:
             # a deliberate, temporary deviation from "the gateway holds the provider's key"

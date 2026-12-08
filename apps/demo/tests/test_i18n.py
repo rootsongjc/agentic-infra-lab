@@ -34,8 +34,11 @@ def keys_in_python() -> set[str]:
 def keys_in_page() -> set[str]:
     """Keys the page's script hands to t(), K() or M(), and the keys its HTML names."""
     script = (SOURCE / "static" / "console.js").read_text()
-    html = (SOURCE / "static" / "console.html").read_text()
-    return set(re.findall(r"""\b[tKM]\(\s*"([^"]+)\"""", script)) | set(re.findall(r'data-i18n(?:-[a-z]+)?="([^"]+)"', html))
+    html = web.NO_TOKEN + "".join((SOURCE / name).read_text() for name in ("static/console.html", "demos.html", "release.html"))
+    release = (SOURCE / "release.js").read_text()
+    topology = (SOURCE / "static" / "topology.js").read_text()
+    topology_keys = set(re.findall(r'"(topology\.[a-z_]+)"', topology))
+    return topology_keys | set(re.findall(r'"(rollout\.[a-z_]+)"', release)) | set(re.findall(r"""\b[tKM]\(\s*"([^"]+)\"""", script)) | set(re.findall(r'data-i18n(?:-[a-z]+)?="([^"]+)"', html))
 
 
 def test_both_languages_have_the_same_keys_and_take_the_same_values():
@@ -165,4 +168,4 @@ def test_the_page_can_say_what_the_application_refused(tmp_path):
         (503, "err.no_worker")]
     assert all(a.json()["error"] and a.json()["code"] in EN for a in answers if a.status_code >= 400)   # the words for scripts stay
     assert client.get("/api/state").json()["tap_limit_default"] is True
-    assert "这个页面只给主持人用" in TestClient(web.build(conf, state)).get("/").text
+    assert EN["auth.heading"] in TestClient(web.build(conf, state)).get("/demos/image/").text

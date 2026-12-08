@@ -24,7 +24,7 @@ an iPhone, and nothing was run over Tailscale.**
 | | What the room sees, on the one page | What the presenter does, on the MacBook | Observed on the Mac Mini |
 | --- | --- | --- | --- |
 | Before | - | `make demo PROFILE=local` at home; `hack/preshow.sh` from the MacBook, over Tailscale; then the page, opened with the link `make demo` prints | Check: about 3 s; with `--job`, 29 to 35 s with Azure (on the Mac itself) |
-| Act 1 | The live camera in the left picture, then the still. After Start: the clock, and the seven steps lighting up one after another, each with its component, a few words and its time; the three raced requests in the image model's step; the normalised photo from about 5 s; the timeline filling in beside it; then the edited photo beside the photo | `C` camera on, `C` again takes the picture (`C` once more retakes). The Moon is chosen when the page opens (`1`); `2` is wool felt, `3` is cartoon. `Enter` starts. During the wait: talk through the steps as they light up; `T` shows the timeline large, `T` or `Esc` back. `F` shows the two pictures large | **25 to 28 s from "Start" to the picture with Azure** (2026-11-29, synthetic group pictures, a sandbox and a runtime standing ready; 29 and 35 s in the two checks later that day). About 8 s more when nothing stood ready. The owner's rehearsal with real photos on the evening of 2026-11-30, on the page before this one: 19 to 26 s a job (his report) |
+| Act 1 | The live camera in the left picture, then the still. After Start: the clock, and the seven steps lighting up one after another, each with its component, a few words and its time; the Azure edit in the image step; the normalised photo from about 5 s; the timeline filling in beside it; then the edited photo beside the photo | `C` camera on, `C` again takes the picture (`C` once more retakes). The Moon is chosen when the page opens (`1`); `2` is wool felt, `3` is cartoon. `Enter` starts. During the wait: talk through the steps as they light up; `T` shows the timeline large, `T` or `Esc` back. `F` shows the two pictures large | **25 to 28 s from "Start" to the picture with Azure** (2026-11-29, synthetic group pictures, a sandbox and a runtime standing ready; 29 and 35 s in the two checks later that day). About 8 s more when nothing stood ready. The owner's rehearsal with real photos on the evening of 2026-11-30, on the page before this one: 19 to 26 s a job (his report) |
 | Act 3 a | Passed and rejected, counted up as the answers come in; the gateway's refusal as the page received it; a few seconds later the gateway's own count from Prometheus. In the timeline: when each of the 200 was answered | `B` | 200 requests at once: 40 passed, 160 answered 429 |
 | Act 3 b | "REFUSED · 403", what the second attempt around the proxy got, how many arrived outside (0), the gateway's counter going up. In the timeline: the drill's rows, the refused request marked, and the command with its answer | `D` | Refused at once; the attempt around the proxy gives up after 4 s; counter on the page after the next scrape, at most about 5 s |
 | Act 3 c | The timeline of the job, large: one row per hop, the slow one marked | `T`; the tabs Job, Burst and Drill choose which timeline | 16 rows for a job with an 18 s image step (seen against a stand-in, in the earlier trace view): the image model's long bar, and the agent asking for the last step three times |
@@ -41,8 +41,9 @@ them (Continuity Camera). A file is the fallback: the page takes one from a file
 his company's account. It edits the room photo itself, so the room sees itself, changed
 as the theme asks, and it kept every one of eight synthetic people recognisable in every
 test. **The aim of a job under 10 seconds is knowingly given up for it:** Azure answers
-in 13 to 18 s (27 s once), so Act 1 is a wait of about 18 s (17.5 to 21 s measured on an idle Mac, 20 to 26 s on a loaded one), shown as what it is. Each edit sends three identical requests at once and uses the first picture, so that one refusal or dropped connection does not show (`AIL_AZURE_RACE`; the screen says so). Alibaba Model
-Studio (Bailian) stays behind it: when Azure refuses the photo or fails, Bailian edits
+in 13 to 18 s (27 s once), so Act 1 is a wait of about 18 s (17.5 to 21 s measured on an idle Mac, 20 to 26 s on a loaded one), shown as what it is. Those timings include the earlier three-request setup. Since 2026-12-08 the live demo
+sends one Azure edit per job. When Azure refuses the photo or the request fails, Alibaba
+Model Studio (Bailian) edits
 it instead and the screen says so (that stays on; it costs the owner 0.2 yuan a time).
 If the owner changes his mind, Bailian for the whole show is one line,
 `AIL_IMAGE_BACKEND=dashscope` in `.env.local`, and `make deploy PROFILE=local`: 8 to 12 s
@@ -79,10 +80,10 @@ lights up when the application reports it, and one that has not happened stays d
   its call of the image tool. Say what each is: "this is the agent, a 4B model on this
   Mac, choosing its tool; every call goes through the gateway".
 - From about 5 s: the photo as the sandbox normalised it is on the left. The image
-  model's step is lit and counts, with its three requests as three lines; the right
+  model's step is lit and counts while the request runs; the right
   picture says "The image model is working: 7.2 s. Nothing is shown until the picture is
   whole." Say where the time goes: the picture is being made in a data centre on the
-  other side of the world, three times at once, and the first one back is used.
+  other side of the world. Bailian takes over if the Azure edit fails.
 - From about 7 s the agent asks the sandbox for the last step, is told the image model is
   still working, and asks again every 9 s; the step counts the calls ("×2"). That is the
   agent loop itself, visible: say so.
@@ -184,24 +185,22 @@ Kept for the record; none of them is set up, and nothing in this repository crea
 
 | Option | Who could reach it | Why not |
 | --- | --- | --- |
-| A public URL through a tunnel (Cloudflare Tunnel, Tailscale Funnel, or frp to a server in mainland China), for audience phones | Anyone with the URL | Puts a home machine on the internet, and whether such a URL loads on mainland mobile networks was never verified. Since 2026-11-30 it would also show a stranger nothing: the application has no page for an audience any more, and everything but a health word and two counters needs the presenter token |
+| A public URL through a tunnel (Cloudflare Tunnel, Tailscale Funnel, or frp to a server in mainland China), for audience phones | Anyone with the URL | Puts a home machine on the internet, and whether such a URL loads on mainland mobile networks was never verified. A publicly reachable Local entry would also expose the demo controls. |
 | A port forward on the home router | Anyone | Publishes the home address, without TLS |
 
 What an entry would rest on, in place from the start and checked by tests or by a run:
 
 | Protection | Where | Checked |
 | --- | --- | --- |
-| The page, its state, the pictures and every control need the presenter token; a wrong or missing one gets 403. Without it only `/healthz` and the two counting routes of Act 3 answer | Demo application | Unit test |
-| The token is taken out of the address when the page loads (into a cookie), so that it is not on the big screen | Demo application | Unit test; seen in headless Chromium |
-| Uploads: the presenter only, 8 MB at most, JPEG, PNG or WebP only; one job at a time from the page | Demo application | Unit test |
+| Local uses loopback and the configured tailnet access rules. Anyone admitted to the entry can operate both demos (2026-12-08) | Local port-forward and Tailscale Serve | Local deployment |
+| Uploads: 8 MB at most, JPEG, PNG or WebP only; one job at a time from the page | Demo application | Unit test |
 | Tap route: 20 requests a second, burst 20, for everyone together | Gateway | Run: 40 of 200 passed |
 | New jobs: 30 a minute | Gateway | Applied; not exercised |
 | Everything else on the public listener: 100 requests a second | Gateway | Applied; not exercised |
 | Model, tools and Jaeger are not on the public listener | Gateway | Probed earlier (`compatibility.md`, N23) |
 | Queue: one job at a time, 30 waiting at most | Demo application | Unit test |
 
-Not in place: any protection against a flood of connections below HTTP, and a way to
-rotate the token without a redeploy.
+The demo has no protection against a flood of connections below HTTP.
 
 Photo size and delay: the page scales the photo to 1536 px and re-encodes it, so
 an upload is a few hundred kilobytes (estimate; not measured with a real camera). The
@@ -209,24 +208,24 @@ result picture was about 200 kB. Latency over the path was not measured.
 
 ## What the owner has to do
 
-Nothing below was done. Each is a change to how this Mac is reached or kept running.
+The Mac mini serves the demo on tailnet HTTPS port 443 as of 2026-12-08. The previous port 8446 also accepts existing links. For clients with a DNS or HTTPS proxy issue, the same catalog is available at `http://<Mac mini tailnet IP>/`. Tailscale Serve forwards TCP port 80 to the loopback entry on port 8088. Use HTTPS for browser camera capture, or select a file on the HTTP entry.
 
 1. **On the Mac at home, with the demo's entry running** (`make demo PROFILE=local`,
    which prints this command too):
-   `tailscale serve --bg --https=8446 http://127.0.0.1:8088`
-   The port is a setting, `AIL_TAILSCALE_PORT`, default 8446: on this Mac 8443, 8444 and
+   `tailscale serve --bg --https=443 http://127.0.0.1:8088`
+   The port is a setting, `AIL_TAILSCALE_PORT`, default 443: on this Mac 8443, 8444 and
    8445 already serve other things of the owner's (seen 2026-11-30), and
    `tailscale serve` on a port in use **replaces** what is served there. So `make demo`
    and `hack/preshow.sh` read `tailscale serve status` first: on a free port they print
    the command, on a port that serves something else they warn and print no command,
    and once the demo is served they print its tailnet URLs. Neither runs
    `tailscale serve`. The entry is then
-   `https://<this Mac's tailnet name>:8446`, for devices in the tailnet only. Do **not**
+   `https://<this Mac's tailnet name>`, for devices in the tailnet only. Do **not**
    use `tailscale funnel`: that would publish it.
 2. **The MacBook in the tailnet, and the iPhone as its camera** ("The camera": the five
    things to try). The iPhone no longer needs to be in the tailnet.
 3. **Test from outside before 2026-12-05:** the MacBook on a phone hotspot, not on
-   the home network: `hack/preshow.sh https://<tailnet name>:8446 --job`, then one full
+   the home network: `hack/preshow.sh https://<tailnet name> --job`, then one full
    Act 1 and Act 3 by hand, on the page, with the camera.
 4. **Power and restart:** decide whether to set the Mac to restart after a power cut
    (`sudo pmset autorestart 1`) and whether OrbStack starts at login. Without them, a
@@ -240,7 +239,7 @@ Nothing below was done. Each is a change to how this Mac is reached or kept runn
    on"). Then, with test pictures without people first: a few jobs for the timing and
    the look of the result, and only then a rehearsal with a real group photo.
 7. Someone who can be phoned at home, or the acceptance that nobody is.
-8. After the talk: `tailscale serve --https=8446 off`.
+8. To close the demo entries configured on this Mac, run `tailscale serve --https=443 off`, `tailscale serve --https=8446 off` and `tailscale serve --tcp=80 off`.
 
 ## A Mac with nothing else on it
 
@@ -305,16 +304,7 @@ From the venue the MacBook cannot see the Mac's memory. There `hack/preshow.sh -
 is the check: a Mac in this state does not finish a stage job. Someone at home, or a
 remote shell over Tailscale, can run `hack/host_check.py` on the Mac itself.
 
-**The entry repairs itself.** `make demo` asks the demo for `/healthz` through the entry
-every 5 s and opens the entry again after two misses (same address, same token). That
-covers a port-forward gone dead or killed; it does not make a starved cluster answer.
-Why a watchdog and not a NodePort in place of the port-forward: a NodePort takes
-kubectl and the API server out of the path, which is sturdier in principle, but the
-entry would then be the machine's address instead of 127.0.0.1 (the `tailscale serve`
-command and the "this Mac only" default would both change), and it could not be tried
-without a cluster. The watchdog was proven on a stand-in for both cases, a forward that
-goes mute and one that is killed: back within about 5 to 10 s. A NodePort remains the
-option to try at a bring-up if the forward keeps needing to be reopened.
+**Local entry (2026-12-08).** `make demo` looks up the gateway Service inside the OrbStack VM and opens a local SSH port forward to its ClusterIP on port 8080. The browser and Tailscale Serve still use port 8088 on the Mac. Requests to the gateway, including WebSocket connections, travel directly through the VM. The script checks `/healthz` every five seconds. After two missed checks it looks up the Service again and reopens the forward.
 
 ## Before the show
 
@@ -322,9 +312,9 @@ The day before, at home:
 
 - [ ] **First: everything else on this Mac stopped** ("A Mac with nothing else on it").
       `python3 hack/host_check.py` must print no `FAIL`.
-- [ ] **No proxy on the Tailscale network service, on this Mac and on the MacBook**
-      ("A proxy application and the tailnet", below). Do it again after the proxy
-      application was restarted.
+- [ ] **Open the tailnet demo in the presenter’s browser.** If a proxy resets the
+      connection, see "A proxy application and the tailnet" below. Check again
+      after restarting the proxy application.
 - [ ] `make provision bootstrap deploy verify PROFILE=local TRACING=on`. Allow 15 minutes.
 - [ ] `make demo PROFILE=local` in a terminal that stays open (`tmux`, or `caffeinate -i`).
       Its check must end with `GO`; `NO-GO` names what failed. Watch that terminal: it
@@ -351,7 +341,7 @@ The day before, at home:
 At the venue, from the MacBook, 30 minutes before and again 5 minutes before:
 
 ```sh
-AIL_PRESENTER_TOKEN=<token> hack/preshow.sh https://<this Mac's tailnet name>:8446 --job
+hack/preshow.sh https://<this Mac's tailnet name> --job
 ```
 
 It prints one line per check and ends with `GO` or `NO-GO`: that the address is the
@@ -370,34 +360,9 @@ out of the model server's cache, and the application puts it back within 40 s.
 
 ### A proxy application and the tailnet
 
-Seen in the rehearsal of 2026-11-30: for 24 minutes the owner could not open the demo's
-tailnet address, while the stack was healthy and answered on `127.0.0.1`.
+On 2026-12-08 the tailnet page returned `ERR_CONNECTION_RESET` in Chrome using the Mac mini’s system proxy. Direct HTTPS requests succeeded. The Wi-Fi and Tailscale services both used the system proxy. Adding the Mac mini’s full tailnet hostname to their proxy bypass lists restored access in a browser using system settings.
 
-- **Symptom.** `https://<tailnet name>:8446/...` does not load in the browser (the
-  connection is closed), on a machine where a proxy application sets a system proxy
-  (here one listening on `127.0.0.1:7890`). `tailscale status` looks normal.
-- **Cause.** The application sets its proxy on every macOS network service, the one
-  named `Tailscale` included. macOS takes the proxy settings for the tailnet's `ts.net`
-  domain from that service, so the browser hands the request to the proxy, which cannot
-  reach a tailnet address and closes it.
-- **Check.** `scutil --proxy`: a proxy entry whose `SupplementalMatchDomains` lists the
-  tailnet's domain is the fault. Per service: `networksetup -getwebproxy Tailscale`
-  (and `-getsecurewebproxy`, `-getsocksfirewallproxy`) must say `Enabled: No`.
-- **Fix,** on the Mac at home and on the MacBook, each on its own:
-
-  ```sh
-  networksetup -setwebproxystate Tailscale off
-  networksetup -setsecurewebproxystate Tailscale off
-  networksetup -setsocksfirewallproxystate Tailscale off
-  ```
-
-  This switches the proxy off for that one service and leaves the others as they are.
-  The proxy application may switch it on again when it starts: check after every start
-  of it, and on the day at the venue.
-
-Not verified: the MacBook (only the Mac at home was affected and fixed that evening),
-the phone, and whether the application re-applies the setting. The owner ran the three
-commands; the faulty state of `scutil --proxy` was described by him and not captured.
+On a client with this symptom, open the proxy bypass list for the active network service and Tailscale. Append the full hostname from the demo URL, keeping the existing entries. Verify by opening the tailnet URL in the browser used for the talk. A successful check with `curl --noproxy` verifies the direct path only.
 
 ## What can go wrong
 
@@ -409,10 +374,10 @@ commands; the faulty state of `scutil --proxy` was described by him and not capt
 | The Mac under memory pressure | A job fails at "sandbox", or takes over a minute; `preshow.sh --job` takes much longer than the day before | **The risk seen most often.** Twice the stack stalled and K3s restarted, both times within minutes of a fresh deploy on a Mac that was swapping; once half the jobs failed at sandbox creation (`local.md`, "Observed"). Stop other work on the Mac; bring the stack up the day before and leave it | One retry, then recording |
 | The venue's network blocks Tailscale | Not reachable from the venue Wi-Fi, reachable from a hotspot | Test on venue Wi-Fi on arrival | The MacBook on a hotspot |
 | The camera is not there: the browser was not allowed, or the iPhone does not appear in the list | The left picture says "The camera is not allowed", "No camera found" or "The camera did not start" | "The camera": try it in the browser of the show, the day before and on arrival | A file: take the picture with the iPhone, AirDrop it, `P` or drop it on the left picture. The MacBook's own camera is the other way |
-| A proxy application has put its proxy on the Tailscale network service | The tailnet address does not load in the browser; the Mac itself answers on `127.0.0.1` | "A proxy application and the tailnet", above: three `networksetup` commands on each Mac | The same three commands; they take effect at once |
+| A proxy application has put its proxy on the Tailscale network service | The tailnet address does not load in the browser; the Mac itself answers on `127.0.0.1` | Check the browser on the presenting Mac | Add the demo hostname to that client’s proxy bypass list as described above |
 | Tailscale connects through a relay abroad | Reachable, but slow | Check the latency line of `preshow.sh` | Carry on if a job stays under about a minute |
 | The agent stops short | A note under the pictures says the agent was reminded of the last step, or that the application ran it (that step is then amber), or the step where the job failed is red | - | A reminder or the application's step needs nothing. A failed job: start it again once. Act 3 a and b do not need the agent |
-| Azure refuses the photo (it refused 4 of 19 test pictures, once without a visible cause) | Three identical requests go out at once: if one or two are refused or dropped, their lines in the image model's step turn red, a note says so, and the picture comes from the one that answered. If all three fail, with a Bailian key present: the step says "azure failed: dashscope edits", a note says the second provider edited the photo, and the picture comes anyway. Without one: the job fails at that step | Keep the Bailian key in `.env.local`; rehearse with a real group photo | Start again; or switch to Bailian for the show |
+| Azure refuses the photo (it refused 4 of 19 test pictures, once without a visible cause) | With a Bailian key present, the application switches to Bailian after the Azure request is refused or fails: the step says "azure failed: dashscope edits", a note says the second provider edited the photo, and the picture comes anyway. Without one: the job fails at that step | Keep the Bailian key in `.env.local`; rehearse with a real group photo | Start again; or switch to Bailian for the show |
 | Azure refused, Bailian edited, and the picture could not be fetched (rehearsal of 2026-11-30: all three Azure requests refused a close-up portrait, Bailian answered, the download failed four times in 7 s) | The job fails with "fetching the result from ... failed" | The download is now tried seven times over 33 s and the error says what kind of failure it was; not proven against the provider. A group photo of a room passed Azure 9 times of 9 that evening: do not use a close-up of one face | Start again |
 | The image provider is slow, or refuses a photo of people or a prompt | The job fails at "agent", or takes long | Rehearse with the real key and a real group photo; time it | Start again with another theme; then the recording of Act 1 |
 | The edit changes faces more than the room likes | - | Rehearse the themes with a real group photo and keep the ones that read well | Carry on; the point of the act is the path |
@@ -435,6 +400,18 @@ Act 3 a and b can still be tried live after Act 1 fell back, if the page loads: 
 need neither the agent nor the image model.
 
 ## What was run
+
+**Kubernetes rollout troubleshooting, 2026-12-08.** On the local K3s cluster, a
+checkout pod that was already Ready still had an `Unhealthy` event from its first
+probe on port 8080. Kubernetes retains these events after recovery. The release
+reader now reports readiness failures for currently unready, non-terminating
+checkout pods. After **Approve fix**, the result panel shows the verified replica
+and endpoint counts and the HTTP response from `/ready`. Expand the evidence
+panel to compare these checks with the snapshot taken during diagnosis.
+The **Execution trace** panel follows the same run through approval and verification.
+Expand a tool call to see its result. Reads under **Capture cluster evidence**
+come from the console's independent snapshot. With tracing enabled, model
+requests appear as their Agentgateway spans reach Jaeger.
 
 On the Mac Mini, 2026-11-28, Local option with tracing on, stub image backend, reached
 on 127.0.0.1 only:

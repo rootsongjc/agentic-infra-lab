@@ -207,29 +207,24 @@ class AzureBackend(_Http):
                 pass   # the edit opens its own connection then
         await asyncio.gather(*(one() for _ in range(self.settings.azure_race)))
 
-    async def _one(self, record: dict, image: bytes, data: dict, tries: int) -> bytes:
+    async def _one(self, record: dict, image: bytes, data: dict) -> bytes:
         """One request. Returns the picture or raises BackendError; `record` says what became of it."""
         conf = self.settings
         url = conf.azure_endpoint + "/openai/v1/images/edits"
-        client, status, raw = self._keep(), 0, b""
+        client = self._keep()
         record["start_ns"] = time.time_ns()
         try:
-            for attempt in range(1, tries + 1):
-                started = time.monotonic()
-                try:
-                    async with client.stream("POST", url, data=data, files={"image": ("photo.jpg", image, "image/jpeg")},
-                                             headers={"api-key": conf.azure_key}) as response:
-                        first = time.monotonic()
-                        status, raw = response.status_code, await response.aread()
-                    record["first_byte"], record["download"] = int((first - started) * 1000), int((time.monotonic() - first) * 1000)
-                    break
-                except httpx.TransportError as exc:
-                    # Seen from this Mac: the connection dropped with no answer, 2 times in 13.
-                    # Whether a dropped request was billed is not known.
-                    if attempt == tries:
-                        record["outcome"] = "dropped"
-                        raise BackendError("no answer from the image provider" + (", twice" if tries > 1 else "")
-                                           + f": {type(exc).__name__}") from exc
+            started = time.monotonic()
+            try:
+                async with client.stream("POST", url, data=data, files={"image": ("photo.jpg", image, "image/jpeg")},
+                                         headers={"api-key": conf.azure_key}) as response:
+                    first = time.monotonic()
+                    status, raw = response.status_code, await response.aread()
+            except httpx.TransportError as exc:
+                record["outcome"] = "dropped"
+                raise BackendError(f"no answer from the image provider: {type(exc).__name__}") from exc
+            record["first_byte"] = int((first - started) * 1000)
+            record["download"] = int((time.monotonic() - first) * 1000)
             try:
                 body = json.loads(raw)
             except ValueError as exc:
@@ -276,9 +271,7 @@ class AzureBackend(_Http):
                 "size": azure_size(image, conf.image_pixels), "quality": conf.azure_quality, "output_format": "jpeg"}
         race = conf.azure_race
         copies = [{"n": n, "outcome": "running", "won": False} for n in range(1, race + 1)]
-        # Alone, a dropped request is sent once more; in a race the other requests are the second try.
-        tasks = {asyncio.create_task(self._one(record, image, data, tries=2 if race == 1 else 1)): record
-                 for record in copies}
+        tasks = {asyncio.create_task(self._one(record, image, data)): record for record in copies}
         pending = set(tasks)
         try:
             while pending:

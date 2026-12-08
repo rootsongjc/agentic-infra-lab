@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -82,7 +81,7 @@ class Settings:
     azure_quality: str = os.environ.get("AIL_AZURE_IMAGE_QUALITY") or "low"
     # How many identical requests one edit sends to Azure at once; the first that comes back
     # as a picture is used and the others are dropped. Each one is billed. 1: no race.
-    azure_race: int = max(1, min(int(os.environ.get("AIL_AZURE_RACE") or 3), 6))
+    azure_race: int = field(default_factory=lambda: max(1, min(int(os.environ.get("AIL_AZURE_RACE") or 1), 6)))
     # on: when Azure refuses a picture or fails and a Model Studio key is present, Model
     # Studio edits it instead (billed to that key), and the screen says so.
     image_fallback: bool = (os.environ.get("AIL_IMAGE_FALLBACK") or "on") == "on"
@@ -90,8 +89,8 @@ class Settings:
     image_api_key: str = field(default_factory=lambda: os.environ.get("IMAGE_API_KEY", ""), repr=False)
     image_model: str = os.environ.get("AIL_IMAGE_MODEL", "")
     image_base_url: str = os.environ.get("AIL_IMAGE_BASE_URL", "")
-    # Presenter controls. Without a configured token a random one is made, so they are never open.
-    presenter_token: str = field(default_factory=lambda: os.environ.get("AIL_PRESENTER_TOKEN") or secrets.token_urlsafe(24),
+    # Local uses the private network entry. An explicitly configured token enables the optional presenter gate.
+    presenter_token: str = field(default_factory=lambda: os.environ.get("AIL_PRESENTER_TOKEN", ""),
                                  repr=False)
     prometheus_url: str = os.environ.get(
         "AIL_PROMETHEUS_URL", "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090").rstrip("/")
