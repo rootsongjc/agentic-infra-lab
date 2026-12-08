@@ -72,6 +72,7 @@ class Job:
         return {"pipeline": pipeline.steps(self), "notes": pipeline.notes(self), "id": self.id, "status": self.status, "stage": self.stage, "error": self.error,
                 "instruction": self.instruction, "theme": self.theme, "timings": self.timings,
                 "steps": self.steps, "prompt": self.prompt, "backend": self.backend,
+                "origin": self.origin, "sandbox_id": self.sandbox_id,
                 "backend_real": self.backend_real, "finished_by": self.finished_by, "attempts": self.attempts,
                 "mode": self.mode, "description": self.description, "image_prompt": self.image_prompt,
                 "description_cut": self.description_cut, "prepared": self.prepared,

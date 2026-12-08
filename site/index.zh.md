@@ -1,6 +1,6 @@
 ---
 title: Agentic Infra Lab
-source_hash: 14cc3738314ee837
+source_hash: 4fa76dac74a5131f
 ---
 
 Agentic Infra Lab 是一套 AI agent 基础设施的参考实现，规模很小：模型、网关、运行代码的沙箱、记忆、指标和链路追踪都有。它不造新的基础设施产品，只是把现有的开源项目组合起来，每一层用一个项目，跑在一个 Kubernetes 集群里，思路和 "Kubernetes The Hard Way" 一样。它是实验环境，不是平台：小到可以从头读到尾，可以反复创建和销毁。
@@ -19,8 +19,8 @@ Agentic Infra Lab 是一套 AI agent 基础设施的参考实现，规模很小�
 | 图像编辑 | 外部 API | 同一块 GPU 上自托管的开放权重模型 |
 | 状态 | **今天可以运行** | **已设计，尚未部署** |
 
-<!-- source: README.md "A Mac Mini (Apple M4, 16 GB), no NVIDIA GPU" -->
-<!-- source: README.md "Two Vultr servers, one L40S 48 GB" -->
+<!-- source: README.md "a Mac Mini (Apple M4, 16 GB), no NVIDIA GPU" -->
+<!-- source: README.md "two Vultr servers and one 48 GB L40S" -->
 
 ## 今天能跑的部分
 

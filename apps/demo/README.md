@@ -15,7 +15,12 @@ page for a phone. What the page is and how it is driven: "The page" below.
 
 ![Act 1 as built: the presenter's page, Agentgateway, the demo application and the harness, the model on the Mac, the sandbox, the image provider with three requests at once and its fallback, and the same page on the big screen](../../docs/assets/diagrams/demo-act1.svg)
 
-*A job, with the numbers of the list below. Dashed boxes are in the design and not built.*
+*A job, with the numbers of the list below. Dashed boxes are in the design and not built. The diagram shows the original three-request Azure setup.*
+
+**Since 2026-12-08**, the default and the live demo submit one Azure image edit per job.
+If it fails, including a dropped connection, the application goes directly to Alibaba
+Model Studio when its key is configured. An explicit `AIL_AZURE_RACE` above 1 enables
+the historical racing option.
 
 1. The presenter's page takes the room photo with the browser's camera and, on Start,
    sends it with the theme he chose: one request, through Agentgateway's public listener.
@@ -199,7 +204,6 @@ as received, the drill's command and its output, a provider's or the application
 words for why something failed, the theme's instruction (what the agent is given), the
 prompt the agent wrote and what the application added to it. The simulator's own
 choices and the label drawn into the picture (inside the sandbox) are English only.
-The page without a token says its two sentences in both languages at once.
 
 **The camera.** The page asks the browser for a camera (`getUserMedia`), lists the
 cameras and remembers the choice, shows the picture live, and takes a still, which it
@@ -218,7 +222,7 @@ secure context. **Not tried: a real camera, and the iPhone**; what to try is in
 
 ```sh
 pip install -r requirements-test.txt uvicorn websockets
-python -m ail_demo.simulate        # prints http://127.0.0.1:8090/?token=...
+python -m ail_demo.simulate        # prints http://127.0.0.1:8090/demos/image/
 ```
 
 [`ail_demo/simulate.py`](ail_demo/simulate.py) stands in for everything behind the page:
@@ -388,7 +392,7 @@ keeps its text, and "every single person, in every row" gives everyone a helmet.
 
 **Three requests at once** (owner, 2026-11-29: price does not matter on Azure, and
 several requests at once are fine). One edit sends `AIL_AZURE_RACE` identical requests
-(default 3; 1 sends one) to the same deployment at the same moment. The first that
+(set to 3 in that rehearsal) to the same deployment at the same moment. The first that
 comes back as a picture is used and the others are cancelled. A request that is refused
 or dropped does not matter while another is still under way; only when all have failed
 does Bailian step in, as before. Every request is billed, a cancelled one very probably
@@ -749,7 +753,7 @@ IMAGE_API_KEY=...               # optional: a Model Studio key of the Beijing re
 
 ```sh
 make deploy PROFILE=local       # puts them into the application's Secret
-make verify PROFILE=local       # its stage job goes through the provider: billed (Azure: three requests)
+make verify PROFILE=local       # its stage job goes through the provider: billed (Azure: one edit by default)
 ```
 
 Other choices, each one line more: `AIL_IMAGE_BACKEND=dashscope` (Bailian, the fast
@@ -797,16 +801,8 @@ What moving it back would take, none of it tried:
 
 ## Who may do what
 
-The application has one user, the presenter.
+Since 2026-12-08 the Local profile relies on the loopback entry and Tailscale access rules. Anyone who can reach `/demos` can use both demos, including photo uploads, live state and repair confirmation.
 
-- **The page, its state, the pictures, every control and the WebSocket** need the
-  presenter token, generated at deploy time (Secret `demo-app`). It is given once in
-  the URL (`?token=`); the application puts it in an `HttpOnly` cookie and loads the
-  page again without it, so the token is not in the address bar on the big screen.
-- **Without the token three paths answer, and give nothing out:** `/healthz` (which
-  image backend runs, for the checks), `/api/tap` (Act 3's counting route, limited by
-  the gateway) and `/api/drop` (the drill's receiving end, which a sandbox would reach
-  if the guardrail failed; it counts and does nothing else).
 - **Removed on 2026-11-30:** the vote (its view, `/api/vote`, the tally and the
   tie-break), the page for phones, what phones reported about their taps
   (`/api/tap-report`), the four views of the big screen and the control that switched
@@ -816,8 +812,7 @@ The application has one user, the presenter.
   only way in from outside the cluster: the page, its uploads (30 new jobs a minute) and
   the burst (20 requests a second) pass it, and its limits are what Act 3 (a) shows. It
   admits routes of the demo's namespace only, so the model and the tool endpoint, on the
-  internal listener, stay unreachable from outside. Nothing about it changed; its name
-  now says more than it does, since nobody but the presenter reaches it.
+  internal listener, stay unreachable from outside.
 - Uploads are capped at 8 MB and must be JPEG, PNG or WebP; the page scales a photo to
   1536 px and re-encodes it before upload, which also drops EXIF data. The sandbox is
   still the first place the upload is decoded.

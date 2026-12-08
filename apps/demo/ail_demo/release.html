@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="rollout.title">Kubernetes rollout troubleshooting · Agentic Infra Lab</title>
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/demos/assets/lab.css">
+<link rel="stylesheet" href="/static/topology.css">
+<script type="module" src="/demos/assets/release.js"></script>
+</head>
+<body>
+<header class="mast">
+  <div class="wrap">
+    <a class="wordmark" href="/">Agentic Infra Lab</a>
+    <button type="button" class="locale-switch" id="lang" data-i18n-aria="lang.switch"><span lang="en" data-lang="en">EN</span> / <span lang="zh" data-lang="zh">中文</span></button>
+    <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false" aria-label="Dark mode" data-i18n-title="theme.dark_mode" data-i18n-aria="theme.dark_mode"></button>
+    <a class="repo-link" href="https://github.com/rootsongjc/agentic-infra-lab" target="_blank" rel="noopener noreferrer">
+      <img src="/static/vendor/github-mark.svg" width="22" height="22" alt="GitHub">
+    </a>
+  </div>
+</header>
+<main class="wrap release-layout">
+  <section class="intro demo-intro">
+    <div>
+      <h1><a class="demo-title-link" href="/" data-i18n="rollout.name" data-i18n-title="rollout.back">Kubernetes rollout troubleshooting</a></h1>
+      <p id="release-intro" data-i18n="rollout.intro">Check the checkout rollout. Inject a readiness fault to rehearse diagnosis and repair.</p>
+      <p id="release-preview" data-i18n="rollout.preview" hidden>Read-only preview. Connect to the lab cluster to run the drill.</p>
+    </div>
+    <div class="demo-tools">
+      <button type="button" class="quiet" id="topology-open" aria-haspopup="dialog" data-i18n="topology.open">Call topology</button>
+    </div>
+  </section>
+  <div class="release-grid">
+    <section class="panel task-panel" id="release-task" aria-labelledby="task-title">
+      <h2 id="task-title" data-i18n="rollout.start">Diagnosis</h2>
+      <div class="actions">
+        <button class="primary" id="diagnose" disabled><span data-i18n="rollout.diagnose">Diagnose rollout</span></button>
+        <button class="quiet reset" id="reset" disabled><span data-i18n="rollout.reset">Inject readiness fault</span></button>
+      </div>
+      <details class="question-settings">
+        <summary id="question-label" data-i18n="rollout.ask">Agent question</summary>
+        <textarea id="question" aria-labelledby="question-label" rows="3" maxlength="400" data-i18n-default="rollout.question">Is the checkout rollout ready? If it isn't, identify the cause and suggest a fix.</textarea>
+      </details>
+    </section>
+    <section class="panel result-panel" aria-labelledby="status">
+      <div id="state-line" class="state-line" data-tone="neutral">
+        <span class="state-dot" aria-hidden="true"></span>
+        <h2 id="status" role="status">Waiting for diagnosis</h2>
+      </div>
+      <dl id="release-facts" class="facts" hidden>
+        <div><dt data-i18n="rollout.replicas">Ready replicas</dt><dd id="replicas">—</dd></div>
+        <div><dt data-i18n="rollout.probe_port">Readiness probe port</dt><dd id="probe">—</dd></div>
+        <div><dt data-i18n="rollout.endpoints">Ready endpoints</dt><dd id="endpoints">—</dd></div>
+      </dl>
+      <p id="error" class="error" aria-live="polite" hidden></p>
+      <div id="summary" class="summary" hidden></div>
+      <div id="proposal" class="proposal" hidden>
+        <h3 data-i18n="rollout.fix">Proposed fix</h3>
+        <p><span data-i18n="rollout.probe_port">Readiness probe port</span> <code id="change"></code></p>
+        <button id="repair" class="primary" disabled><span data-i18n="rollout.repair">Approve fix</span> <span aria-hidden="true">→</span></button>
+      </div>
+      <p id="service-check" class="service-check" hidden></p>
+      <div id="trace-line" class="trace-line" hidden>
+        <a id="trace" target="_blank" rel="noreferrer"><span data-i18n="rollout.trace">View trace in Jaeger</span> ↗</a>
+        <code id="trace-id"></code>
+      </div>
+    </section>
+    <section class="call-panel" aria-labelledby="call-title">
+      <header class="call-head">
+        <h2 id="call-title" data-i18n="rollout.call_chain">Execution trace</h2>
+        <span id="call-count" class="call-count"></span>
+      </header>
+      <ol class="phase-strip" id="release-phases" aria-label="Workflow" data-i18n-aria="rollout.workflow" hidden>
+        <li data-phase="diagnose"><b data-i18n="rollout.phase_agent">Agent</b><small>DeepSeek Harness</small></li>
+        <li data-phase="snapshot"><b data-i18n="rollout.phase_evidence">Evidence</b><small>Kubernetes API</small></li>
+        <li data-phase="sandbox"><b data-i18n="rollout.phase_sandbox">Sandbox</b><small>OpenSandbox / gVisor</small></li>
+        <li data-phase="patch"><b data-i18n="rollout.phase_repair">Repair</b><small>release-writer</small></li>
+      </ol>
+      <p id="trace-empty" data-i18n="rollout.trace_empty">Start a diagnosis to follow the model requests, Kubernetes tool calls and sandbox checks.</p>
+      <ol id="call-list" class="call-list"></ol>
+    </section>
+  </div>
+  <details class="panel evidence" id="release-evidence" hidden>
+    <summary data-i18n="rollout.evidence">Cluster evidence and sandbox checks</summary>
+    <p id="sandbox-line" hidden><span data-i18n="rollout.sandbox">Sandbox</span> <code id="sandbox"></code></p>
+    <pre id="evidence"></pre>
+  </details>
+</main>
+<dialog id="topology" aria-labelledby="topology-title">
+  <header class="topology-head">
+    <div>
+      <h2 id="topology-title" data-i18n="topology.open">Call topology</h2>
+      <p class="topology-scope"></p>
+    </div>
+    <form method="dialog"><button class="topology-close" type="submit" data-i18n-aria="topology.close" autofocus>×</button></form>
+  </header>
+  <div class="topology-legend"></div>
+  <div class="topology-layout">
+    <section class="topology-scroll" tabindex="0" data-i18n-aria="topology.open"></section>
+    <aside class="topology-detail" data-i18n-aria="topology.details"></aside>
+  </div>
+</dialog>
+</body>
+</html>

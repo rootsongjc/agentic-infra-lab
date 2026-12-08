@@ -1,6 +1,6 @@
 ---
 title: 运行 Local 方案
-source_hash: 585cc84bf833cefa
+source_hash: a7fc29ee1e6bcf66
 ---
 
 本页说明如何在装有 OrbStack 的 Mac 上把 Local 方案拉起来和拆掉，各个目标做了什么，以及实际运行时观察到了什么。设计和内存预算在 [`deployment-options.md`](deployment-options.md)；本页是操作手册。
@@ -64,22 +64,83 @@ K3s 启动时不带 `HTTP_PROXY`/`HTTPS_PROXY`：带上它就起不来（`compat
 
 三项出口（egress）检查，就是 [`demo.md`](demo.md) 第 10 节要求 `make verify` 运行的那三项。无法适用的检查会报 SKIP 并说明原因，绝不会报 PASS。
 
+## 在 Mac 上访问 K3s
+
+在仓库根目录执行以下命令。每个要操作实验集群的终端都先设置 `KUBECONFIG`。这些命令直接在 Mac 上运行，无需 `sudo`。如果 PATH 里找不到 `kubectl`，可使用 `.out/bin/` 中仓库下载的固定版本。
+
+```sh
+export KUBECONFIG="$PWD/.out/local/kubeconfig"
+kubectl get nodes -o wide
+kubectl get pods -A
+kubectl get gateways,httproutes -A
+kubectl get events -A --sort-by=.lastTimestamp
+```
+
+如果想在任何目录下使用 `k-ail`，把以下别名加到 `~/.zshrc`，并将 `/path/to/agentic-infra-lab` 换成仓库的绝对路径。代理例外只对这个别名生效，访问实验集群 API 的请求会直连 OrbStack。
+
+```sh
+alias k-ail='NO_PROXY="${NO_PROXY:+$NO_PROXY,}ail-local.orb.local" kubectl --kubeconfig="/path/to/agentic-infra-lab/.out/local/kubeconfig"'
+```
+
+执行 `source ~/.zshrc`，再运行 `k-ail get nodes` 验证。下面演示命令里的 `kubectl` 也可以换成 `k-ail`。
+
+### 进入 OrbStack 虚拟机
+
+查看 K3s 服务日志等节点信息时，在 Mac 上执行：
+
+```sh
+orbctl list
+orb -m ail-local
+```
+
+进入虚拟机后执行：
+
+```sh
+sudo k3s kubectl get nodes
+sudo systemctl status k3s --no-pager
+sudo journalctl -u k3s -n 100 -f
+```
+
+按 Ctrl+C 停止跟踪日志，输入 `exit` 回到 macOS。
+
 ## 演示应用
 
 `make deploy` 用 Mac 上的 Docker 引擎从 [`apps/demo`](../apps/demo/) 构建镜像，导入虚拟机的 containerd，再用这个镜像部署演示应用和 OpenSandbox MCP server。不会推送到任何镜像仓库。一个任务做了什么，见 [`apps/demo/README.md`](../apps/demo/README.md)。
 
-想在 Mac 本机上试一下，把网关的公开监听器转发到 localhost：
+在仓库根目录运行 `make demo PROFILE=local`，保持终端开启。这个命令检查本地部署，把网关转发到 localhost，并打印目录地址。默认目录页是 `http://127.0.0.1:8088/`，照片编辑入口是 `/demos/image/`，Kubernetes 发布故障排查入口是 `/demos/release/`。按 Ctrl+C 关闭入口。远程彩排见[演示操作手册](runbook.md)。页头的深色模式按钮会记住你的选择，目录和两个演示共用这个设置。
+
+从 2026-12-08 起，两个演示的页面上方都有**调用拓扑**入口。点选节点可查看命名空间、后端工作负载和关联调用。虚线表示配置中的路径，其他线型和颜色标出本次运行中已发起的调用、观测到的调用及失败。发布演示会根据诊断结果或 EndpointSlice 证据显示 checkout Pod 名称及就绪状态。启用 Jaeger 后，图上还可以标出 Agentgateway 记录到的模型调用。这张图覆盖 Local 方案里的两个演示，使用演示已有的运行证据。
+
+### 照片编辑
+
+2026-12-08 更新的照片工作区沿用演示目录和 jimmysong.io 的字体和品牌蓝。在操作区按 **P** 导入照片，选好主题后按 **Enter** 提交，旁边可以对比原图和结果。在**护栏演练**中可以演示限流或检查沙箱出口，快捷键分别是 **B** 和 **D**。在**任务进度**下展开**时间线**，或按 **T** 打开大图。**更多**菜单里可以查看运行状态，模拟模式下也可以调整播放设置。提交任务前，可以分别在两个终端观察沙箱和应用日志。
 
 ```sh
-export KUBECONFIG=.out/local/kubeconfig
-kubectl -n inference port-forward svc/inference-gateway 18088:8080
-kubectl -n demo get secret demo-app -o jsonpath='{.data.presenter-token}' | base64 -d
-# the presenter's page: http://127.0.0.1:18088/?token=<token>
+kubectl -n opensandbox get pods -w
+kubectl -n demo logs deploy/demo-app --tail=100 -f
 ```
 
-`make demo PROFILE=local` 先做一次健康检查，再做同样的事，并打印这个 URL。它不会触及 Mac 之外的任何东西：这里没有任何步骤会设置公开入口。从别处主持演示的做法在 `runbook.md` 里。
+在另一个终端运行 `hack/preshow.sh http://127.0.0.1:8088` 做演示前检查。加上 `--job` 会用生成的测试图跑一单。`make verify PROFILE=local` 也会提交一个测试任务。如果配置了图像服务商，这两种方式都可能产生费用。
 
-`make verify` 还会用一张生成的测试卡跑一个舞台任务，并报告结果，包括图像后端是不是桩。
+### Kubernetes 发布故障排查
+
+部署 Local 基础栈后，在仓库根目录运行 `hack/local/release-demo.sh deploy` 安装这个可选演示。打开页面，点击**引入就绪探针故障**，启动诊断，审阅就绪探针的修改，再确认修复。恢复后，检查 1/1 就绪副本、EndpointSlice 有就绪端点，以及 Service 返回 HTTP 200。通过照片模拟器打开发布页时，只能查看拓扑预览。
+
+```sh
+kubectl -n release-demo get pods -l app=release-checkout -w
+kubectl -n release-demo describe pods -l app=release-checkout
+kubectl -n release-demo get endpointslice -l kubernetes.io/service-name=checkout -o yaml
+kubectl -n demo logs deploy/release-console --tail=100 -f
+```
+
+### 查看链路和指标
+
+在独立终端中分别运行下面的端口转发命令。如果部署时开启了 `TRACING=on`，可在 `http://127.0.0.1:16686` 打开 Jaeger。Grafana 在 `http://127.0.0.1:3000`，可以打开 **Release drill** 仪表板。
+
+```sh
+kubectl -n tracing port-forward svc/jaeger 16686:16686
+kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
+```
 
 ## 还没有的部分
 

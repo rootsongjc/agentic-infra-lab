@@ -339,7 +339,7 @@ def build(settings: Settings):
 
     async def configure(request: Request) -> JSONResponse:
         offered = request.cookies.get("ail_presenter") or ""
-        if not hmac.compare_digest(offered.encode(), settings.presenter_token.encode()):
+        if settings.presenter_token and not hmac.compare_digest(offered.encode(), settings.presenter_token.encode()):
             return JSONResponse({"error": "presenter only"}, status_code=403)
         body, sim = await request.json(), state.simulation
         if body.get("scenario") in SCENARIOS:
@@ -366,8 +366,8 @@ async def serve(port: int) -> None:
     app, _, worker = build(settings)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     logging.getLogger("ail.sim").info(
-        "SIMULATION, nothing real runs. Open: http://127.0.0.1:%d/?token=%s\n(photos go to %s, deleted when this stops)",
-        port, settings.presenter_token, data)
+        "SIMULATION, nothing real runs. Open: http://127.0.0.1:%d/demos/image/%s\n(photos go to %s, deleted when this stops)",
+        port, f"?token={settings.presenter_token}" if settings.presenter_token else "", data)
     try:
         await asyncio.gather(worker.run_forever(), server.serve())
     finally:

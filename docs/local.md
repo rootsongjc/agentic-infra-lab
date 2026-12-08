@@ -78,6 +78,45 @@ default. The ones that matter:
 The three egress checks are the ones [`demo.md`](demo.md), section 10, asks `make verify`
 to run. A check that cannot apply is reported as SKIP with the reason, never as PASS.
 
+## Access K3s from macOS
+
+From the repository root, point kubectl at the lab's kubeconfig in each terminal where you use the cluster. These commands run on the Mac without sudo. If kubectl is missing from PATH, use the pinned executable in `.out/bin/`.
+
+```sh
+export KUBECONFIG="$PWD/.out/local/kubeconfig"
+kubectl get nodes -o wide
+kubectl get pods -A
+kubectl get gateways,httproutes -A
+kubectl get events -A --sort-by=.lastTimestamp
+```
+
+To use `k-ail` from any directory, add this alias to `~/.zshrc` and replace `/path/to/agentic-infra-lab` with the absolute path to your checkout. The proxy exception is scoped to this alias so requests to the lab API go directly to OrbStack.
+
+```sh
+alias k-ail='NO_PROXY="${NO_PROXY:+$NO_PROXY,}ail-local.orb.local" kubectl --kubeconfig="/path/to/agentic-infra-lab/.out/local/kubeconfig"'
+```
+
+Run `source ~/.zshrc`, then `k-ail get nodes`. You can use `k-ail` in place of `kubectl` below.
+
+### Enter the OrbStack VM
+
+Use the VM for node-level checks. From macOS:
+
+```sh
+orbctl list
+orb -m ail-local
+```
+
+Inside the VM:
+
+```sh
+sudo k3s kubectl get nodes
+sudo systemctl status k3s --no-pager
+sudo journalctl -u k3s -n 100 -f
+```
+
+Press Ctrl+C to stop following the log, then use `exit` to return to macOS.
+
 ## The demo application
 
 `make deploy` builds the image from [`apps/demo`](../apps/demo/) with the Docker engine
@@ -85,21 +124,46 @@ on the Mac, imports it into the machine's containerd and deploys the application
 OpenSandbox MCP server from it. Nothing is pushed to a registry.
 [`apps/demo/README.md`](../apps/demo/README.md) describes what a job does.
 
-To try it on the Mac itself, forward the gateway's public listener to localhost:
+From the repository root, run `make demo PROFILE=local` and leave the terminal open. The command checks the stack, forwards the gateway to localhost and prints the catalog URL. The catalog is at `http://127.0.0.1:8088/` by default, with photo editing at `/demos/image/` and rollout troubleshooting at `/demos/release/`. Press Ctrl+C to close the entry. For remote rehearsal, see the [runbook](runbook.md). The dark-mode button in the header saves your choice across the catalog and both demos.
+
+Since 2026-12-08, both demos have a **Call topology** entry near the top of the page. Select a node
+to see its namespace, backing workload and connections. Dashed arrows show
+configured paths. The other styles mark attempts, observed calls and failures
+from the current run. The release graph shows checkout Pod names and readiness
+when the diagnosis or EndpointSlice evidence includes them. With Jaeger enabled,
+the graph can also mark the model calls recorded by Agentgateway. This view
+covers the two demos on Local and uses their own evidence.
+
+### Photo editing
+
+The 2026-12-08 layout uses the same typography and blue accent as the demo catalog and jimmysong.io. Import a photo with **P**, select a theme and press **Enter** in the task panel. Compare the result with the original beside it. Open **Guardrail drills** for rate limiting and sandbox egress. The **B** and **D** shortcuts also run their respective drills. Open **Timeline** under **Run progress**, or press **T** to open the full view. The **More** menu contains runtime status and, in simulation, playback settings. Start the sandbox watch before submitting the job. Run the watch and the log command in separate terminals.
 
 ```sh
-export KUBECONFIG=.out/local/kubeconfig
-kubectl -n inference port-forward svc/inference-gateway 18088:8080
-kubectl -n demo get secret demo-app -o jsonpath='{.data.presenter-token}' | base64 -d
-# the presenter's page: http://127.0.0.1:18088/?token=<token>
+kubectl -n opensandbox get pods -w
+kubectl -n demo logs deploy/demo-app --tail=100 -f
 ```
 
-`make demo PROFILE=local` does the same after a health check and prints the URL. It
-reaches nothing beyond the Mac: a public entry is not set up by anything here. Running
-the show from elsewhere is in [`runbook.md`](runbook.md).
+Check the entry from another terminal with `hack/preshow.sh http://127.0.0.1:8088`. Add `--job` to submit a generated test card. `make verify PROFILE=local` also submits a test job. Both can incur charges when an image provider is configured.
 
-`make verify` also runs one stage job with a generated test card and reports how it
-went, including whether the image backend was the stub.
+### Kubernetes rollout troubleshooting
+
+After deploying the Local stack, run `hack/local/release-demo.sh deploy` from the repository root to install the optional demo. In the release page, select **Inject readiness fault**, start diagnosis, review the readiness probe change and confirm the repair. Check for 1/1 ready replicas, a ready EndpointSlice and HTTP 200 from the Service. When the photo simulator serves the release page, the page offers a read-only topology preview.
+
+```sh
+kubectl -n release-demo get pods -l app=release-checkout -w
+kubectl -n release-demo describe pods -l app=release-checkout
+kubectl -n release-demo get endpointslice -l kubernetes.io/service-name=checkout -o yaml
+kubectl -n demo logs deploy/release-console --tail=100 -f
+```
+
+### Traces and metrics
+
+Run these in separate terminals. Jaeger is at `http://127.0.0.1:16686` when the stack was deployed with `TRACING=on`. Grafana at `http://127.0.0.1:3000` includes the **Release drill** dashboard.
+
+```sh
+kubectl -n tracing port-forward svc/jaeger 16686:16686
+kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
+```
 
 ## What is not there yet
 

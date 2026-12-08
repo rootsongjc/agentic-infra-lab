@@ -399,9 +399,8 @@ class Worker:
         if job is None:
             return {"ok": False, "error": "no job is running" if not running
                     else "several jobs are running: call again with the job_id from your instructions"}
-        if job.edit_task and (not job.edit_task.done() or job.edited):
-            return {"ok": True, "status": "the edit was started already",
-                    "next": NEXT_FINISH}
+        if (previous := self._existing_edit(job)) is not None:
+            return previous
         if prompt.strip().lower().startswith(("the instruction you were given", "one english sentence")):
             # The small model sometimes passes on the description of the parameter instead of a prompt.
             return {"ok": False, "error": "that is the description of the prompt, not a prompt",
@@ -411,6 +410,9 @@ class Worker:
         if source is None:
             return {"ok": False, "error": "the photo has not been checked yet",
                     "next": "first run in the sandbox: normalize"}
+        # The image bytes may have been read by two overlapping tool calls. Only the first starts the edit.
+        if (previous := self._existing_edit(job)) is not None:
+            return previous
         job.normalized = True
         # The normalised photo is kept, to be shown beside the result.
         images = self.settings.data_dir / "images"
@@ -430,6 +432,15 @@ class Worker:
         self.state.publish()
         return {"ok": True, "status": "editing started, NOT finished yet",
                 "next": NEXT_FINISH}
+
+    def _existing_edit(self, job: Job) -> dict | None:
+        if job.edit_task is None:
+            return None
+        if not job.edit_task.done() or job.edited:
+            return {"ok": True, "status": "the edit was started already", "next": NEXT_FINISH}
+        if self.backend.name == "azure" and self.settings.azure_race == 1:
+            return {"ok": False, "error": job.edit_error or "the edit failed", "next": NEXT_FINISH}
+        return None
 
     async def _edit(self, job: Job, box: JobSandbox, source: bytes, prompt: str) -> None:
         started, started_ns = time.monotonic(), telemetry.now_ns()

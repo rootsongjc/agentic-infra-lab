@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="hub.title">Demo library · Agentic Infra Lab</title>
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/demos/assets/lab.css">
+<script type="module" src="/demos/assets/lab.js"></script>
+</head>
+<body>
+<header class="mast">
+  <div class="wrap">
+    <a class="wordmark" href="/">Agentic Infra Lab</a>
+    <button type="button" class="locale-switch" id="lang" data-i18n-aria="lang.switch"><span lang="en" data-lang="en">EN</span> / <span lang="zh" data-lang="zh">中文</span></button>
+    <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false" aria-label="Dark mode" data-i18n-title="theme.dark_mode" data-i18n-aria="theme.dark_mode"></button>
+    <a class="repo-link" href="https://github.com/rootsongjc/agentic-infra-lab" target="_blank" rel="noopener noreferrer">
+      <img src="/static/vendor/github-mark.svg" width="22" height="22" alt="GitHub">
+    </a>
+  </div>
+</header>
+<main class="wrap">
+  <section class="intro">
+    <h1 data-i18n="hub.choose">Choose a demo</h1>
+    <p data-i18n="hub.intro">Follow the agent’s calls and results in the topology and timeline.</p>
+  </section>
+  <div class="demo-grid">
+    <article class="demo-card">
+      <div class="card-visual photo-visual"><img src="/static/testcard.jpg" data-i18n-alt="hub.alt" alt="Sample group portrait for the image demo" width="1008" height="672"></div>
+      <div class="card-body">
+        <h2 data-i18n="hub.photo">Image generation</h2>
+        <p data-i18n="hub.photo_desc">Upload a photo, choose a theme and follow the agent as it calls tools and returns the finished image.</p>
+        <a class="primary" href="/demos/image/"><span data-i18n="hub.photo_open">Edit a photo</span> <span aria-hidden="true">→</span></a>
+      </div>
+    </article>
+    <article class="demo-card">
+      <div class="card-visual release-visual" aria-hidden="true">
+        <div class="mini-terminal">
+          <div class="mini-heading">Deployment / checkout</div>
+          <div><span data-i18n="rollout.replicas">Ready replicas</span><strong>0 / 1 → 1 / 1</strong></div>
+          <div><span data-i18n="hub.probe">Readiness probe</span><code>8081 → 8080</code></div>
+          <div><span data-i18n="hub.check">Service check</span><strong>HTTP 200</strong></div>
+        </div>
+      </div>
+      <div class="card-body">
+        <h2 data-i18n="rollout.name">Kubernetes rollout troubleshooting</h2>
+        <p data-i18n="hub.release_desc">Ask a local model to investigate a real K3s readiness failure. Review the evidence, approve a fix and verify recovery.</p>
+        <a class="primary" href="/demos/release/"><span data-i18n="hub.release_open">Investigate a rollout</span> <span aria-hidden="true">→</span></a>
+      </div>
+    </article>
+  </div>
+</main>
+</body>
+</html>

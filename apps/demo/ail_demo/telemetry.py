@@ -75,12 +75,12 @@ class Telemetry:
             row["start"] -= origin
         return sorted(rows, key=lambda r: (r["start"], -r["ms"]))
 
-    async def export(self, trace_id: str, spans: list[dict]) -> None:
+    async def export(self, trace_id: str, spans: list[dict], *, service_name: str = "demo-app") -> None:
         """Send the application's own spans to Jaeger (OTLP over HTTP, JSON). Best effort."""
         if not self.settings.otlp_url:
             return
         body = {"resourceSpans": [{
-            "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "demo-app"}}]},
+            "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": service_name}}]},
             "scopeSpans": [{"scope": {"name": "ail_demo"}, "spans": [{
                 "traceId": trace_id, "spanId": s["id"], **({"parentSpanId": s["parent"]} if s.get("parent") else {}),
                 "name": s["name"], "kind": 1, "startTimeUnixNano": str(s["start_ns"]), "endTimeUnixNano": str(s["end_ns"]),

@@ -1,6 +1,6 @@
 ---
 title: 动手试一试
-source_hash: e27115e15c692971
+source_hash: 3530e7d9dbc3d6ea
 ---
 
 Local 方案可以在一台 Mac 上把整套栈拉起来，不花云上费用，用完再删掉。仓库目前还没有公开，下面是拿到代码之后的步骤。
@@ -60,9 +60,9 @@ make destroy   PROFILE=local   # stop the model server, delete the machine
 make demo PROFILE=local
 ```
 
-它先检查整套栈，再把网关转发到 localhost，然后打印一个地址：主持人的页面，投到大屏上的也是它。在这台 Mac 上，页面可以直接用 Mac 的摄像头；从文件选一张照片则在哪里都可以。它不会访问这台 Mac 之外的任何地方。
+它先检查本地部署，再把网关转发到 localhost，并打印演示目录的地址。可以从目录打开照片编辑或 Kubernetes 发布故障排查。照片演示支持 Mac 的摄像头和从文件导入照片。
 
-<!-- source: docs/local.md "`make demo PROFILE=local` does the same after a health check and prints the URL." -->
+<!-- source: docs/local.md "The command checks the stack, forwards the gateway to localhost and prints the catalog URL." -->
 
 ## 图像这一步
 

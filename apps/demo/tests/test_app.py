@@ -42,7 +42,7 @@ def test_everything_needs_the_token_and_the_token_leaves_the_address(tmp_path):
     job = state.submit("x", None, b"p")
     (tmp_path / "images").mkdir()
     (tmp_path / "images" / f"{job.id}.jpg").write_bytes(jpeg())
-    assert client.get("/").status_code == 403 and "secret-token" not in client.get("/").text
+    assert client.get("/demos/image/").status_code == 403 and "secret-token" not in client.get("/demos/image/").text
     for path in ("/api/state", f"/api/jobs/{job.id}", f"/api/images/{job.id}.jpg", "/api/guardrails", "/api/preflight",
                  f"/api/trace/{job.trace_id}", "/screen"):
         assert client.get(path).status_code == 403, path
@@ -65,13 +65,86 @@ def test_everything_needs_the_token_and_the_token_leaves_the_address(tmp_path):
     first = client.get("/?token=secret-token")
     assert first.status_code == 303 and first.headers["location"] == "/" and "ail_presenter=secret-token" in first.headers["set-cookie"]
     assert "httponly" in first.headers["set-cookie"].lower()
-    page = client.get("/")
+    page = client.get("/demos/image/")
     assert page.status_code == 200 and "secret-token" not in page.text
     assert "default-src 'self'" in page.headers["content-security-policy"] and page.headers["cache-control"] == "no-store"
-    assert client.get("/screen").headers["location"] == "/"          # the old address of the big screen
+    assert client.get("/screen").headers["location"] == "/demos/image/"          # the old address of the big screen
     assert client.get("/api/state").json()["job"]["id"] == job.id
     with client.websocket_connect("/ws") as socket:
         assert socket.receive_json()["job"]["id"] == job.id
+
+
+def test_private_entry_works_without_presenter_credentials(tmp_path, monkeypatch):
+    monkeypatch.delenv("AIL_PRESENTER_TOKEN", raising=False)
+    conf = dataclasses.replace(Settings(), data_dir=tmp_path)
+    with TestClient(web.build(conf, State(conf))) as client:
+        for path in ("/demos", "/", "/demos/image/", "/demos/release/", "/api/state"):
+            assert client.get(path).status_code == 200
+        assert client.get("/demos?token=old", follow_redirects=False).headers["location"] == "/"
+        assert not client.cookies
+        assert client.post("/api/jobs").status_code == 400  # Reaches normal input validation.
+        with client.websocket_connect("/ws") as socket:
+            assert "job" in socket.receive_json()
+        assert client.post("/api/jobs", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+
+
+def test_photo_simulation_serves_release_as_a_read_only_preview(tmp_path):
+    conf = dataclasses.replace(Settings(), data_dir=tmp_path, presenter_token="")
+    state = State(conf)
+    state.simulation = {}
+    with TestClient(web.build(conf, state)) as client:
+        assert "<body data-release-preview>" in client.get("/demos/release/").text
+        assert client.get("/demos/release/state").json() == {"state": "idle"}
+        for action in ("diagnose", "reset", "repair"):
+            response = client.post(f"/demos/release/actions/{action}", headers={"X-Release-Console": "1"}, json={})
+            assert response.status_code == 503
+            assert response.json()["code"] == "rollout.unavailable"
+
+
+def test_lab_entry_shares_presenter_session_and_limits_proxy(tmp_path, monkeypatch):
+    calls = []
+
+    class ReleaseClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def request(self, method, url, **kwargs):
+            calls.append((method, url, kwargs))
+            return httpx.Response(202, json={"state": "repairing"})
+
+    monkeypatch.setattr(web.httpx, "AsyncClient", ReleaseClient)
+    conf = settings(tmp_path)
+    with TestClient(web.build(conf, State(conf)), follow_redirects=False) as client:
+        catalog = client.get("/")
+        assert catalog.status_code == 200 and "Edit a photo" in catalog.text and "Investigate a rollout" in catalog.text
+        assert "set-cookie" not in catalog.headers and "secret-token" not in catalog.text
+        invalid = client.get("/demos?token=incorrect")
+        assert invalid.status_code == 303 and invalid.headers["location"] == "/" and "set-cookie" not in invalid.headers
+        assert client.get("/demos/image/").status_code == 403
+        assert client.get("/demos/release/").status_code == 403
+        assert client.get("/demos/release/state").status_code == 403
+        assert client.post("/demos/release/actions/repair", json={}).status_code == 403
+        begin = client.get("/demos?token=secret-token")
+        assert begin.status_code == 303 and begin.headers["location"] == "/"
+        assert client.get("/demos").headers["location"] == "/"
+        assert 'href="/demos/release/"' in catalog.text and 'href="/demos/image/"' in catalog.text
+        assert client.get("/demos/release/").status_code == 200
+        assert client.get("/demos/assets/release.js").status_code == 200
+        assert client.get("/demos/assets/config.py").status_code == 404
+        assert client.post("/demos/release/actions/repair", json={}).status_code == 403
+        headers = {"X-Release-Console": "1"}
+        assert client.post("/demos/release/actions/unknown", headers=headers, json={}).status_code == 404
+        assert calls == []
+        approved = client.post("/demos/release/actions/repair", headers=headers, json={"trace": "checked"})
+        assert approved.status_code == 202
+        assert calls == [("POST", web.RELEASE_ORIGIN + "/actions/repair",
+                          {"headers": headers, "json": {"trace": "checked"}})]
 
 
 def test_start_uploads_once_and_caps_hold(tmp_path):
@@ -107,15 +180,27 @@ def test_the_page_loads_nothing_from_elsewhere():
     import re
 
     static = web.STATIC
+    repo = "https://github.com/rootsongjc/agentic-infra-lab"
+    for path in (static / "console.html", web.LAB / "demos.html", web.LAB / "release.html"):
+        header = path.read_text().split("</header>", 1)[0].split("<header", 1)[1]
+        assert f'href="{repo}"' in header
+        assert 'class="wordmark" href="/">Agentic Infra Lab</a>' in header
+        assert 'id="theme-toggle"' in header and 'src="/static/theme.js"' in path.read_text()
+        assert 'src="/static/vendor/github-mark.svg"' in header and 'alt="GitHub"' in header
     assert sorted(p.name for p in static.iterdir()) == [
-        "console.css", "console.html", "console.js", "strings.en.json", "strings.zh.json", "testcard.jpg"]
-    for name in ("console.html", "console.css", "console.js", "strings.en.json", "strings.zh.json"):
+        "console.css", "console.html", "console.js", "favicon.ico", "locale.js", "strings.en.json", "strings.zh.json", "testcard.jpg", "theme.js", "topology-data.mjs", "topology.css", "topology.js", "vendor"]
+    for name in ("console.html", "console.css", "console.js", "locale.js", "strings.en.json", "strings.zh.json",
+                 "theme.js", "topology-data.mjs", "topology.css", "topology.js"):
         text = (static / name).read_text()
+        # An outbound anchor does not fetch a resource while the demo is running.
+        if name == "console.html":
+            text = text.replace(f'<a class="repo-link" href="{repo}"', '<a')
+        text = text.replace("http://www.w3.org/2000/svg", "")
         outside = [u for u in re.findall(r"""(?:https?:)?//[\w.-]+\.[a-z]{2,}[^\s"'`)]*""", text) if "127.0.0.1" not in u]
         assert not outside, (name, outside)
         assert "@import" not in text and "<script>" not in text and " style=" not in text   # the policy allows no inline code
     page = (static / "console.html").read_text()
-    assert set(re.findall(r'(?:src|href)="([^"]+)"', page)) == {"/static/console.css", "/static/console.js", "data:,"}
+    assert set(re.findall(r'(?:src|href)="([^"]+)"', page)) == {"/demos/assets/lab.css", "/static/console.css", "/static/console.js", "/static/theme.js", "/static/topology.css", "/favicon.ico", "/", repo, "/static/vendor/github-mark.svg"}
 
 
 # -- without a key the stub runs, whatever was configured, and says what it is
@@ -425,9 +510,67 @@ def test_azure_sends_the_documented_edit_request_and_reports_a_refusal(tmp_path)
         calls.append(1)
         raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
 
-    with pytest.raises(BackendError, match="no answer from the image provider, twice"):
+    with pytest.raises(BackendError, match="no answer from the image provider"):
         asyncio.run(adapters.AzureBackend(conf, transport=httpx.MockTransport(dropped)).edit(photo, "moon"))
-    assert len(calls) == 2
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("fallback_fails", [False, True])
+def test_default_azure_edit_falls_back_after_one_dropped_request(tmp_path, monkeypatch, fallback_fails):
+    from ail_demo.worker import Worker
+
+    monkeypatch.delenv("AIL_AZURE_RACE", raising=False)
+    monkeypatch.delenv("AIL_IMAGE_FALLBACK", raising=False)
+    conf = settings(tmp_path, image_backend="azure", image_api_key="test-key",
+                    **{key: value for key, value in AZURE.items() if key != "azure_race"})
+    calls = []
+
+    def drop(request):
+        calls.append(("azure", request.method))
+        raise httpx.RemoteProtocolError("connection dropped")
+
+    async def fallback(image, prompt):
+        calls.append(("dashscope", "edit"))
+        if fallback_fails:
+            raise BackendError("fallback failed")
+        return b"edited"
+
+    class Box:
+        def __init__(self):
+            self.files = {"/work/normalized.jpg": jpeg()}
+
+        async def get(self, path):
+            await asyncio.sleep(0)
+            return self.files[path]
+
+        async def put(self, path, data, retries=8):
+            self.files[path] = data
+
+    async def run():
+        backend = make_backend(conf)
+        backend._transport = httpx.MockTransport(drop)
+        monkeypatch.setattr(backend.fallback, "edit", fallback)
+        state = State(conf)
+        worker = Worker.__new__(Worker)
+        worker.backend, worker.state, worker.settings = backend, state, conf
+        worker._send_spans = lambda job: None
+        job = state.submit("moon", "space", jpeg())
+        job.status = "running"
+        box = Box()
+        worker.sandboxes = {job.id: box}
+        await asyncio.gather(worker.edit_image("moon"), worker.edit_image("moon"))
+        await job.edit_task
+        answer = await worker.edit_image("moon")
+        assert job.backend == "dashscope"
+        if fallback_fails:
+            assert answer["ok"] is False and box.files["/work/edit-error.txt"] == b"fallback failed"
+        else:
+            assert job.edited and box.files["/work/edited.jpg"] == b"edited"
+        assert len(job.race_records) == 1
+
+    asyncio.run(run())
+    assert conf.azure_race == 1
+    assert calls == [("azure", "POST"), ("dashscope", "edit")]
 
 
 def test_azure_race_uses_the_first_picture_and_fails_only_when_every_request_has(tmp_path):

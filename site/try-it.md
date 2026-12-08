@@ -65,12 +65,11 @@ Then open the demo on the Mac itself:
 make demo PROFILE=local
 ```
 
-It checks the stack, forwards the gateway to localhost and prints one address: the
-presenter's page, which is also what goes on the big screen. On the Mac itself the page
-can use the Mac's camera; a photo from a file works everywhere. It reaches nothing
-beyond the Mac.
+It checks the stack, forwards the gateway to localhost and prints the demo catalog URL.
+Choose photo editing or Kubernetes rollout troubleshooting from the catalog. The
+photo demo can use the Mac's camera or import a photo from a file.
 
-<!-- source: docs/local.md "`make demo PROFILE=local` does the same after a health check and prints the URL." -->
+<!-- source: docs/local.md "The command checks the stack, forwards the gateway to localhost and prints the catalog URL." -->
 
 ## The image step
 

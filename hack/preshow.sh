@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pre-show health check of the demo, from wherever the presenter is.
-#   AIL_PRESENTER_TOKEN=<token> hack/preshow.sh [<base URL of the demo>] [--job]
+#   hack/preshow.sh [<base URL of the demo>] [--job]
 # The base URL may also come from AIL_DEMO_URL. The show's path is Tailscale only (owner
 # decision, 2026-11-29), so the URL is expected to be this tailnet's (a *.ts.net name or
 # a 100.64.0.0/10 address) or the Mac itself; anything else is reported as a warning.
@@ -9,7 +9,7 @@
 # switch to the recording". With --job it also runs one stage job with a generated test
 # card (about half a minute), which is the only check that exercises the whole path.
 # Run on the Mac that hosts the demo (a 127.0.0.1 URL), it also says what that Mac's
-# `tailscale serve` does with the demo's port (AIL_TAILSCALE_PORT, default 8446), and
+# `tailscale serve` does with the demo's port (AIL_TAILSCALE_PORT, default 443), and
 # warns when that port already serves something else. It reads; it never serves anything.
 # There it also checks the Mac itself (hack/host_check.py): memory on the Mac and in the
 # demo's machine, the cluster's API, other machines and containers in OrbStack. The last
@@ -17,10 +17,9 @@
 set -uo pipefail
 JOB=""; BASE="${AIL_DEMO_URL:-}"
 for arg in "$@"; do case "$arg" in --job) JOB=--job ;; *) BASE="$arg" ;; esac; done
-[ -n "$BASE" ] || { echo "usage: AIL_PRESENTER_TOKEN=... preshow.sh [<base URL>] [--job]   (or set AIL_DEMO_URL)" >&2; exit 2; }
+[ -n "$BASE" ] || { echo "usage: preshow.sh [<base URL>] [--job]   (or set AIL_DEMO_URL)" >&2; exit 2; }
 BASE="${BASE%/}"
-TOKEN="${AIL_PRESENTER_TOKEN:?set AIL_PRESENTER_TOKEN}"
-call() { curl -sS --max-time "${T:-90}" -H "Cookie: ail_presenter=$TOKEN" "$@"; }
+call() { curl -sS --max-time "${T:-90}" "$@"; }
 fail=0; reasons=""
 say() { printf '%-5s %-22s %s\n' "$1" "$2" "$3"; [ "$1" != FAIL ] || { fail=1; reasons="$reasons${reasons:+, }$2"; }; }
 # The verdict, with what failed: "NO-GO: reachable, vm memory".
@@ -60,7 +59,7 @@ HOST
 esac
 # Then: is the demo's Tailscale port free, ours, or someone else's?
 case "$BASE" in http://127.0.0.1:*|http://localhost:*)
-  ts_tool="$(dirname "${BASH_SOURCE[0]}")/tailscale_port.py"; ts_port="${AIL_TAILSCALE_PORT:-8446}"
+  ts_tool="$(dirname "${BASH_SOURCE[0]}")/tailscale_port.py"; ts_port="${AIL_TAILSCALE_PORT:-443}"
   if [ -f "$ts_tool" ] && command -v tailscale >/dev/null 2>&1; then
     ts="$(python3 "$ts_tool" "$ts_port" "http://127.0.0.1:${AIL_ENTRY_PORT:-${BASE##*:}}" 2>/dev/null)" || true
     case "$ts" in
@@ -85,7 +84,7 @@ try:
 except ValueError:
     print(f"FAIL  preflight              not JSON: {sys.argv[1][:120]}"); sys.exit(1)
 if "checks" not in r:
-    print(f"FAIL  preflight              {r.get('error', r)} (is the token right?)"); sys.exit(1)
+    print(f"FAIL  preflight              {r.get('error', r)}"); sys.exit(1)
 bad = False
 for name, c in sorted(r["checks"].items()):
     print(f"{'PASS' if c['ok'] else 'FAIL':5} {name:22} {c['detail']} ({c['ms']} ms)")

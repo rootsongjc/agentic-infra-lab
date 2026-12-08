@@ -16,8 +16,9 @@ const MAX_SIDE = 1536;
 // with the same keys. The application sends messages, not sentences (ail_demo/i18n.py):
 // { k: key, v: values } or { raw: text shown as it is }. The page fills them in at every
 // drawing, so switching the language changes every text at once and touches nothing else.
-const STR = Object.fromEntries(await Promise.all(["en", "zh"].map(async (code) => [code, await (await fetch(`/static/strings.${code}.json`)).json()])));
-let lang = localStorage.getItem("ail-lang") === "zh" ? "zh" : "en";
+import {changes, lang, setLang, tables as STR} from "/static/locale.js";
+import {imageEvidence} from "/static/topology-data.mjs";
+import {mountTopology} from "/static/topology.js";
 const K = (key) => key;                       // marks a key that is kept in a table before it is used
 const M = (k, v) => ({ k, v });               // a message kept for later, so that it follows the language
 function show(value) {
@@ -37,6 +38,7 @@ function t(key, values) {
 const tr = (message) => (message == null ? "" : typeof message === "string" ? message : "raw" in message ? message.raw : t(message.k, message.v));
 // What the application said went wrong: its own sentence for it when the page has one, else its words.
 const reason = (body, status) => (body.code && body.code in STR.en ? M(body.code) : { raw: body.error || `HTTP ${status}` });
+const updateTopology = mountTopology("image", t);
 function applyStatic() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   document.title = t("title");
@@ -46,7 +48,7 @@ function applyStatic() {
   for (const node of document.querySelectorAll("[data-i18n-alt]")) node.alt = t(node.dataset.i18nAlt);
   for (const node of document.querySelectorAll("#lang [data-lang]")) node.classList.toggle("on", node.dataset.lang === lang);
 }
-function setLang(next) { lang = next; localStorage.setItem("ail-lang", next); applyStatic(); render(); }
+changes.addEventListener("change", () => { applyStatic(); render(); });
 
 let server = null;                    // the application's latest state
 const ui = {
@@ -229,7 +231,7 @@ async function burst() {
   if (ui.burst?.running || !server) return;
   const total = 200;
   const run = ui.burst = { running: true, total, passed: 0, rejected: 0, other: 0, answers: [], refusal: null, began: 0, ms: null, before: null, after: null };
-  ui.subject = "burst"; render();
+  ui.subject = "burst"; $("trace-details").open = true; render();
   run.before = await counters();
   run.began = performance.now();
   await Promise.all(Array.from({ length: total }, async () => {
@@ -259,7 +261,7 @@ async function burst() {
 }
 async function drill() {
   if (server?.drill?.status === "running" || ui.drillAsked) return;
-  ui.drillAsked = true; ui.drillError = null; render();
+  ui.drillAsked = true; ui.drillError = null; $("trace-details").open = true; render();
   try {
     const reply = await fetch("/api/control/drill", { method: "POST" });
     if (!reply.ok) ui.drillError = M("start.err.why", { why: reason(await reply.json().catch(() => ({})), reply.status) });
@@ -331,12 +333,16 @@ function render() {
   if (!server) return;
   const job = shownJob();
   const now = job ? elapsed(job) : 0;
+  updateTopology({...imageEvidence(job, traces.job), simulated: Boolean(server.simulation)}, lang);
   renderTop(job, now); renderPipeline(job, now); renderPictures(job, now); renderControls(job); renderGuardrails(); renderTimeline(job);
 }
 
 function badge(node, text, tone) { node.textContent = text; node.className = `badge ${tone}`.trim(); }
 function renderTop(job, now) {
   const { backend, simulation: sim } = server;
+  const mode = $("image-mode");
+  mode.hidden = !sim && backend.mode !== "stub";
+  mode.textContent = sim ? t("presenter.simulation") : mode.hidden ? "" : t("presenter.stub");
   if (sim) badge($("b-backend"), t("badge.sim"), "warn");
   else if (backend.mode === "stub") badge($("b-backend"), t("badge.stub"), "warn");
   else badge($("b-backend"), backend.mode === "reimagine" ? t("badge.image.reimagined", { name: backend.name }) : backend.race > 1 ? t("badge.image.raced", { name: backend.name, n: backend.race }) : t("badge.image", { name: backend.name }), "ok");
@@ -357,12 +363,13 @@ function renderTop(job, now) {
     $("sim-tracing").checked = sim.tracing;
   }
   const dial = $("clock");
-  let text = t("clock.ready"), tone = "";
+  let text = "", tone = "";
   if (ui.uploading) { text = t("clock.uploading"); tone = "running"; }
   else if (job?.status === "queued") { text = t("clock.queued"); tone = "running"; }
   else if (job?.status === "running") { text = seconds(now); tone = "running"; }
   else if (job?.timings.picture != null) { text = seconds(job.timings.picture); tone = "done"; }
   else if (job?.status === "failed") { text = t("clock.failed"); tone = "failed"; }
+  dial.hidden = !text;
   const unit = tone === "done" ? t("clock.unit") : "";
   if (dial.dataset.sign !== text + unit) { dial.dataset.sign = text + unit; dial.replaceChildren(document.createTextNode(text), ...(unit ? [el("small", null, unit)] : [])); }
   dial.className = `clock ${tone}`.trim();
@@ -380,17 +387,19 @@ function renderPipeline(job, now) {
     root.replaceChildren(...steps.map(() => {
       const card = el("article", "step pending");
       const foot = el("div", "foot"); foot.append(el("span", "mark"), el("span", "tag"), el("span", "time"));
-      card.append(el("div", "who"), el("div", "title"), el("div", "text"), el("div", "lanes"), foot);
+      card.append(el("div", "title"), el("div", "text"), el("div", "lanes"), foot);
       return card;
     }));
   }
   steps.forEach((step, n) => {
     const card = root.children[n];
-    const [who, title, text, lanes, foot] = card.children; const [mark, tag, time] = foot.children;
+    const [title, text, lanes, foot] = card.children; const [mark, tag, time] = foot.children;
     const set = (node, value) => { if (node.textContent !== value) node.textContent = value; };
     card.className = `step ${step.state}${step.by === "application" ? " by-application" : ""}`;
     const said = tr(step.text);
-    set(who, tr(step.component)); set(title, tr(step.title)); set(text, said); text.title = said;
+    set(title, tr(step.title)); set(text, said);
+    card.title = [tr(step.component), said].filter(Boolean).join("\n");
+    text.hidden = !["active", "failed", "stopped"].includes(step.state);
     let when = "";
     if (step.state === "active") when = step.page != null ? seconds(step.page) : step.since != null ? seconds(now - step.since) : "";
     else if (step.state === "done") {
@@ -403,6 +412,7 @@ function renderPipeline(job, now) {
     else set(mark, { done: "✓", failed: "✕", stopped: "–" }[step.state] ?? "");
     set(tag, step.count > 1 ? `×${step.count}` : "");
     const requests = step.requests ?? [];
+    lanes.hidden = !requests.length;
     if (lanes.children.length !== requests.length) lanes.replaceChildren(...requests.map(() => { const lane = el("div", "lane"); lane.append(el("span"), el("span", "what"), el("span")); return lane; }));
     requests.forEach((request, i) => {
       const lane = lanes.children[i];
@@ -420,7 +430,7 @@ const CAMERA_HEAD = { starting: K("cam.head.starting"), denied: K("cam.head.deni
 const STAGE = { sandbox: K("stage.sandbox"), agent: K("stage.agent"), collect: K("stage.collect") };
 function renderPictures(job, now) {
   const video = $("video"), photo = $("photo"), empty = $("photo-empty"), camera = ui.camera;
-  let picture = null, caption = t("caption.none");
+  let picture = null, caption = "";
   const liveNow = camera.state === "live" && !ui.photo && !job;
   if (job?.source) { picture = job.source; caption = t("caption.normalised"); }
   else if (ui.photo) {
@@ -454,10 +464,6 @@ function renderPictures(job, now) {
   waiting.className = `placeholder ${tone}`.trim();
   if (waiting.firstChild?.textContent !== head || waiting.lastChild?.textContent !== body) waiting.replaceChildren(el("strong", null, head), document.createTextNode(body));
   $("result-caption").textContent = !job?.image ? "\u00a0" : server.simulation ? t("result.caption.sim") : CAPTION[job.mode] ? t(CAPTION[job.mode]) : "";
-  // The instruction is what the agent is given, and the agent works in English: shown as it is.
-  const theme = server.themes.find((item) => item.id === (job ? job.theme : ui.theme));
-  $("job-title").textContent = job ? `“${job.instruction}”` : theme ? t("next.job", { instruction: theme.instruction }) : "";
-
   const failure = $("failure");
   failure.hidden = job?.status !== "failed";
   if (job?.status === "failed") {
@@ -465,30 +471,20 @@ function renderPictures(job, now) {
     const [stage, ...rest] = job.error.split(": ");
     failure.textContent = t("failure", { stage: STAGE[stage] ? t(STAGE[stage]) : stage, why: rest.join(": ") }); failure.title = failure.textContent;
   }
-  // What went wrong first, then what was unusual, then the rest: the last ones give way when the room is short.
+  // Put failures first, then warnings and other job notes.
   const rank = { bad: 0, warn: 1, info: 2 };
   const notes = [...(job?.notes ?? [])].sort((a, b) => rank[a.tone] - rank[b.tone]);
   const list = $("notes");
   if (list.children.length !== notes.length) list.replaceChildren(...notes.map(() => el("li")));
   notes.forEach((note, n) => { const item = list.children[n], said = tr(note.text); if (item.textContent !== said) { item.textContent = said; item.title = said; } item.className = note.tone; });
   const prompt = $("prompt");
+  $("prompt-details").hidden = !job?.prompt;
   if (job?.prompt) {
     // The prompt is the model's own writing, and what the application added is what the image model was sent: neither is translated.
     const added = job.prompt_added ? t("prompt.added", { added: job.prompt_added }) : "";
     const whole = `${t("prompt.label")}“${job.prompt}”${t("prompt.end")}${added}`;
     if (prompt.title !== whole) { prompt.title = whole; prompt.replaceChildren(el("b", null, t("prompt.label")), document.createTextNode(`“${job.prompt}”${t("prompt.end")}${added}`)); }
   } else if (prompt.title) { prompt.title = ""; prompt.replaceChildren(); }
-  // A note that does not fit whole is left out, last first, and the page says how many are.
-  const said = list.parentElement, more = $("said-more"), items = [...list.children, prompt];
-  for (const node of items) node.classList.remove("cut");
-  more.hidden = true;
-  const shown = () => items.filter((node) => !node.classList.contains("cut"));
-  const over = () => { const last = more.hidden ? shown().filter((node) => node.offsetHeight).pop() : more; return Boolean(last) && last.offsetTop + last.offsetHeight > said.clientHeight + 1; };
-  for (let cut = 0; over() && shown().length;) {
-    const node = shown().pop();
-    node.classList.add("cut");
-    if (node !== prompt) { cut += 1; more.hidden = false; more.textContent = cut > 1 ? t("notes.more.many", { n: cut }) : t("notes.more.one"); }
-  }
 }
 
 function renderControls(job) {
@@ -497,9 +493,11 @@ function renderControls(job) {
   control($("camera"), { label, disabled: working, busy: camera.state === "starting" });
   control($("file"), { label: t("btn.file"), disabled: working });
   const cameras = $("camera-list");
-  cameras.disabled = working || camera.state !== "live";
+  cameras.hidden = camera.state !== "live";
+  cameras.disabled = working || cameras.hidden;
   if (cameras.options.length === 1 && !cameras.options[0].value && cameras.options[0].textContent !== t("cam.list.off")) cameras.options[0].textContent = t("cam.list.off");
-  $("testcard").disabled = working; $("purge").disabled = working;
+  $("testcard").disabled = working;
+  $("purge").disabled = working || !(server.job || server.has_stage_photo || ui.photo);
   $("purge").textContent = Date.now() - ui.purgeArmed < 4000 ? t("link.purge.armed") : t("link.purge");
   $("purge").className = `link${Date.now() - ui.purgeArmed < 4000 ? " armed" : ""}`;
   if (ui.photoError) hint($("photo-hint"), ui.photoError, "bad");
@@ -509,15 +507,16 @@ function renderControls(job) {
   else if (!cameraPossible()) hint($("photo-hint"), M("hint.photo.insecure"), "warn");
   else if (working) hint($("photo-hint"), M("hint.photo.job"), "");
   else if (ui.photo) hint($("photo-hint"), M("hint.photo.again"), "");
-  else hint($("photo-hint"), job ? M("hint.photo.another") : M("hint.photo.idle"), "");
+  else hint($("photo-hint"), job ? M("hint.photo.another") : null, "");
 
   // The themes' names are the page's (theme.<id> in the tables); one the tables do not know keeps its own label.
   const themes = $("themes");
   if (themes.children.length !== server.themes.length || themes.dataset.lang !== lang) {
     themes.dataset.lang = lang;
     themes.replaceChildren(...server.themes.map((theme, n) => {
-      const button = el("button"); button.type = "button"; button.dataset.theme = theme.id; button.title = theme.instruction;
-      button.append(el("kbd", null, String(n + 1)), document.createTextNode(`theme.${theme.id}` in STR.en ? t(`theme.${theme.id}`) : theme.label));
+      const button = el("button", "", `theme.${theme.id}` in STR.en ? t(`theme.${theme.id}`) : theme.label);
+      button.type = "button"; button.dataset.theme = theme.id; button.title = theme.instruction;
+      if (n < 9) button.setAttribute("aria-keyshortcuts", String(n + 1));
       button.onclick = () => chooseTheme(theme.id);
       return button;
     }));
@@ -526,7 +525,7 @@ function renderControls(job) {
   const blocked = startBlock();
   control($("start"), { label: ui.uploading ? t("btn.uploading") : server.busy ? t("btn.running") : t("btn.start"), disabled: Boolean(blocked) && !working, busy: working });
   if (ui.startError) hint($("start-hint"), ui.startError, "bad");
-  else hint($("start-hint"), blocked || M("hint.start.ready"), blocked ? "" : "ok");
+  else hint($("start-hint"), blocked, "");
 }
 function chooseTheme(id) { if (busy()) return; ui.theme = id; localStorage.setItem("ail-theme", id); render(); }
 
@@ -584,6 +583,7 @@ function axisEnd(total, floor) {
   return { end: Math.ceil(want / step) * step, step };
 }
 function renderTimeline(job) {
+  if (!$("trace-details").open) return;
   const subject = ui.subject;
   for (const tab of document.querySelectorAll(".tabs button")) tab.setAttribute("aria-selected", String(tab.dataset.subject === subject));
   const source = $("t-source"), raw = $("t-raw"), rowsNode = $("t-rows"), more = $("t-more");
@@ -692,10 +692,15 @@ setInterval(() => { if (!server) return; const job = shownJob(); if (ui.uploadin
 
 // -- wiring ----------------------------------------------------------------------------------
 function zoom(id) {
+  if (id === "timeline") $("trace-details").open = true;
   for (const panel of ["pictures", "timeline"]) $(panel).classList.toggle("zoom", panel === id && !$(panel).classList.contains("zoom"));
   render();
 }
 function flash(button) { button.classList.add("pressed"); setTimeout(() => button.classList.remove("pressed"), 160); }
+function showGuard(run) {
+  $("guard-controls").showPopover();
+  run();
+}
 $("camera").onclick = cameraButton;
 $("file").onclick = () => { if (!busy()) $("file-input").click(); };
 $("file-input").onchange = (event) => { useFile(event.target.files[0]); event.target.value = ""; };
@@ -704,6 +709,7 @@ $("testcard").onclick = useTestcard; $("purge").onclick = purge;
 $("start").onclick = start; $("burst").onclick = burst; $("drill").onclick = drill;
 $("lang").onclick = () => setLang(lang === "en" ? "zh" : "en");
 $("zoom-pictures").onclick = () => zoom("pictures"); $("zoom-timeline").onclick = () => zoom("timeline");
+$("trace-details").addEventListener("toggle", render);
 for (const tab of document.querySelectorAll(".tabs button")) tab.onclick = () => { ui.subject = tab.dataset.subject; render(); refreshTrace(); };
 navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (ui.camera.state === "live") listCameras(); });
 
@@ -717,16 +723,17 @@ window.addEventListener("drop", (event) => { event.preventDefault(); dragDepth =
 
 const KEYS = {
   c: () => [$("camera"), cameraButton], p: () => [$("file"), () => $("file").click()],
-  b: () => [$("burst"), burst], d: () => [$("drill"), drill],
+  b: () => [$("burst"), () => showGuard(burst)], d: () => [$("drill"), () => showGuard(drill)],
   f: () => [$("zoom-pictures"), () => zoom("pictures")], t: () => [$("zoom-timeline"), () => zoom("timeline")],
   enter: () => [$("start"), start], l: () => [$("lang"), () => setLang(lang === "en" ? "zh" : "en")],
 };
 document.addEventListener("keydown", (event) => {
   // A held key does not repeat an action, and keys typed into a field or with a modifier are not shortcuts.
-  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || ui.locked) return;
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || ui.locked || $("topology").open) return;
   const on = event.target.tagName;
   if (on === "SELECT" || on === "INPUT" || on === "TEXTAREA") return;
   const key = event.key.toLowerCase();
+  if ($("console-more").matches(":popover-open") || ($("guard-controls").matches(":popover-open") && !["b", "d"].includes(key))) return;
   if (key === "escape") { for (const panel of ["pictures", "timeline"]) $(panel).classList.remove("zoom"); return render(); }
   if (key === "enter" && on === "BUTTON") return;      // Enter on a button presses that button
   const theme = server?.themes[Number(key) - 1];

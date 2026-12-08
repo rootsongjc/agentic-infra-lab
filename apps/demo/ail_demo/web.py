@@ -3,14 +3,8 @@
 Port 8080 is what the gateway's public listener routes to. The `edit_image` MCP tool is
 a second application on port 8081, which no public route points at (see main.py).
 
-The application has one user, the presenter. The page, the state, the pictures and every
-control need the presenter token (query parameter once, then a cookie; the page is then
-reloaded without the token, so that it is not in the address bar on the big screen).
-Three paths answer without it, and none of them gives anything out:
-  /healthz    for the checks: which image backend runs;
-  /api/tap    Act 3 (a): counts a request and does nothing else. The gateway limits it;
-  /api/drop   Act 3 (b): the drill's receiving end, which a sandbox would reach if the
-              guardrail failed. It counts and does nothing else.
+Local and Tailscale access use the private network entry directly. Deployments that
+explicitly configure a presenter token exchange it for a cookie on the first visit.
 """
 from __future__ import annotations
 
@@ -18,8 +12,12 @@ import asyncio
 import hmac
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
+import httpx
 from starlette.applications import Starlette
+from starlette.datastructures import Headers
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route, WebSocketRoute
@@ -31,6 +29,8 @@ from .i18n import K, m
 from .state import QueueFull, State
 
 STATIC = Path(__file__).parent / "static"
+LAB = Path(__file__).parent
+RELEASE_ORIGIN = "http://release-console.demo.svc.cluster.local"
 MAGIC = (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"RIFF")  # JPEG, PNG, WebP
 # The page loads nothing from anywhere else, and the browser is told to hold it to that.
 PAGE_HEADERS = {
@@ -38,16 +38,22 @@ PAGE_HEADERS = {
                                "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     "permissions-policy": "camera=(self), microphone=(), geolocation=()",
     "referrer-policy": "no-referrer", "cache-control": "no-store", "x-content-type-options": "nosniff"}
-# Served without the token, so without the page's script: in both languages at once.
-NO_TOKEN = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Agentic Infra Lab demo</title>
-<link rel="stylesheet" href="/static/console.css">
-<body><div class="locked"><div><h1>This page is the presenter's.</h1>
-<p>Open it with the link that <code>make demo PROFILE=local</code> prints: it carries the presenter token.
-There is no audience page.</p>
-<br><h1 lang="zh">这个页面只给主持人用。</h1>
-<p lang="zh">请用 <code>make demo PROFILE=local</code> 打印出来的链接打开，链接里带着主持人 token。没有给观众的页面。</p>
-</div></div></body></html>"""
+NO_TOKEN = """<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="auth.title">Presenter access · Agentic Infra Lab</title>
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/demos/assets/lab.css"><script type="module" src="/demos/assets/lab.js"></script>
+<body><main class="wrap intro"><button type="button" class="locale-switch" id="lang" data-i18n-aria="lang.switch"><span lang="en" data-lang="en">EN</span> / <span lang="zh" data-lang="zh">中文</span></button>
+<h1 data-i18n="auth.heading">Presenter access required</h1>
+<p data-i18n="auth.link">Open the presenter link provided by the operator of this deployment.</p>
+<a href="/" data-i18n="rollout.back">All demos</a>
+</main></body></html>"""
 TOOL_CALLS = ("sandbox_command_run", "image_edit_image")
+
+
+async def favicon(_: Request) -> FileResponse:
+    return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon")
 
 
 def error(status: int, message: str, code: str | None = None) -> JSONResponse:
@@ -55,16 +61,41 @@ def error(status: int, message: str, code: str | None = None) -> JSONResponse:
     return JSONResponse({"error": message, **({"code": code} if code else {})}, status_code=status)
 
 
+class BrowserOriginGuard:
+    """Allow controls from the lab page and CLI. Reject writes or sockets from other sites."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        socket = scope["type"] == "websocket"
+        if socket or (scope["type"] == "http" and scope["method"] not in {"GET", "HEAD", "OPTIONS"}):
+            headers = Headers(scope=scope)
+            site, origin = headers.get("sec-fetch-site"), headers.get("origin")
+            # Fetch Metadata describes the browser-side origin even behind the tailnet HTTPS proxy.
+            foreign = site in {"cross-site", "same-site"}
+            if site is None and origin:
+                foreign = urlsplit(origin).netloc.lower() != headers.get("host", "").lower()
+            if foreign:
+                if socket:
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await error(403, "cross-origin request")(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def build(settings: Settings, state: State, worker=None, telemetry=None, extra_routes=()) -> Starlette:
     tasks: set[asyncio.Task] = set()   # keeps background work referenced until it ends
     drilling: set[asyncio.Task] = set()   # the drill that is under way, if one is
 
     def is_presenter(request: Request | WebSocket) -> bool:
+        if not settings.presenter_token:
+            return True
         offered = request.query_params.get("token") or request.cookies.get("ail_presenter") or ""
         return hmac.compare_digest(offered.encode(), settings.presenter_token.encode())
 
     def with_cookie(request: Request, response: Response) -> Response:
-        if request.query_params.get("token") and is_presenter(request):
+        if settings.presenter_token and request.query_params.get("token") and is_presenter(request):
             # Behind a TLS-terminating entry the request arrives as plain HTTP with this header.
             secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
             response.set_cookie("ail_presenter", settings.presenter_token, httponly=True, samesite="strict",
@@ -89,10 +120,61 @@ def build(settings: Settings, state: State, worker=None, telemetry=None, extra_r
     async def console(request: Request) -> Response:
         if not is_presenter(request):
             return HTMLResponse(NO_TOKEN, status_code=403, headers=PAGE_HEADERS)
-        if request.query_params.get("token") or request.url.path != "/":
+        if request.query_params.get("token") or request.url.path != "/demos/image/":
             # The token goes into a cookie and out of the address: the page is on the big screen.
-            return with_cookie(request, RedirectResponse("/", status_code=303, headers={"cache-control": "no-store"}))
+            return with_cookie(request, RedirectResponse("/demos/image/", status_code=303, headers={"cache-control": "no-store"}))
         return FileResponse(STATIC / "console.html", headers=PAGE_HEADERS)
+
+    async def lab_page(request: Request) -> Response:
+        catalog = request.url.path in ("/", "/demos", "/demos/")
+        if not catalog and not is_presenter(request):
+            return HTMLResponse(NO_TOKEN, status_code=403, headers=PAGE_HEADERS)
+        canonical = "/" if catalog else "/demos/release/"
+        if request.url.path != canonical or request.query_params.get("token"):
+            return with_cookie(request, RedirectResponse(canonical, status_code=303,
+                                                          headers={"cache-control": "no-store"}))
+        file = "demos.html" if catalog else "release.html"
+        if not catalog and state.simulation is not None:
+            page = (LAB / file).read_text().replace("<body>", "<body data-release-preview>", 1)
+            return HTMLResponse(page, headers=PAGE_HEADERS)
+        return FileResponse(LAB / file, headers=PAGE_HEADERS)
+
+    async def lab_asset(request: Request) -> Response:
+        asset = request.path_params["asset"]
+        if asset not in {"lab.css", "lab.js", "release.js"}:
+            return Response(status_code=404)
+        return FileResponse(LAB / asset, headers={"cache-control": "no-cache", "x-content-type-options": "nosniff"})
+
+    async def release_api(request: Request) -> Response:
+        if not is_presenter(request):
+            return error(403, "presenter access required", K("rollout.access"))
+        action = request.path_params.get("action")
+        if state.simulation is not None:
+            if action is None:
+                return JSONResponse({"state": "idle"}, headers={"cache-control": "no-store"})
+            return error(503, "release drill requires the lab cluster", K("rollout.unavailable"))
+        if action is None:
+            path, data = "/state", None
+        else:
+            if action not in {"diagnose", "repair", "reset"}:
+                return error(404, "unknown operation", K("rollout.invalid"))
+            if request.headers.get("x-release-console") != "1":
+                return error(403, "console header required", K("rollout.access"))
+            try:
+                data = await request.json()
+            except ValueError:
+                return error(400, "invalid JSON", K("rollout.invalid"))
+            if not isinstance(data, dict):
+                return error(400, "invalid JSON", K("rollout.invalid"))
+            path = "/actions/" + action
+        try:
+            async with httpx.AsyncClient(timeout=4, trust_env=False) as client:
+                result = await client.request(request.method, RELEASE_ORIGIN + path, json=data,
+                                              headers={"X-Release-Console": "1"})
+        except httpx.RequestError:
+            return error(503, "Rollout troubleshooting service unavailable", K("rollout.unavailable"))
+        return Response(result.content, status_code=result.status_code, media_type="application/json",
+                        headers={"cache-control": "no-store"})
 
     async def healthz(_: Request) -> Response:
         return JSONResponse({"ok": True, "image_backend": state.backend_name, "image_backend_real": state.backend_real,
@@ -348,8 +430,14 @@ def build(settings: Settings, state: State, worker=None, telemetry=None, extra_r
         finally:
             state.clients.discard(inbox)
 
-    return Starlette(routes=[
-        Route("/", console), Route("/screen", console), Route("/healthz", healthz),
+    return Starlette(middleware=[Middleware(BrowserOriginGuard)], routes=[
+        Route("/", lab_page), Route("/favicon.ico", favicon), Route("/screen", console), Route("/healthz", healthz),
+        Route("/demos", lab_page), Route("/demos/", lab_page), Route("/demos/assets/{asset}", lab_asset),
+        Route("/demos/image/", console), Route("/demos/image", console),
+        Route("/demos/release", lab_page),
+        Route("/demos/release/", lab_page),
+        Route("/demos/release/state", release_api),
+        Route("/demos/release/actions/{action}", release_api, methods=["POST"]),
         Route("/api/state", get_state),
         Route("/api/tap", tap, methods=["POST"]), Route("/api/jobs", create_job, methods=["POST"]),
         Route("/api/drop", drop, methods=["POST", "PUT"]),

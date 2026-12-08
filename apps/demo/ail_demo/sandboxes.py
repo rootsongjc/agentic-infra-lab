@@ -54,13 +54,13 @@ class JobSandbox:
         assert self.sandbox is not None
         return self.sandbox.id
 
-    async def create(self) -> str:
+    async def create(self, *, owner: str = OWNED["ail.owner"]) -> str:
         address = await asyncio.to_thread(socket.gethostbyname, self.settings.egress_host)
         proxy = f"http://{address}:3128"
         config = ConnectionConfig(api_key=self.settings.sandbox_api_key, domain=self.settings.sandbox_domain,
                                   use_server_proxy=True, request_timeout=timedelta(seconds=120))
         self.sandbox = await Sandbox.create(
-            self.settings.sandbox_image, entrypoint=["sleep", "2100"], metadata=OWNED,
+            self.settings.sandbox_image, entrypoint=["sleep", "2100"], metadata={"ail.owner": owner},
             env={"http_proxy": proxy, "https_proxy": proxy, "HTTP_PROXY": proxy, "HTTPS_PROXY": proxy},
             resource={"cpu": "1", "memory": "512Mi"},
             # Half an hour: a sandbox started ahead waits for its job (worker.MAX_PREPARED_AGE is shorter).

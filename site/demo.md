@@ -14,7 +14,7 @@ shows each step of the job as it happens.
 
 ![Act 1 as built: the presenter's page, Agentgateway, the demo application and the harness, the model on the Mac, the sandbox, the image provider with three requests at once and its fallback, and the same page on the big screen](../docs/assets/diagrams/demo-act1.svg)
 
-*Act 1 as built, in the order of a job (1 to 5). The dashed boxes at the bottom are in the design and not built.*
+*Act 1 as built, in the order of a job (1 to 5). The dashed boxes at the bottom are in the design and not built. The figure shows the earlier three-request Azure setup.*
 
 Behind each step:
 
@@ -30,7 +30,7 @@ Behind each step:
    sandbox.
 5. **The picture appears.** The page lights up each step as the application reports it,
    with the component that does it and its time: the upload, the sandbox, each tool
-   call of the agent through the gateway, the image model with its three requests. A
+   call of the agent through the gateway, the image edit. A
    step that has not happened is not shown as done. At the end the photo and the result
    are side by side.
 
@@ -65,14 +65,13 @@ Behind each step:
 - **The gateway on every call**, the sandbox, and the refusals. They are the same
   manifests the lab installs.
 - **The image edit.** An external model edits the photo itself: Azure's
-  `gpt-image-2.5-flare`. Each edit sends three identical requests at once and uses the
-  first picture. Alibaba Model Studio steps in when all three are refused or fail.
+  `gpt-image-2.5-flare`. The demo submits one edit to Azure by default. Alibaba Model Studio steps
+  in when that request is refused or fails and a fallback key is configured.
 - **The time.** A job took 17.5 to 21 seconds in eight jobs, with a median of 18.4. That
-  was measured on an idle Mac with a synthetic test picture, not with a photo of real
-  people.
+  was measured on an idle Mac with a synthetic test picture using the earlier three-request setup.
 
 <!-- source: README.md "A stage job took 17.5 to 21 s (eight jobs, median 18.4 s; 2026-11-29, an idle Mac, a synthetic test picture)" -->
-<!-- source: README.md "three identical requests at once with the first picture used" -->
+<!-- source: README.md "Azure receives one image-edit request per job by default." -->
 
 ## What is not
 

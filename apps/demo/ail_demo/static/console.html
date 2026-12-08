@@ -4,112 +4,152 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agentic Infra Lab: live demo</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/demos/assets/lab.css">
 <link rel="stylesheet" href="/static/console.css">
+<link rel="stylesheet" href="/static/topology.css">
 <script type="module" src="/static/console.js"></script>
 </head>
 <!-- Every text here is put in by console.js from /static/strings.<language>.json: an element
      names its key in data-i18n (its text), data-i18n-title, data-i18n-aria or data-i18n-alt. -->
 <body>
-<header class="top">
-  <div class="brand">Agentic Infra Lab <span data-i18n="brand.sub"></span></div>
-  <div class="badges">
-    <span class="badge" id="b-backend"></span>
-    <span class="badge" id="b-ready"></span>
-    <span class="badge" id="b-trace"></span>
-    <span class="badge" id="b-link" data-i18n="badge.connecting"></span>
+<header class="mast">
+  <div class="wrap">
+    <a class="wordmark" href="/">Agentic Infra Lab</a>
+    <button type="button" class="locale-switch lang" id="lang" data-i18n-title="lang.tip" data-i18n-aria="lang.switch"><span data-lang="en">EN</span> / <span data-lang="zh" lang="zh">中文</span></button>
+    <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false" aria-label="Dark mode" data-i18n-title="theme.dark_mode" data-i18n-aria="theme.dark_mode"></button>
+    <a class="repo-link" href="https://github.com/rootsongjc/agentic-infra-lab" target="_blank" rel="noopener noreferrer">
+      <img src="/static/vendor/github-mark.svg" width="22" height="22" alt="GitHub">
+    </a>
   </div>
-  <form id="sim" class="sim" hidden autocomplete="off">
-    <strong data-i18n="sim.title" data-i18n-title="sim.title.tip"></strong>
-    <label data-i18n-title="sim.scenario.tip"><select id="sim-scenario" data-i18n-aria="sim.scenario.tip"></select></label>
-    <label data-i18n-title="sim.drill.tip"><select id="sim-drill" data-i18n-aria="sim.drill.tip"></select></label>
-    <label data-i18n-title="sim.speed.tip"><select id="sim-speed" data-i18n-aria="sim.speed.tip"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select></label>
-    <label><input type="checkbox" id="sim-tracing"> <span data-i18n="sim.trace"></span></label>
-  </form>
-  <button type="button" class="ghost lang" id="lang" data-i18n-title="lang.tip"><span data-lang="en">EN</span> / <span data-lang="zh" lang="zh">中文</span> <kbd>L</kbd></button>
-  <div id="clock" class="clock"></div>
 </header>
 
-<section id="pipeline" class="pipeline" data-i18n-aria="pipeline.aria"></section>
+<main class="wrap photo-workspace">
+  <section class="intro demo-intro photo-intro">
+    <div>
+      <h1><a class="demo-title-link" href="/" data-i18n="presenter.name" data-i18n-title="rollout.back">Image generation</a></h1>
+      <p id="image-mode" class="image-mode" hidden></p>
+    </div>
+    <div class="demo-tools">
+      <button type="button" class="quiet" id="topology-open" aria-haspopup="dialog" data-i18n="topology.open">Call topology</button>
+      <button type="button" class="quiet" id="more-open" popovertarget="console-more" data-i18n="presenter.more">More</button>
+    </div>
+  </section>
 
-<section class="middle">
-  <div id="pictures" class="panel pictures">
-    <div class="panel-head">
-      <h2 data-i18n="pictures.title"></h2><span id="job-title" class="sub"></span>
-      <button type="button" class="ghost" id="zoom-pictures" data-i18n-title="zoom.pictures.tip"><span data-i18n="zoom"></span> <kbd>F</kbd></button>
-    </div>
-    <div class="pair">
-      <figure id="fig-photo">
-        <div class="frame" id="frame-photo">
-          <video id="video" playsinline muted hidden></video>
-          <img id="photo" hidden data-i18n-alt="photo.alt">
-          <div class="placeholder" id="photo-empty"></div>
-          <div class="dropmark" hidden id="dropmark" data-i18n="drop"></div>
+  <div class="photo-grid">
+    <section class="panel controls" aria-label="Image generation" data-i18n-aria="presenter.name">
+      <section class="group" id="g-photo" aria-labelledby="h-photo">
+        <h2 id="h-photo"><span data-i18n="g.photo"></span> <span class="aside"><button type="button" class="link" id="testcard" data-i18n="link.testcard"></button></span></h2>
+        <div class="line">
+          <select id="camera-list" data-i18n-aria="cam.list.aria" hidden disabled><option></option></select>
         </div>
-        <figcaption id="photo-caption"></figcaption>
-      </figure>
-      <figure id="fig-result">
-        <div class="frame" id="frame-result">
-          <img id="result" hidden data-i18n-alt="result.alt">
-          <div class="placeholder" id="result-empty"></div>
+        <div class="line">
+          <button type="button" id="camera" class="action"><span class="label"></span> <kbd>C</kbd></button>
+          <button type="button" id="file" class="action"><span class="label"></span> <kbd>P</kbd></button>
+          <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp,image/*" hidden>
         </div>
-        <figcaption id="result-caption">&nbsp;</figcaption>
-      </figure>
-    </div>
-    <div class="said">
-      <p id="failure" class="note bad" hidden></p>
-      <ul id="notes" class="notes"></ul>
-      <p id="prompt" class="prompt"></p>
-      <p id="said-more" class="more" hidden></p>
-    </div>
-    <p class="privacy" data-i18n="privacy"></p>
-  </div>
+        <p class="hint" id="photo-hint" role="status"></p>
+      </section>
 
-  <div id="timeline" class="panel timeline">
-    <div class="panel-head">
-      <h2 data-i18n="tl.title"></h2>
-      <div class="tabs" role="tablist" data-i18n-aria="tabs.aria">
-        <button type="button" role="tab" data-subject="job" data-i18n="tab.job"></button>
-        <button type="button" role="tab" data-subject="burst" data-i18n="tab.burst"></button>
-        <button type="button" role="tab" data-subject="drill" data-i18n="tab.drill"></button>
+      <section class="group" id="g-theme" aria-labelledby="h-theme">
+        <h2 id="h-theme"><span data-i18n="g.theme"></span></h2>
+        <div class="line themes" id="themes"></div>
+        <div class="line">
+          <button type="button" id="start" class="action primary"><span class="label"></span> <kbd>Enter</kbd></button>
+        </div>
+        <p class="hint" id="start-hint" role="status"></p>
+      </section>
+
+      <button type="button" class="quiet" id="guards-open" popovertarget="guard-controls" data-i18n="presenter.guards">Guardrail drills</button>
+    </section>
+    <div id="pictures" class="panel pictures">
+      <div class="panel-head">
+        <h2 data-i18n="pictures.title"></h2>
+        <span id="clock" class="clock" hidden></span>
+        <button type="button" class="ghost" id="zoom-pictures" data-i18n-title="zoom.pictures.tip"><span data-i18n="zoom"></span> <kbd>F</kbd></button>
       </div>
-      <button type="button" class="ghost" id="zoom-timeline" data-i18n-title="zoom.timeline.tip"><span data-i18n="zoom"></span> <kbd>T</kbd></button>
+      <div class="pair">
+        <figure id="fig-photo">
+          <h3 data-i18n="presenter.input">Original</h3>
+          <div class="frame" id="frame-photo">
+            <video id="video" playsinline muted hidden></video>
+            <img id="photo" hidden data-i18n-alt="photo.alt">
+            <div class="placeholder" id="photo-empty"></div>
+            <div class="dropmark" hidden id="dropmark" data-i18n="drop"></div>
+          </div>
+          <figcaption id="photo-caption"></figcaption>
+        </figure>
+        <figure id="fig-result">
+          <h3 data-i18n="presenter.output">Result</h3>
+          <div class="frame" id="frame-result">
+            <img id="result" hidden data-i18n-alt="result.alt">
+            <div class="placeholder" id="result-empty"></div>
+          </div>
+          <figcaption id="result-caption">&nbsp;</figcaption>
+        </figure>
+      </div>
+      <div class="said">
+        <p id="failure" class="note bad" hidden></p>
+        <ul id="notes" class="notes"></ul>
+        <details id="prompt-details" hidden>
+          <summary data-i18n="presenter.prompt">Image prompt</summary>
+          <p id="prompt" class="prompt"></p>
+        </details>
+      </div>
+      <p class="privacy" data-i18n="privacy"></p>
     </div>
-    <p id="t-source" class="source">&nbsp;</p>
-    <div class="t-grid">
-      <div class="axis" id="t-axis"></div>
-      <div class="rows" id="t-rows"></div>
-    </div>
-    <p id="t-more" class="more" hidden></p>
-    <pre id="t-raw" class="raw" hidden></pre>
   </div>
-</section>
 
-<footer class="controls">
-  <section class="group" id="g-photo" aria-labelledby="h-photo">
-    <h2 id="h-photo"><span class="n">1</span> <span data-i18n="g.photo"></span> <span class="aside"><button type="button" class="link" id="testcard" data-i18n="link.testcard"></button> · <button type="button" class="link" id="purge"></button></span></h2>
-    <div class="line">
-      <select id="camera-list" data-i18n-aria="cam.list.aria" disabled><option></option></select>
+  <section class="panel photo-run" aria-labelledby="run-title">
+    <h2 id="run-title" data-i18n="presenter.run">Run progress</h2>
+    <div id="pipeline" class="pipeline" data-i18n-aria="pipeline.aria"></div>
+    <details id="trace-details">
+      <summary data-i18n="tl.title">Timeline</summary>
+      <div id="timeline" class="timeline">
+        <div class="panel-head">
+          <div class="tabs" role="tablist" data-i18n-aria="tabs.aria">
+            <button type="button" role="tab" data-subject="job" data-i18n="tab.job"></button>
+            <button type="button" role="tab" data-subject="burst" data-i18n="tab.burst"></button>
+            <button type="button" role="tab" data-subject="drill" data-i18n="tab.drill"></button>
+          </div>
+          <button type="button" class="ghost" id="zoom-timeline" data-i18n-title="zoom.timeline.tip"><span data-i18n="zoom"></span> <kbd>T</kbd></button>
+        </div>
+        <p id="t-source" class="source">&nbsp;</p>
+        <div class="t-grid">
+          <div class="axis" id="t-axis"></div>
+          <div class="rows" id="t-rows"></div>
+        </div>
+        <p id="t-more" class="more" hidden></p>
+        <pre id="t-raw" class="raw" hidden></pre>
+      </div>
+    </details>
+  </section>
+</main>
+
+<section id="console-more" class="console-popover" popover data-i18n-aria="presenter.more">
+    <h2 data-i18n="presenter.status">Runtime status</h2>
+    <div class="badges">
+      <span class="badge" id="b-backend"></span>
+      <span class="badge" id="b-ready"></span>
+      <span class="badge" id="b-trace"></span>
+      <span class="badge" id="b-link" data-i18n="badge.connecting"></span>
     </div>
-    <div class="line">
-      <button type="button" id="camera" class="action"><span class="label"></span> <kbd>C</kbd></button>
-      <button type="button" id="file" class="action"><span class="label"></span> <kbd>P</kbd></button>
-      <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp,image/*" hidden>
-    </div>
-    <p class="hint" id="photo-hint" role="status"></p>
+    <form id="sim" class="sim" hidden autocomplete="off">
+      <strong data-i18n="sim.title" data-i18n-title="sim.title.tip"></strong>
+      <label data-i18n-title="sim.scenario.tip"><span data-i18n="presenter.scenario"></span><select id="sim-scenario" data-i18n-aria="sim.scenario.tip"></select></label>
+      <label data-i18n-title="sim.drill.tip"><span data-i18n="presenter.drill"></span><select id="sim-drill" data-i18n-aria="sim.drill.tip"></select></label>
+      <label data-i18n-title="sim.speed.tip"><span data-i18n="presenter.speed"></span><select id="sim-speed" data-i18n-aria="sim.speed.tip"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select></label>
+      <label><input type="checkbox" id="sim-tracing"> <span data-i18n="sim.trace"></span></label>
+    </form>
+    <button type="button" class="link" id="purge"></button>
+
   </section>
 
-  <section class="group" id="g-theme" aria-labelledby="h-theme">
-    <h2 id="h-theme"><span class="n">2</span> <span data-i18n="g.theme"></span></h2>
-    <div class="line themes" id="themes"></div>
-    <div class="line">
-      <button type="button" id="start" class="action primary"><span class="label"></span> <kbd>Enter</kbd></button>
-    </div>
-    <p class="hint" id="start-hint" role="status"></p>
-  </section>
-
+<section id="guard-controls" class="console-popover" popover data-i18n-aria="presenter.guards">
+  <h2 data-i18n="presenter.guards">Guardrail drills</h2>
   <section class="group guard" id="g-burst" aria-labelledby="h-burst">
-    <h2 id="h-burst"><span class="n">3</span> <span data-i18n="g.burst"></span></h2>
+    <h2 id="h-burst"><span data-i18n="g.burst"></span></h2>
     <div class="line guardline">
       <button type="button" id="burst" class="action"><span class="label"></span> <kbd>B</kbd></button>
       <div class="counts" aria-live="polite">
@@ -122,18 +162,32 @@
   </section>
 
   <section class="group guard" id="g-drill" aria-labelledby="h-drill">
-    <h2 id="h-drill"><span class="n">4</span> <span data-i18n="g.drill"></span></h2>
+    <h2 id="h-drill"><span data-i18n="g.drill"></span></h2>
     <div class="line guardline">
       <button type="button" id="drill" class="action"><span class="label"></span> <kbd>D</kbd></button>
       <div class="verdict idle" id="drill-verdict" aria-live="polite"></div>
     </div>
     <p class="hint wrap" id="drill-hint" role="status"></p>
   </section>
-</footer>
+</section>
 
 <div id="locked" class="locked" hidden>
   <div><h1 data-i18n="locked.head"></h1>
   <p><span data-i18n="locked.before"></span><code>make demo PROFILE=local</code><span data-i18n="locked.after"></span></p></div>
 </div>
+<dialog id="topology" aria-labelledby="topology-title">
+  <header class="topology-head">
+    <div>
+      <h2 id="topology-title" data-i18n="topology.open">Call topology</h2>
+      <p class="topology-scope"></p>
+    </div>
+    <form method="dialog"><button class="topology-close" type="submit" data-i18n-aria="topology.close" autofocus>×</button></form>
+  </header>
+  <div class="topology-legend"></div>
+  <div class="topology-layout">
+    <section class="topology-scroll" tabindex="0" data-i18n-aria="topology.open"></section>
+    <aside class="topology-detail" data-i18n-aria="topology.details"></aside>
+  </div>
+</dialog>
 </body>
 </html>

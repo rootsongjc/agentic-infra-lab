@@ -1,0 +1,531 @@
+# Opt-in Local release drill. Installed by hack/local/release-demo.sh.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: release-demo
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-reader
+  namespace: release-demo
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: release-reader
+  namespace: release-demo
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - checkout
+  verbs:
+  - get
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  - events
+  verbs:
+  - list
+- apiGroups:
+  - discovery.k8s.io
+  resources:
+  - endpointslices
+  verbs:
+  - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: release-reader
+  namespace: release-demo
+subjects:
+- kind: ServiceAccount
+  name: release-reader
+  namespace: release-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: release-reader
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-writer
+  namespace: release-demo
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: release-writer
+  namespace: release-demo
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - checkout
+  verbs:
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: release-writer
+  namespace: release-demo
+subjects:
+- kind: ServiceAccount
+  name: release-writer
+  namespace: release-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: release-writer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: release-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: release-checkout
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: checkout
+        image: docker.io/library/ail-demo:dev
+        imagePullPolicy: Never
+        args:
+        - python
+        - -m
+        - ail_demo.release_tools
+        - fixture
+        ports:
+        - name: http
+          containerPort: 8080
+        resources:
+          requests:
+            cpu: 20m
+            memory: 48Mi
+          limits:
+            memory: 384Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8081
+          periodSeconds: 2
+  strategy:
+    type: Recreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout
+  namespace: release-demo
+spec:
+  selector:
+    app: release-checkout
+  ports:
+  - port: 80
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-reader
+  namespace: release-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: release-reader
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: release-reader
+        image: docker.io/library/ail-demo:dev
+        imagePullPolicy: Never
+        args:
+        - python
+        - -m
+        - ail_demo.release_tools
+        - reader
+        ports:
+        - name: http
+          containerPort: 8080
+        resources:
+          requests:
+            cpu: 20m
+            memory: 48Mi
+          limits:
+            memory: 384Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+      serviceAccountName: release-reader
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-reader
+  namespace: release-demo
+spec:
+  selector:
+    app: release-reader
+  ports:
+  - port: 80
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-writer
+  namespace: release-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: release-writer
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: release-writer
+        image: docker.io/library/ail-demo:dev
+        imagePullPolicy: Never
+        args:
+        - python
+        - -m
+        - ail_demo.release_tools
+        - writer
+        ports:
+        - name: http
+          containerPort: 8080
+        resources:
+          requests:
+            cpu: 20m
+            memory: 48Mi
+          limits:
+            memory: 384Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+      serviceAccountName: release-writer
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-writer
+  namespace: release-demo
+spec:
+  selector:
+    app: release-writer
+  ports:
+  - port: 80
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-console
+  namespace: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: release-console
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: release-console
+        image: docker.io/library/ail-demo:dev
+        imagePullPolicy: Never
+        args:
+        - python
+        - -m
+        - ail_demo.release_console
+        ports:
+        - name: http
+          containerPort: 8080
+        resources:
+          requests:
+            cpu: 20m
+            memory: 48Mi
+          limits:
+            memory: 384Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        envFrom:
+        - configMapRef:
+            name: tracing-env
+            optional: true
+        env:
+        - name: AIL_MCP_KEY_AGENT
+          valueFrom:
+            secretKeyRef:
+              name: demo-app
+              key: mcp-agent
+        - name: AIL_OPENSANDBOX_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: demo-app
+              key: opensandbox-api-key
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: release-reader
+  namespace: release-demo
+spec:
+  podSelector:
+    matchLabels:
+      app: release-reader
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: inference
+      podSelector:
+        matchLabels:
+          gateway.networking.k8s.io/gateway-name: inference-gateway
+    ports:
+    - protocol: TCP
+      port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: release-writer
+  namespace: release-demo
+spec:
+  podSelector:
+    matchLabels:
+      app: release-writer
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: demo
+      podSelector:
+        matchLabels:
+          app: release-console
+    ports:
+    - protocol: TCP
+      port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: checkout
+  namespace: release-demo
+spec:
+  podSelector:
+    matchLabels:
+      app: release-checkout
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: demo
+      podSelector:
+        matchLabels:
+          app: release-console
+    ports:
+    - protocol: TCP
+      port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-console
+  namespace: demo
+spec:
+  selector:
+    app: release-console
+  ports:
+  - port: 80
+    targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: release-console
+  namespace: demo
+spec:
+  podSelector:
+    matchLabels:
+      app: release-console
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: demo-app
+    ports:
+    - port: 8080
+      protocol: TCP
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+    ports:
+    - port: 8080
+      protocol: TCP
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: release-tools
+  namespace: inference
+spec:
+  mcp:
+    targets:
+    - name: release
+      static:
+        host: release-reader.release-demo.svc.cluster.local
+        port: 80
+        path: /mcp
+        protocol: StreamableHTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: release-tools
+  namespace: inference
+spec:
+  parentRefs:
+  - name: inference-gateway
+    sectionName: default
+  rules:
+  - matches:
+    - path:
+        type: Exact
+        value: /release/mcp
+    backendRefs:
+    - group: agentgateway.dev
+      kind: AgentgatewayBackend
+      name: release-tools
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: release-tools-authn
+  namespace: inference
+spec:
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    name: release-tools
+  traffic:
+    apiKeyAuthentication:
+      mode: Strict
+      secretRef:
+        name: mcp-api-keys
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: release-tools-authz
+  namespace: inference
+spec:
+  targetRefs:
+  - group: agentgateway.dev
+    kind: AgentgatewayBackend
+    name: release-tools
+  backend:
+    mcp:
+      authorization:
+        action: Allow
+        policy:
+          matchExpressions:
+          - apiKey.role == "agent" && mcp.tool.target == "release" && mcp.tool.name
+            in ["deployment", "pods", "events", "endpoints"]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: release-console
+  namespace: demo
+spec:
+  selector:
+    matchLabels:
+      app: release-console
+  podMetricsEndpoints:
+  - port: http
+    path: /metrics
+    interval: 5s
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: release-drill-dashboard
+  namespace: monitoring
+  labels:
+    grafana_dashboard: '1'
+data:
+  release-drill.json: '{"uid":"ail-release-drill","title":"Agentic Infra Lab \u00b7
+    Release drill","schemaVersion":39,"version":1,"time":{"from":"now-15m","to":"now"},"refresh":"5s","panels":[{"id":1,"type":"timeseries","title":"Checkout
+    ready replicas","datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"refId":"A","expr":"kube_deployment_status_replicas_available{namespace=\"release-demo\",deployment=\"checkout\"}","legendFormat":"Ready
+    replicas"}],"gridPos":{"h":8,"w":12,"x":0,"y":0}},{"id":2,"type":"timeseries","title":"Release
+    operation outcomes","datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"refId":"A","expr":"ail_release_operations_total","legendFormat":"{{outcome}}"}],"gridPos":{"h":8,"w":12,"x":12,"y":0}}]}'
