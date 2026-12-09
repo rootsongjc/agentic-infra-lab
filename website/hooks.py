@@ -21,8 +21,8 @@ Five jobs:
 
 3. Languages. English at the root, Chinese under /zh/ (the i18n plugin; page.zh.md is the
    translation of page.md). A translation takes its H1 from the title in its front
-   matter. A page without a translation is shown in English under /zh/, with a note, and
-   is left out of the search index so that nothing is found twice.
+   matter. Each language has its own search index. A page without a translation is shown
+   in English under /zh/, with a note, and is left out of the Chinese index.
 
 2. Audience. The build is "public" unless DOCS_AUDIENCE=internal, and the audience must
    fit the docs_dir: a public build of anything but site/ is refused. A public build
@@ -379,6 +379,15 @@ def on_post_page(output, page, config):
     # writes the site's name twice into the title.
     name = config.site_name
     output = output.replace(f"<title>{name} - {name}</title>", f"<title>{name}</title>", 1)
+    language, default = _language(config)
+    if language != default:
+        # Material resolves both the search index and result URLs against this base.
+        tag = re.search(r'(<script id="__config" type="application/json">)(.*?)(</script>)', output, re.S)
+        if not tag:
+            raise PluginError("Material search configuration is missing from the page")
+        settings = json.loads(tag[2])
+        settings["base"] = posixpath.join(settings["base"], language, "")
+        output = output[:tag.start(2)] + json.dumps(settings).replace("<", "\\u003c") + output[tag.end(2):]
     if not _state["mermaid"] or 'class="mermaid"' not in output:
         return output
     src = posixpath.relpath(MERMAID_URI, posixpath.dirname(page.file.dest_uri) or ".")
@@ -403,6 +412,26 @@ def _language_sitemaps(site: Path) -> None:
             head + "\n    ".join(own) + "\n</urlset>\n", encoding="utf-8")
 
 
+def _write_search_indexes(site: Path, languages, fallbacks: set[str]) -> None:
+    """Split the i18n plugin's merged index and resolve hits from each language's root."""
+    relative = Path("search/search_index.json")
+    merged = json.loads((site / relative).read_text(encoding="utf-8"))
+    locales = {lang.locale: "" if lang.default else lang.locale + "/" for lang in languages if lang.build}
+    prefixes = tuple(prefix for prefix in locales.values() if prefix)
+    for locale, prefix in locales.items():
+        entries = []
+        for doc in merged["docs"]:
+            location = doc["location"]
+            if location.partition("#")[0] in fallbacks:
+                continue
+            if (prefix and location.startswith(prefix)) or (not prefix and not location.startswith(prefixes)):
+                entries.append({**doc, "location": location.removeprefix(prefix)})
+        index = site / prefix / relative
+        index.parent.mkdir(exist_ok=True, parents=True)
+        data = {**merged, "config": {**merged["config"], "lang": [locale]}, "docs": entries}
+        index.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
 @event_priority(-100)  # after the i18n plugin, whose post-build step builds the other languages
 def on_post_build(config):
     _state["depth"] -= 1
@@ -413,14 +442,7 @@ def on_post_build(config):
         raise PluginError("a short page states something its source no longer says:\n  "
                           + "\n  ".join(sorted(set(_state["stale_sources"]))))
     _language_sitemaps(Path(config.site_dir))
-    if _state["fallbacks"]:
-        # Those pages are copies of the English ones: the search would find everything twice.
-        index = Path(config.site_dir) / "search" / "search_index.json"
-        data = json.loads(index.read_text(encoding="utf-8"))
-        data["docs"] = [d for d in data["docs"] if d["location"].split("#")[0] not in _state["fallbacks"]]
-        index.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        log.info("%d page(s) of another language's edition are shown in English, with a note, "
-                 "and left out of the search", len(_state["fallbacks"]))
+    _write_search_indexes(Path(config.site_dir), config.plugins["i18n"].config.languages, _state["fallbacks"])
     if not _state["public"]:
         return
     stale = [r["match"] for r in _state["replacements"] if not r["hits"]]

@@ -244,9 +244,10 @@ language switch in the header that stays on the same page
 - **A page without a translation is shown in English under `/zh/` too**, with a note at
   its top ("此页尚未翻译"), so nothing is a 404. Those copies are left out of the search
   index, so that nothing is found twice.
-- **Search** is one index for both languages; Chinese text is segmented with `jieba` at
-  build time. A Chinese query finds the Chinese pages, an English one the English pages
-  and any Chinese page that contains the term.
+- **Search** uses a separate index for each edition’s English and Chinese pages.
+  Material loads the index relative to the current language root. Chinese text is
+  segmented with `jieba` during the build. Product names can match in either language
+  when they appear on a page in that language.
 - **Navigation titles** in Chinese are under `nav_translations`: the seven of the public
   site in `mkdocs.yml`, those of the internal edition in `mkdocs.internal.yml`.
 - The header of a Chinese page:

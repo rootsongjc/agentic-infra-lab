@@ -27,7 +27,9 @@ watch:
   - website
 
 plugins:
-  - search
+  - search:
+      # Jieba inserts zero-width spaces between Chinese tokens.
+      separator: '[\s\u200b\-，。！？、；：（）]+'
   # English at the root, Chinese under /zh/. A translation is page.zh.md beside page.md;
   # a page without one is shown in English under /zh/ too, with a note (the hook).
   - i18n:

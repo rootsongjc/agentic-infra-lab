@@ -1,12 +1,14 @@
-"""Unit tests of hooks.py: the source notes of the short pages.
+"""Unit tests of the documentation build hooks.
 
     cd website && ../.out/docs-venv/bin/python -m unittest
 """
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
-from hooks import check_sources
+from hooks import _write_search_indexes, check_sources
 
 
 class SourceNotes(unittest.TestCase):
@@ -28,6 +30,26 @@ class SourceNotes(unittest.TestCase):
         _, malformed = check_sources("<!-- source: long.md took 17.5 -->\n", "p.md", self.root)
         self.assertIn("does not exist", missing[0])
         self.assertIn("not of the form", malformed[0])
+
+
+class LanguageSearch(unittest.TestCase):
+    def test_each_index_contains_only_its_own_translated_pages_and_sections(self):
+        locales = [SimpleNamespace(locale=lang, default=lang == "en", build=True) for lang in ("en", "zh")]
+        locations = ["", "faq/", "faq/#test", "guide/", "zh/", "zh/faq/", "zh/faq/#test", "zh/guide/#test"]
+        config = {"lang": ["en", "zh"], "separator": " "}
+        with tempfile.TemporaryDirectory() as directory:
+            site = Path(directory)
+            relative = Path("search/search_index.json")
+            (site / relative).parent.mkdir()
+            (site / relative).write_text(json.dumps({"config": config, "docs": [{"location": p} for p in locations]}))
+            _write_search_indexes(site, locales, {"zh/guide/"})
+            for prefix, lang, expected in [
+                ("", "en", ["", "faq/", "faq/#test", "guide/"]),
+                ("zh", "zh", ["", "faq/", "faq/#test"]),
+            ]:
+                index = json.loads((site / prefix / relative).read_text())
+                self.assertEqual(index["config"], {**config, "lang": [lang]})
+                self.assertEqual([item["location"] for item in index["docs"]], expected)
 
 
 if __name__ == "__main__":
