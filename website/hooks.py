@@ -54,6 +54,7 @@ import yaml
 from mkdocs.exceptions import PluginError
 from mkdocs.plugins import event_priority
 from mkdocs.structure.files import File
+from selectolax.lexbor import LexborHTMLParser, create_tag
 
 log = logging.getLogger("mkdocs.hooks.ail")
 
@@ -62,6 +63,7 @@ RULES_FILE = ROOT / "website" / "public.yml"
 EXTERNAL = ROOT / "site"  # the pages of the public site
 STYLESHEET = ROOT / "website" / "extra.css"
 STYLESHEET_URI = "stylesheets/extra.css"
+VIEWER_URI = "javascripts/diagram-viewer.js"
 DIAGRAMS = ROOT / "docs" / "assets" / "diagrams"
 BRANCH = "main"
 MERMAID_SRC = ROOT / ".out" / "docs-vendor" / "mermaid.min.js"  # website/fetch-mermaid.sh
@@ -206,6 +208,8 @@ def on_files(files, config):
     _state["pages"] = {f.src_uri for f in files.documentation_pages()}
     if not files.get_file_from_path(STYLESHEET_URI):
         files.append(File.generated(config, STYLESHEET_URI, abs_src_path=str(STYLESHEET)))
+    if not files.get_file_from_path(VIEWER_URI):
+        files.append(File.generated(config, VIEWER_URI, abs_src_path=str(ROOT / "website" / "diagram-viewer.js")))
     if public:
         # The diagrams the pages show, and no other: what lies in docs/assets/diagrams
         # for the long documents is not published.
@@ -339,11 +343,33 @@ def on_page_markdown(markdown, page, config, files):
     return _rewrite_links(markdown, posixpath.dirname(page.file.src_uri), config)
 
 
+@event_priority(10)  # Add captions before GLightbox wraps the images.
 def on_page_content(html, page, config, files):
-    """Without repository links, a link into the repository keeps its text and loses its target."""
-    # Behind Cloudflare's proxy, "e-mail address obfuscation" takes `name@1.2.3`, a package
-    # and its version, for an address and replaces it. The site has no addresses (the
-    # public build refuses them), so the pages opt out, in Cloudflare's documented way.
+    """Show image descriptions as captions, then apply the site's link policy."""
+    if "<img " in html:
+        tree = LexborHTMLParser(html)
+        for img in tree.css("img"):
+            caption = (img.attributes.get("alt") or "").strip()
+            if not caption:
+                raise PluginError(f"{page.file.src_uri}: image needs alt text: {img.attributes.get('src')}")
+            linked = img.parent.tag == "a" and img.parent.inner_html.strip() == img.html
+            image = img.parent if linked else img
+            parent = image.parent
+            if parent.tag == "p" and parent.inner_html.strip() == image.html:
+                figure = create_tag("figure")
+                figure.attrs["class"] = "doc-figure"
+                figure.insert_child(image.clone())
+                label = create_tag("figcaption")
+                label.insert_child(caption)
+                figure.insert_child(label)
+                parent.replace_with(figure)
+            elif parent.tag != "figure" or not parent.css_first("figcaption"):
+                label = create_tag("span")
+                label.attrs["class"] = "image-caption"
+                label.insert_child(caption)
+                image.insert_after(label)
+        html = tree.body.inner_html
+    # Cloudflare's e-mail obfuscation otherwise mistakes package versions for addresses.
     html = f"<!--email_off-->{html}<!--/email_off-->"
     if _state["repo_links"]:
         return html

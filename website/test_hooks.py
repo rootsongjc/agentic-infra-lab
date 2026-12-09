@@ -7,8 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
-from hooks import _write_search_indexes, check_sources
+from mkdocs.exceptions import PluginError
+from selectolax.lexbor import LexborHTMLParser
+
+from hooks import _state, _write_search_indexes, check_sources, on_page_content
 
 
 class SourceNotes(unittest.TestCase):
@@ -30,6 +34,23 @@ class SourceNotes(unittest.TestCase):
         _, malformed = check_sources("<!-- source: long.md took 17.5 -->\n", "p.md", self.root)
         self.assertIn("does not exist", missing[0])
         self.assertIn("not of the form", malformed[0])
+
+
+class DiagramCaptions(unittest.TestCase):
+    def render(self, markup):
+        page = SimpleNamespace(file=SimpleNamespace(src_uri="stack.md"))
+        with patch.dict(_state, repo_links=True):
+            return LexborHTMLParser(on_page_content(markup, page, None, None))
+
+    def test_caption_preserves_the_accessible_name_as_text(self):
+        tree = self.render('<p><img src="lab.svg" alt="K3s &amp; OrbStack"></p>')
+        figure = tree.css_first("figure.doc-figure")
+        self.assertEqual(figure.css_first("img").attributes["alt"], "K3s & OrbStack")
+        self.assertEqual(figure.css_first("figcaption").text(), "K3s & OrbStack")
+
+    def test_missing_description_names_the_image_and_source_page(self):
+        with self.assertRaisesRegex(PluginError, r"stack.md:.*lab.svg"):
+            self.render('<p><img src="lab.svg"></p>')
 
 
 class LanguageSearch(unittest.TestCase):

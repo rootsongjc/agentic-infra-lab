@@ -133,14 +133,11 @@ site (`assets/javascripts/glightbox.min.js`, `assets/stylesheets/glightbox.min.c
 nothing is loaded from another host. The Markdown is unchanged, `![alt](path.svg)`, so
 GitHub shows the pages as before.
 
-- The enlarged diagram fills the window (`extra.css`: an SVG has a nominal size of about
-  1000 pixels, and the lightbox would otherwise show it no larger). It is the SVG
-  itself, so it stays sharp at any size.
-- **On a phone:** tap to open, pinch to zoom, drag to move, the cross to close. In the
-  page a diagram now fits the column instead of scrolling sideways.
-- **On a desktop:** click to open; Escape or the cross closes. In a window narrower than
-  the diagram a second click shows it at full size and it can be dragged. In a wider
-  window the diagram is already larger than that, and there is no further zoom step.
+- Each diagram uses its Markdown alt text as the visible caption and the gallery title.
+- Click or tap a diagram to open the gallery. Use **+** and **−** to zoom or select
+  the percentage to fit the diagram to the window again. The range is 100% to 800%
+  of the fitted size. The mouse wheel and a two-finger pinch also control magnification.
+  Drag to inspect a detail. Escape or the close button returns to the page.
 - The diagrams carry their own white background, so they read the same on the dark
   overlay in the light and in the dark theme.
 - **Not covered: Mermaid diagrams.** The theme draws them inside the page, not as

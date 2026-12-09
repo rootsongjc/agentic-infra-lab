@@ -77,6 +77,9 @@ theme:
     - search.suggest
     - content.code.copy
 
+extra_javascript:
+  - javascripts/diagram-viewer.js
+
 extra_css:
   - stylesheets/extra.css
 
@@ -114,10 +117,10 @@ plugins:
       effect: fade
       slide_effect: none
       loop: false
-      zoomable: true
-      draggable: true
-      touchNavigation: true
-      auto_caption: false
+      zoomable: false
+      draggable: false
+      touchNavigation: false
+      auto_caption: true
       background: white
       shadow: false
 
