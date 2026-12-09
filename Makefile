@@ -27,7 +27,7 @@ STUB_TARGETS := provision bootstrap deploy verify demo benchmark destroy
 # (mkdocs.internal.yml) and is never published.
 DOCS_VENV := .out/docs-venv
 DOCS_AUDIENCE ?= public
-DOCS_ADDR ?= 127.0.0.1:8000
+DOCS_ADDR ?= $(if $(filter internal,$(DOCS_AUDIENCE)),127.0.0.1:8000,0.0.0.0:8000)
 DOCS_ENV := DOCS_AUDIENCE=$(DOCS_AUDIENCE) NO_MKDOCS_2_WARNING=1
 DOCS_CONFIG := $(if $(filter internal,$(DOCS_AUDIENCE)),mkdocs.internal.yml,mkdocs.yml)
 DIAGRAMS_ARGS ?=
@@ -50,7 +50,7 @@ help:
 	@echo "               fails). Public build by default: the short pages under site/."
 	@echo "               DOCS_AUDIENCE=internal builds every document of the repository,"
 	@echo "               for reading on this machine. See website/README.md."
-	@echo "  docs-serve   Serve the site on http://$(DOCS_ADDR) and rebuild on change"
+	@echo "  docs-serve   Listen on $(DOCS_ADDR) and rebuild on change (override with DOCS_ADDR)"
 	@echo "  docs-i18n    Which pages have a Chinese translation, and which translations are"
 	@echo "               behind their English source (a warning, not a failure)"
 	@echo "  docs-publish PUBLISHES. Builds the public site from main (not from the working"

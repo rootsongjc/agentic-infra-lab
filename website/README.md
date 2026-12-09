@@ -13,16 +13,21 @@ The documentation site: [MkDocs](https://www.mkdocs.org) with the
 ```sh
 make docs                          # strict build of the public site into .out/site
 make docs DOCS_AUDIENCE=internal   # every document as it is, for reading on this machine
-make docs-serve                    # http://127.0.0.1:8000, rebuilt on change (the public site)
-make docs-serve DOCS_AUDIENCE=internal
+make docs-serve                    # public preview on localhost and LAN IPv4, port 8000
+make docs-serve DOCS_AUDIENCE=internal  # internal preview on localhost, port 8000
 make docs-i18n                     # which pages have a Chinese translation, which are stale
 make docs-publish                  # PUBLISHES the public build of main; see "Publishing"
 make diagrams                      # re-export the draw.io diagrams that changed; see "Diagrams"
 make diagrams-check                # every diagram has an up-to-date export (CI runs it)
 ```
 
-All of it installs into a virtualenv under the git-ignored `.out/`; nothing is installed
-system-wide.
+Open the preview at `http://127.0.0.1:8000/` on this machine or use the machine's LAN
+IPv4 address for the public preview from another device. Both previews rebuild on
+change. Set `DOCS_ADDR` to choose a different listen address and port.
+
+The tools install into a virtualenv under the git-ignored `.out/`.
+On desktop, the left sidebar contains the site navigation and the current page's
+headings. The GitHub icon opens the project repository, which requires GitHub access.
 
 ## Internal and external
 
@@ -128,14 +133,11 @@ site (`assets/javascripts/glightbox.min.js`, `assets/stylesheets/glightbox.min.c
 nothing is loaded from another host. The Markdown is unchanged, `![alt](path.svg)`, so
 GitHub shows the pages as before.
 
-- The enlarged diagram fills the window (`extra.css`: an SVG has a nominal size of about
-  1000 pixels, and the lightbox would otherwise show it no larger). It is the SVG
-  itself, so it stays sharp at any size.
-- **On a phone:** tap to open, pinch to zoom, drag to move, the cross to close. In the
-  page a diagram now fits the column instead of scrolling sideways.
-- **On a desktop:** click to open; Escape or the cross closes. In a window narrower than
-  the diagram a second click shows it at full size and it can be dragged. In a wider
-  window the diagram is already larger than that, and there is no further zoom step.
+- Each diagram uses its Markdown alt text as the visible caption and the gallery title.
+- Click or tap a diagram to open the gallery. Use **+** and **−** to zoom or select
+  the percentage to fit the diagram to the window again. The range is 100% to 800%
+  of the fitted size. The mouse wheel and a two-finger pinch also control magnification.
+  Drag to inspect a detail. Escape or the close button returns to the page.
 - The diagrams carry their own white background, so they read the same on the dark
   overlay in the light and in the dark theme.
 - **Not covered: Mermaid diagrams.** The theme draws them inside the page, not as
@@ -163,20 +165,12 @@ Source and export lie side by side in [`../docs/assets/diagrams/`](../docs/asset
 `name.drawio` is what is edited, `name.svg` is what the documents show, on GitHub and on
 the site. The exports are committed, so neither CI nor a reader needs draw.io.
 
-| Diagram | Shown in | On the public site | Chinese labels |
-| --- | --- | --- | --- |
-| `overview` | `README.md`, `site/index.md` | Yes | `overview-zh.svg` |
-| `architecture` | `docs/architecture.md`, `site/how-it-works.md` | Yes | `architecture-zh.svg` |
-| `demo-act1`, `demo-act3` | `docs/demo.md`, `apps/demo/README.md`, `site/demo.md` | Yes | `demo-act1-zh.svg`, `demo-act3-zh.svg` |
-| `topology-public` | `site/stack.md`: the visitor's version, the two Cloud servers named for what they are (control node, GPU node), without profile names | Yes | `topology-public-zh.svg` |
-| `topology` | `docs/deployment-options.md`, `docs/local.md`: with the node names `cp-0` and `gpu-0` and where each profile places the unpinned components | No | `topology-zh.svg` |
-| `sandbox-runtimes` | `docs/sandbox-options.md`, `experiments/README.md`, `site/how-it-works.md` | Yes | The English image |
-| `one-trace` | `docs/observability-options.md`, `site/how-it-works.md` | Yes | The English image |
-| `roadmap-public` | `site/roadmap.md`: the visitor's version, three columns (runs today, next, later), without internal labels, with the projects' logos | Yes | `roadmap-public-zh.svg` |
-| `roadmap` | `docs/roadmap.md`: the phases as the long document has them | No | The English image |
-| `telemetry` | `docs/observability-options.md` | No | The English image |
-| `install-order`, `gpu-budget` | `docs/design.md` | No | The English image |
-| `experiment-1`, `experiment-3` | `experiments/README.md` | No | The English image |
+The home and stack pages share `local-deployment.drawio`. The demo guide uses
+`photo-workflow.drawio` and `rollout-workflow.drawio`. The How it works page uses
+`photo-call-topology.drawio` and `rollout-call-topology.drawio`, based on the demo's
+[Call topology component](../apps/demo/ail_demo/static/topology.js). Each source has
+English and Chinese pages and embeds project logos from [the logo directory](../docs/assets/logos/).
+The public build copies only the SVGs referenced by pages under `site/`.
 
 **To change a diagram:** open `name.drawio` in draw.io desktop, edit, save, then
 
@@ -247,9 +241,10 @@ language switch in the header that stays on the same page
 - **A page without a translation is shown in English under `/zh/` too**, with a note at
   its top ("此页尚未翻译"), so nothing is a 404. Those copies are left out of the search
   index, so that nothing is found twice.
-- **Search** is one index for both languages; Chinese text is segmented with `jieba` at
-  build time. A Chinese query finds the Chinese pages, an English one the English pages
-  and any Chinese page that contains the term.
+- **Search** uses a separate index for each edition’s English and Chinese pages.
+  Material loads the index relative to the current language root. Chinese text is
+  segmented with `jieba` during the build. Product names can match in either language
+  when they appear on a page in that language.
 - **Navigation titles** in Chinese are under `nav_translations`: the seven of the public
   site in `mkdocs.yml`, those of the internal edition in `mkdocs.internal.yml`.
 - The header of a Chinese page:
@@ -328,7 +323,7 @@ The external pages are written without any of that, and three nets lie under the
 | `pages_dir: site` | The built and the live site may hold no page that does not come from a Markdown file in `site/` ([`check_site.py`](check_site.py)) |
 | `exclude_pages` | `docs/runbook.md`: operational notes for the owner alone. It is not in `site/`, so it cannot be built; the search still looks for it, expects a 404 for it on the live site, and fails if a rule of `_redirects` would match it |
 | `forbidden` | The finished site is searched, the text inside its diagrams and `_redirects` included; one hit fails the build and removes the site. Patterns in English and in Chinese for every kind above, plus home-directory paths, e-mail addresses and the shapes of provider keys |
-| `repository_links: false` | A link into the private repository, and the one in the header, becomes plain text |
+| `repository_links: false` | Repository links in page content become plain text. The GitHub icon links to the repository homepage. |
 
 **Rules that were removed on 2026-11-30.** While the long documents were published,
 `public.yml` dropped three rows of "Recorded decisions" in `docs/design.md` and replaced
@@ -364,12 +359,12 @@ public build copies it to the root of the site. It is not served as a page.
 | --- | --- |
 | `/docs/local/`, `/profiles/local/` | `/try-it/` |
 | `/docs/demo/`, `/apps/demo/`, `/components/demo/` | `/demo/` |
-| `/docs/architecture/`, `/docs/design/`, `/docs/sandbox-options/`, `/docs/observability-options/` | `/how-it-works/` |
-| `/docs/deployment-options/`, `/docs/compatibility/`, `/docs/assets/logos/`, `/dashboards/` | `/stack/` |
-| `/components/` and the other 14 pages below it, `/profiles/` and `external-api`, `minimal`, `full`, `/harness/` and `deepseek`, `/infra/` and `k3s`, `terraform` | `/stack/` |
-| `/docs/roadmap/`, `/experiments/` | `/roadmap/` |
+| `/docs/architecture/`, `/docs/design/` | `/how-it-works/` |
+| `/docs/assets/logos/`, `/dashboards/` | `/stack/` |
+| `/components/`, `/profiles/`, `/harness/` and `/infra/` reference pages | `/stack/` |
+| Experimental component and profile pages, and `/infra/terraform/` | `/roadmap/` |
+| `/docs/roadmap/`, `/experiments/`, `/docs/deployment-options/`, `/docs/compatibility/`, `/docs/sandbox-options/`, `/docs/observability-options/` | `/roadmap/` |
 | `/docs/` (the index of the documents) | `/` |
-| `/docs/assets/diagrams/name.svg` | `/diagrams/name.svg`, which exists for the diagrams the external pages show |
 | `/` | Stays, with new content |
 
 Not redirected, on purpose: `/docs/runbook/`, which was never published and must answer

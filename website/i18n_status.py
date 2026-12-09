@@ -58,8 +58,9 @@ def main() -> int:
             stamp(path)
         return 0
 
-    tracked = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
-                             cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
+    listed = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "*.md"],
+                            cwd=ROOT, check=True, capture_output=True, text=True).stdout.split("\0")
+    tracked = {path for path in listed if (ROOT / path).is_file()}
     suffix = f".{LANGUAGE}.md"
     pages = sorted(p for p in tracked if not p.endswith(suffix) and not p.startswith("website/"))
     translations = {p for p in tracked if p.endswith(suffix) and not p.startswith("website/")}

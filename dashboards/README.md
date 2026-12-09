@@ -1,7 +1,5 @@
-# dashboards
+# Dashboards
 
-Preset Grafana dashboards (JSON) for the lab: inference, GPU sharing, sandboxes and
-context runtime. The demo's big screen is not a Grafana dashboard: it is a page of the
-demo application, which reads the same Prometheus and, for its trace view, Jaeger.
+The Local profile deploys Prometheus and Grafana. The release install adds the **Release drill** dashboard from its [manifest](../components/release-demo/manifests.yaml). The demo UIs also show job state and timings, with gateway spans when tracing is enabled.
 
-Status: planned. No dashboards exist yet.
+[Open Grafana and Jaeger](../docs/local.md#traces-and-metrics)

@@ -1,8 +1,3 @@
-# infra
+# Infrastructure
 
-Everything below the components: the Vultr servers and the Kubernetes cluster.
-
-- [terraform/](terraform/): provisioning on Vultr.
-- [k3s/](k3s/): Kubernetes bootstrap.
-
-Status: planned.
+Local uses an OrbStack VM, a single K3s node and a native macOS model server. The supported commands and runtime checks are in the [Local deployment guide](../docs/local.md). See the [future plans](../docs/roadmap.md) for infrastructure candidates.

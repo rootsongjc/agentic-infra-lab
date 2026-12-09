@@ -1,7 +1,3 @@
-# profiles/external-api
+# External API profile
 
-CPU only, no GPU. The model is served by an external API instead of the local
-inference path, so HAMi, vLLM and llm-d are not deployed. Meant for trying the agent
-execution and context paths without renting a GPU.
-
-Status: defined on paper in [`profile.yaml`](profile.yaml), the ordered list of install steps that `make virtual-test` checks. **Unvalidated on real hardware**; `make deploy` does not exist yet.
+This directory retains [profile.yaml](profile.yaml) for experiments and later deployments. Status and validation work are recorded in [Future plans](../../docs/roadmap.md).

@@ -57,7 +57,7 @@ def patterns(rules: dict, root: Path) -> list[re.Pattern]:
         config = (root / "mkdocs.yml").read_text(encoding="utf-8")
         repo = re.search(r"^repo_url:\s*https?://(\S+)", config, re.MULTILINE)
         if repo:
-            found.append(re.compile(re.escape(repo.group(1).rstrip("/"))))
+            found.append(re.compile(re.escape(repo.group(1).rstrip("/")) + r"/[^\s\"'<>]"))
     return found
 
 

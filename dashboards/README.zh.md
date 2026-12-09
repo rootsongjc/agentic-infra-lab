@@ -1,8 +1,10 @@
 ---
-title: dashboards
-source_hash: 11a4e35f3e9113db
+source_hash: 35a62cbb992cc980
+title: 仪表盘
 ---
 
-为本实验环境预置的 Grafana 仪表盘（JSON）：推理、GPU 共享、沙箱和上下文运行时。演示的大屏不是 Grafana 仪表盘：它是演示应用的一个页面，读的是同一个 Prometheus，它的 trace 视图读的是 Jaeger。
+# 仪表盘
 
-状态：计划中。还没有任何仪表盘。
+Local profile 部署 Prometheus 和 Grafana。发布演示的[安装清单](../components/release-demo/manifests.yaml)会添加 **Release drill** 仪表盘。演示页面也会显示任务状态、计时和开启追踪后的网关 span。
+
+[打开 Grafana 和 Jaeger](../docs/local.zh.md#追踪和指标)

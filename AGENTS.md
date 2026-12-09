@@ -2,7 +2,7 @@
 
 ## What this repository is
 
-Agentic Infra Lab is a reference design for an agentic AI stack ("Kubernetes The Hard Way", for agentic infra): one GPU, one K3s cluster, one small open model, one project per layer. It is mostly **pinned configuration and documents**, plus one first-party application (`apps/demo/`). There is no Terraform code, and most `make` targets are deliberate stubs.
+Agentic Infra Lab is a reference design for an agentic AI stack ("Kubernetes The Hard Way", for agentic infra): one Apple silicon Mac, one K3s node in OrbStack, one small open model on macOS, and two demos. It is mostly **pinned configuration and documents**, plus one first-party application (`apps/demo/`). Cloud designs and alternative components are tracked in [Future plans](docs/roadmap.md). There is no Terraform code, and most `make` targets are deliberate stubs.
 
 The repository is strict about what is real: every claim is one of *runs*, *simulated*, *stub*, *untried* or *planned*, and the README's Status table and `docs/` record which. Keep that distinction when writing code or docs; do not describe something as validated that was only rendered or probed.
 
@@ -29,7 +29,8 @@ To look at the presenter's page without a cluster: `cd apps/demo && python -m ai
 ```sh
 make docs                                  # strict public build into .out/site (also creates .out/docs-venv)
 make docs DOCS_AUDIENCE=internal           # every document of the repository; never published
-make docs-serve [DOCS_AUDIENCE=internal]   # http://127.0.0.1:8000
+make docs-serve                            # port 8000 on localhost and LAN IPv4
+make docs-serve DOCS_AUDIENCE=internal     # http://127.0.0.1:8000 by default
 cd website && ../.out/docs-venv/bin/python -m unittest     # website unit tests (needs make docs first)
 make docs-i18n                             # which pages are translated, which are stale (warning only)
 make diagrams                              # re-export changed draw.io diagrams; needs draw.io desktop
@@ -77,11 +78,11 @@ The virtual test also checks configuration against code and against itself. The 
 
 ### The demo application (`apps/demo/`)
 
-One Docker image, three uses: the demo application, the OpenSandbox MCP server, and the image of the job sandboxes (`sandbox/normalize.py`, `finish.py`, `upload.py` live in it).
+The shared Docker image runs the photo application, the OpenSandbox MCP server and the sandbox job scripts (`sandbox/normalize.py`, `finish.py`, `upload.py`). The rollout demo uses the image for its console, checkout fixture, reader and writer.
 
 `ail_demo/main.py` runs two servers in one process: the web application on 8080 (`web.py`) and the `edit_image` MCP tool on 8081.
 
-A job, as `worker.py` runs it:
+A photo job, as `worker.py` runs it:
 
 1. The presenter's page (plain HTML/CSS/JS in `static/`, no build step, no framework) sends a photo and a theme through Agentgateway's public listener.
 2. The job takes a sandbox and a harness runtime that were **started ahead** (`Prepared`, `AIL_WARM`). Each serves exactly one job and is then deleted.
@@ -93,10 +94,14 @@ The application does not trust the agent's account: a job is done only if `edit_
 Invariants worth knowing before changing it:
 
 - **With `max_concurrent_jobs == 1`** (the local profile) `edit_image` takes no `job_id` and the task text omits it; with more, both change (`main.py`, `agent.task`). The tool name in prompts is `mcp__tools__image_edit_image`.
-- **A sandbox has one way out**: Agentgateway's `egress` listener, used as its HTTP proxy; a `NetworkPolicy` closes the rest. Act 3's drill depends on this.
+- **A sandbox has one way out**: Agentgateway's `egress` listener, used as its HTTP proxy; a `NetworkPolicy` closes the rest. The photo egress drill depends on this.
 - **Text sent to the page is a key and its values, never a sentence** (`i18n.py`: `K`, `m`, `raw`). The sentences are in `static/strings.en.json` and `strings.zh.json`, with the same keys. `test_i18n.py` fails on a key one language lacks, a sentence whose placeholders differ, a key used in code but missing from the tables, and a key no code uses.
 - **`pipeline.py` derives what the page shows from the job's record.** A step is `done` only when the record says it happened; the page never animates or times anything itself (`test_console.py`).
 - **Settings come from the environment only** (`config.py`), and keys are never logged. Themes are `Theme` tuples in `config.py`: a short `instruction` for the agent and a `detail` the application adds to its prompt.
+
+### Kubernetes rollout troubleshooting
+
+`hack/local/release-demo.sh deploy` installs the release demo after Local. The console uses a separate read-only MCP endpoint, independently validates Kubernetes evidence in a sandbox, and calls the scoped writer only on an operator action. It verifies an approved repair against the Deployment, EndpointSlices and the checkout Service. The initial fixture has a deliberate readiness fault, so run the base `make verify` before installing it or after repair.
 
 ### The image step (`ail_demo/imaging/`)
 
@@ -109,7 +114,7 @@ One interface, `edit(image, prompt) -> image` (`ImageBackend`). Which implementa
 - A number stated on a public page carries a source note that names the long document and the exact text it was taken from, and the build fails when that text is gone:
 
   ```markdown
-  <!-- source: README.md "A stage job took 17.5 to 21 s (eight jobs, median 18.4 s" -->
+  <!-- source: docs/local.md "The default is `http://127.0.0.1:8088/`." -->
   ```
 
   So when a measurement changes in a long document, the public page that states it must change too.

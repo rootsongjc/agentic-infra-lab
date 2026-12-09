@@ -21,12 +21,12 @@ Five jobs:
 
 3. Languages. English at the root, Chinese under /zh/ (the i18n plugin; page.zh.md is the
    translation of page.md). A translation takes its H1 from the title in its front
-   matter. A page without a translation is shown in English under /zh/, with a note, and
-   is left out of the search index so that nothing is found twice.
+   matter. Each language has its own search index. A page without a translation is shown
+   in English under /zh/, with a note, and is left out of the Chinese index.
 
 2. Audience. The build is "public" unless DOCS_AUDIENCE=internal, and the audience must
    fit the docs_dir: a public build of anything but site/ is refused. A public build
-   applies website/public.yml: links to the (private) repository become plain text, and
+   applies website/public.yml: repository links in page content become plain text, and
    at the end every text file of the built site, and the text inside every diagram, is
    searched for strings that must not be published; one hit fails the build and removes
    the built site. The older mechanisms are still there for a page that needs them
@@ -54,6 +54,7 @@ import yaml
 from mkdocs.exceptions import PluginError
 from mkdocs.plugins import event_priority
 from mkdocs.structure.files import File
+from selectolax.lexbor import LexborHTMLParser, create_tag
 
 log = logging.getLogger("mkdocs.hooks.ail")
 
@@ -62,6 +63,7 @@ RULES_FILE = ROOT / "website" / "public.yml"
 EXTERNAL = ROOT / "site"  # the pages of the public site
 STYLESHEET = ROOT / "website" / "extra.css"
 STYLESHEET_URI = "stylesheets/extra.css"
+VIEWER_URI = "javascripts/diagram-viewer.js"
 DIAGRAMS = ROOT / "docs" / "assets" / "diagrams"
 BRANCH = "main"
 MERMAID_SRC = ROOT / ".out" / "docs-vendor" / "mermaid.min.js"  # website/fetch-mermaid.sh
@@ -178,12 +180,11 @@ def on_config(config):
             repo_links=(not public) or bool(rules.get("repository_links")),
         )
         if not _state["repo_links"]:
-            _state["forbidden"].append(re.compile(re.escape(_state["repo_url"].split("://", 1)[1])))
+            repo_path = _state["repo_url"].split("://", 1)[1]
+            _state["forbidden"].append(re.compile(re.escape(repo_path) + r"/[^\s\"'<>]"))
         for page in _state["excluded"]:
             if not (ROOT / page).is_file():
                 raise PluginError(f"{RULES_FILE.name}: exclude_pages names {page}, which does not exist")
-    if not _state["repo_links"]:
-        config.repo_url = None  # no link to the repository in the header either
     if config.nav:
         config.nav = _prune(config.nav, _state["excluded"])
     config.extra["audience"] = _state["audience"]
@@ -207,6 +208,8 @@ def on_files(files, config):
     _state["pages"] = {f.src_uri for f in files.documentation_pages()}
     if not files.get_file_from_path(STYLESHEET_URI):
         files.append(File.generated(config, STYLESHEET_URI, abs_src_path=str(STYLESHEET)))
+    if not files.get_file_from_path(VIEWER_URI):
+        files.append(File.generated(config, VIEWER_URI, abs_src_path=str(ROOT / "website" / "diagram-viewer.js")))
     if public:
         # The diagrams the pages show, and no other: what lies in docs/assets/diagrams
         # for the long documents is not published.
@@ -340,15 +343,37 @@ def on_page_markdown(markdown, page, config, files):
     return _rewrite_links(markdown, posixpath.dirname(page.file.src_uri), config)
 
 
+@event_priority(10)  # Add captions before GLightbox wraps the images.
 def on_page_content(html, page, config, files):
-    """Without repository links, a link into the repository keeps its text and loses its target."""
-    # Behind Cloudflare's proxy, "e-mail address obfuscation" takes `name@1.2.3`, a package
-    # and its version, for an address and replaces it. The site has no addresses (the
-    # public build refuses them), so the pages opt out, in Cloudflare's documented way.
+    """Show image descriptions as captions, then apply the site's link policy."""
+    if "<img " in html:
+        tree = LexborHTMLParser(html)
+        for img in tree.css("img"):
+            caption = (img.attributes.get("alt") or "").strip()
+            if not caption:
+                raise PluginError(f"{page.file.src_uri}: image needs alt text: {img.attributes.get('src')}")
+            linked = img.parent.tag == "a" and img.parent.inner_html.strip() == img.html
+            image = img.parent if linked else img
+            parent = image.parent
+            if parent.tag == "p" and parent.inner_html.strip() == image.html:
+                figure = create_tag("figure")
+                figure.attrs["class"] = "doc-figure"
+                figure.insert_child(image.clone())
+                label = create_tag("figcaption")
+                label.insert_child(caption)
+                figure.insert_child(label)
+                parent.replace_with(figure)
+            elif parent.tag != "figure" or not parent.css_first("figcaption"):
+                label = create_tag("span")
+                label.attrs["class"] = "image-caption"
+                label.insert_child(caption)
+                image.insert_after(label)
+        html = tree.body.inner_html
+    # Cloudflare's e-mail obfuscation otherwise mistakes package versions for addresses.
     html = f"<!--email_off-->{html}<!--/email_off-->"
     if _state["repo_links"]:
         return html
-    link = re.compile(r'<a href="' + re.escape(_state["repo_url"]) + r'(?:/[^"]*)?"[^>]*>(.*?)</a>', re.DOTALL)
+    link = re.compile(r'<a href="' + re.escape(_state["repo_url"]) + r'(?:[/?#][^"]*)?"[^>]*>(.*?)</a>', re.DOTALL)
     return link.sub(lambda m: m.group(1), html)
 
 
@@ -380,6 +405,15 @@ def on_post_page(output, page, config):
     # writes the site's name twice into the title.
     name = config.site_name
     output = output.replace(f"<title>{name} - {name}</title>", f"<title>{name}</title>", 1)
+    language, default = _language(config)
+    if language != default:
+        # Material resolves both the search index and result URLs against this base.
+        tag = re.search(r'(<script id="__config" type="application/json">)(.*?)(</script>)', output, re.S)
+        if not tag:
+            raise PluginError("Material search configuration is missing from the page")
+        settings = json.loads(tag[2])
+        settings["base"] = posixpath.join(settings["base"], language, "")
+        output = output[:tag.start(2)] + json.dumps(settings).replace("<", "\\u003c") + output[tag.end(2):]
     if not _state["mermaid"] or 'class="mermaid"' not in output:
         return output
     src = posixpath.relpath(MERMAID_URI, posixpath.dirname(page.file.dest_uri) or ".")
@@ -404,6 +438,26 @@ def _language_sitemaps(site: Path) -> None:
             head + "\n    ".join(own) + "\n</urlset>\n", encoding="utf-8")
 
 
+def _write_search_indexes(site: Path, languages, fallbacks: set[str]) -> None:
+    """Split the i18n plugin's merged index and resolve hits from each language's root."""
+    relative = Path("search/search_index.json")
+    merged = json.loads((site / relative).read_text(encoding="utf-8"))
+    locales = {lang.locale: "" if lang.default else lang.locale + "/" for lang in languages if lang.build}
+    prefixes = tuple(prefix for prefix in locales.values() if prefix)
+    for locale, prefix in locales.items():
+        entries = []
+        for doc in merged["docs"]:
+            location = doc["location"]
+            if location.partition("#")[0] in fallbacks:
+                continue
+            if (prefix and location.startswith(prefix)) or (not prefix and not location.startswith(prefixes)):
+                entries.append({**doc, "location": location.removeprefix(prefix)})
+        index = site / prefix / relative
+        index.parent.mkdir(exist_ok=True, parents=True)
+        data = {**merged, "config": {**merged["config"], "lang": [locale]}, "docs": entries}
+        index.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
 @event_priority(-100)  # after the i18n plugin, whose post-build step builds the other languages
 def on_post_build(config):
     _state["depth"] -= 1
@@ -414,14 +468,7 @@ def on_post_build(config):
         raise PluginError("a short page states something its source no longer says:\n  "
                           + "\n  ".join(sorted(set(_state["stale_sources"]))))
     _language_sitemaps(Path(config.site_dir))
-    if _state["fallbacks"]:
-        # Those pages are copies of the English ones: the search would find everything twice.
-        index = Path(config.site_dir) / "search" / "search_index.json"
-        data = json.loads(index.read_text(encoding="utf-8"))
-        data["docs"] = [d for d in data["docs"] if d["location"].split("#")[0] not in _state["fallbacks"]]
-        index.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        log.info("%d page(s) of another language's edition are shown in English, with a note, "
-                 "and left out of the search", len(_state["fallbacks"]))
+    _write_search_indexes(Path(config.site_dir), config.plugins["i18n"].config.languages, _state["fallbacks"])
     if not _state["public"]:
         return
     stale = [r["match"] for r in _state["replacements"] if not r["hits"]]

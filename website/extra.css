@@ -57,40 +57,57 @@
   text-align: center;
 }
 
-/* The draw.io diagrams (docs/assets/diagrams). Each has its own white background, so it
-   reads the same in the light and in the dark theme. A diagram fits the column, on a
-   phone too; a click or a tap opens it enlarged (the glightbox plugin), where it can be
-   zoomed and dragged. The plugin wraps each image in a link. */
-.md-typeset p:has(> a.glightbox > img[src*="diagrams/"]) {
-  text-align: center;
-}
-.md-typeset img[src*="diagrams/"] {
-  max-width: 100%;
-  height: auto;
-  border-radius: 8px;
-  cursor: zoom-in;
-}
-.md-typeset p:has(> a.glightbox > img[src*="diagrams/"]) + p > em:only-child {
-  display: block;
-  text-align: center;
-  font-size: 0.68rem;
+/* Share the accessible image description as a visible, localized caption. */
+.md-typeset .doc-figure { margin: 1.25em auto; text-align: center; }
+.md-typeset .doc-figure img { max-width: 100%; height: auto; cursor: zoom-in; }
+.md-typeset .doc-figure figcaption, .md-typeset .image-caption {
+  max-width: 80ch;
+  margin: .5rem auto 0;
+  font-size: .74rem;
   color: var(--md-default-fg-color--light);
 }
+.md-typeset .image-caption { display: inline-block; margin-inline: .4em; }
 
-/* The enlarged image. A diagram is an SVG about 1000 pixels wide, which the lightbox
-   would show no larger than that: let it fill the window instead, undistorted. Its own
-   white background and border are the frame, so the image box itself has none.
-   !important: the lightbox writes "width: auto" on the image itself. Not while zoomed
-   (a click, in a window narrower than the diagram), when the image has its full size
-   and is dragged. On a touch screen the lightbox zooms by pinching, whatever the size. */
-.glightbox-container .gslide-image img[src$=".svg"] {
+.glightbox-container .gslide-image {
+  width: 94vw;
+  height: 72vh;
+  height: 72dvh;
+  max-width: none !important;
+  overflow: hidden;
+  touch-action: none;
+  cursor: zoom-in;
+}
+.glightbox-container .gslide-image.magnified { cursor: grab; }
+.glightbox-container .gslide-image.magnified:active { cursor: grabbing; }
+.glightbox-container .gslide-image img {
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
   object-fit: contain;
-  background: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
-.glightbox-container .gslide:not(.zoomed) .gslide-image img[src$=".svg"] {
-  width: 96vw !important;
-  max-height: 94vh;
+.glightbox-container .diagram-zoom {
+  position: absolute;
+  z-index: 5;
+  top: max(12px, env(safe-area-inset-top));
+  left: 3vw;
+  display: flex;
+  overflow: hidden;
+  background: #243247;
+  border-radius: 6px;
 }
+.diagram-zoom button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 .5em;
+  color: white;
+  background: transparent;
+  cursor: pointer;
+  font: 600 16px/1 system-ui, sans-serif;
+}
+.diagram-zoom button:focus-visible { outline: 2px solid white; outline-offset: -3px; }
+.diagram-zoom button:disabled { opacity: .45; cursor: default; }
 /* With one image on a page there is nothing to step to. */
 .glightbox-container .gprev.disabled,
 .glightbox-container .gnext.disabled {

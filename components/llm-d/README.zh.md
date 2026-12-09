@@ -1,8 +1,8 @@
 ---
-title: components/llm-d
-source_hash: 389ebf47db73d94d
+source_hash: 916ba66e02eff4e9
+title: llm-d
 ---
 
-[llm-d](https://github.com/llm-d/llm-d) 是推理编排层。只用它的 endpoint picker（EPP）和基本路由；Agentgateway 调用 EPP 来选择一个 vLLM 副本。
+# llm-d
 
-状态：纸面上的配置。`values.yaml`（chart `llm-d-router-gateway` v1.0.0）。它由 `make virtual-test` 渲染并做 schema 检查，**未在真实硬件上验证**；什么都没有部署。见 [`../../docs/design.md`](../../docs/design.md)。
+此目录保留 [values.yaml](values.yaml)，用于实验和后续部署。状态和待验证事项见[未来计划](../../docs/roadmap.md)。

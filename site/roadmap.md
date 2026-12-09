@@ -1,51 +1,13 @@
-# Roadmap
+# Future plans
 
-The phases are ordered by priority, not by date. No date is promised for any of them.
+The first release covers the Apple silicon local deployment and its two demos. The items below are candidates for a later release.
 
-![The roadmap in three columns: what runs today in the Local option, what comes next, and what comes later](../docs/assets/diagrams/roadmap-public.svg)
-
-*The roadmap at a glance. Solid: runs today. Dashed: not started.*
-
-## Where it stands
-
-| Area | Status |
+| Area | What needs to be validated |
 | --- | --- |
-| Design of the stack, of the two options and of the demo | Written |
-| Pinned versions | Checked offline by `make virtual-test`: every chart and manifest renders and validates. That is a check on paper. It says nothing about a GPU, KVM or behaviour at run time |
-| Local option | Runs on one Mac, from `make provision` to `make verify`, without PowerContext |
-| Demo application | Act 1 and Act 3 run in Local. Act 2 and memory are not built |
-| Cloud option | Not started. No server, no GPU, no running cloud cluster |
-| Experiments, Grafana dashboards | Planned |
+| **Cloud deployment** | Bring up the proposed K3s environment on GPU infrastructure and verify the full request path there. |
+| **Inference and GPU sharing** | Test self-hosted serving with vLLM and vLLM-Omni, routing with llm-d, and allocation with HAMi. The current llm-d experiment uses synthetic backends. |
+| **Sandbox and agent platforms** | Evaluate Kata Containers, alternative sandbox managers, and a separate platform integration with kagent and Agent Substrate. |
+| **Persistent context** | Build and deploy PowerContext with its storage, then verify that an agent can retrieve context across runs. |
+| **Observability and load** | Compare tracing across alternative stacks, GPU metrics, and concurrent user load on live infrastructure. |
 
-## What comes next
-
-First, the things everything else waits for:
-
-- **Local, complete.** Build PowerContext for arm64, which has not been tried, so that
-  the agent has memory and the demo can end as designed.
-- **The demo.** Act 2, in which the audience uploads its own photos.
-- **Cloud, from the bottom up.** The two servers, K3s, gVisor and HAMi. Then the
-  inference path: vLLM replicas on GPU slices, llm-d choosing between them, the image
-  model on the same GPU. Then the execution and context paths on that cluster.
-- **Early checks on real hardware.** One of them: whether a model replica starts in an
-  11 GiB slice of the GPU with an 8192-token context. On paper it is tight.
-
-Then:
-
-- **Observability and experiments.** Dashboards, and three experiments: GPU sharing and
-  inference routing, secure agent execution (runc, gVisor and Kata compared), and
-  context continuity.
-- **Automation for Cloud.** `provision` to `destroy` for every profile, as Local has
-  today.
-
-Last:
-
-- **kagent**, the optional agent control plane, with Agent Substrate.
-
-## What will not change
-
-One layer, one project. Official charts and standard protocols, no adapters. One GPU and
-no high availability. Pinned versions, and a stack that can be created and destroyed
-with a command.
-
-Next: [short answers to common questions](faq.md).
+The cloud deployment remains a design with offline configuration checks.
