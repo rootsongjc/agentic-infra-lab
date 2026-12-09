@@ -11,7 +11,7 @@ import tempfile
 import yaml
 from pathlib import Path
 
-from check_site import check_redirects, compare, expected_pages, redirected, redirects, search
+from check_site import check_redirects, compare, expected_pages, patterns, redirected, redirects, search
 
 BUILT = (b"<html><body><!--email_off--><p>npm i @deepseek-ai/dsh@0.2.2-rc.1</p>"
          b"<!--/email_off--></body></html>\n")
@@ -90,6 +90,18 @@ class Event(unittest.TestCase):
     def test_a_meetup_talk_is_allowed(self):
         for text in ("a live demo in a meetup talk", "一次 meetup 的分享", "Kubernetes 1.37.2", "12 checks"):
             self.assertEqual(search("demo/index.html", f"<p>{text}</p>", self.RULES), [], text)
+
+
+class RepositoryLinks(unittest.TestCase):
+    def test_repository_home_is_allowed_and_file_links_are_flagged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = "https://github.com/owner/project"
+            (root / "mkdocs.yml").write_text(f"repo_url: {repo}\n", encoding="utf-8")
+            rules = patterns({"repository_links": False}, root)
+
+        self.assertEqual(search("index.html", f'<a href="{repo}">GitHub</a>', rules), [])
+        self.assertTrue(search("index.html", f'<a href="{repo}/blob/main/README.md">File</a>', rules))
 
 
 class Redirects(unittest.TestCase):

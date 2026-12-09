@@ -26,7 +26,7 @@ Five jobs:
 
 2. Audience. The build is "public" unless DOCS_AUDIENCE=internal, and the audience must
    fit the docs_dir: a public build of anything but site/ is refused. A public build
-   applies website/public.yml: links to the (private) repository become plain text, and
+   applies website/public.yml: repository links in page content become plain text, and
    at the end every text file of the built site, and the text inside every diagram, is
    searched for strings that must not be published; one hit fails the build and removes
    the built site. The older mechanisms are still there for a page that needs them
@@ -178,12 +178,11 @@ def on_config(config):
             repo_links=(not public) or bool(rules.get("repository_links")),
         )
         if not _state["repo_links"]:
-            _state["forbidden"].append(re.compile(re.escape(_state["repo_url"].split("://", 1)[1])))
+            repo_path = _state["repo_url"].split("://", 1)[1]
+            _state["forbidden"].append(re.compile(re.escape(repo_path) + r"/[^\s\"'<>]"))
         for page in _state["excluded"]:
             if not (ROOT / page).is_file():
                 raise PluginError(f"{RULES_FILE.name}: exclude_pages names {page}, which does not exist")
-    if not _state["repo_links"]:
-        config.repo_url = None  # no link to the repository in the header either
     if config.nav:
         config.nav = _prune(config.nav, _state["excluded"])
     config.extra["audience"] = _state["audience"]
@@ -348,7 +347,7 @@ def on_page_content(html, page, config, files):
     html = f"<!--email_off-->{html}<!--/email_off-->"
     if _state["repo_links"]:
         return html
-    link = re.compile(r'<a href="' + re.escape(_state["repo_url"]) + r'(?:/[^"]*)?"[^>]*>(.*?)</a>', re.DOTALL)
+    link = re.compile(r'<a href="' + re.escape(_state["repo_url"]) + r'(?:[/?#][^"]*)?"[^>]*>(.*?)</a>', re.DOTALL)
     return link.sub(lambda m: m.group(1), html)
 
 

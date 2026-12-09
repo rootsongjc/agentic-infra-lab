@@ -29,7 +29,8 @@ To look at the presenter's page without a cluster: `cd apps/demo && python -m ai
 ```sh
 make docs                                  # strict public build into .out/site (also creates .out/docs-venv)
 make docs DOCS_AUDIENCE=internal           # every document of the repository; never published
-make docs-serve [DOCS_AUDIENCE=internal]   # http://127.0.0.1:8000
+make docs-serve                            # port 8000 on localhost and LAN IPv4
+make docs-serve DOCS_AUDIENCE=internal     # http://127.0.0.1:8000 by default
 cd website && ../.out/docs-venv/bin/python -m unittest     # website unit tests (needs make docs first)
 make docs-i18n                             # which pages are translated, which are stale (warning only)
 make diagrams                              # re-export changed draw.io diagrams; needs draw.io desktop

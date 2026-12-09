@@ -13,9 +13,8 @@
 # What was reviewed, and how to extend the lists: website/README.md. When in doubt, a
 # thing is kept out.
 
-# Links from a page to a file of the repository and the link to the repository in the
-# header. The repository is private, so they would lead to a login page; false leaves
-# the text and drops the link. Set to true if the repository is published.
+# Controls repository links in page content. Keep false while the repository is private.
+# The GitHub icon links to the repository homepage on both editions.
 repository_links: false
 
 # The only directory pages are published from. check_site.py fails on any page of the

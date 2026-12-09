@@ -13,16 +13,21 @@ The documentation site: [MkDocs](https://www.mkdocs.org) with the
 ```sh
 make docs                          # strict build of the public site into .out/site
 make docs DOCS_AUDIENCE=internal   # every document as it is, for reading on this machine
-make docs-serve                    # http://127.0.0.1:8000, rebuilt on change (the public site)
-make docs-serve DOCS_AUDIENCE=internal
+make docs-serve                    # public preview on localhost and LAN IPv4, port 8000
+make docs-serve DOCS_AUDIENCE=internal  # internal preview on localhost, port 8000
 make docs-i18n                     # which pages have a Chinese translation, which are stale
 make docs-publish                  # PUBLISHES the public build of main; see "Publishing"
 make diagrams                      # re-export the draw.io diagrams that changed; see "Diagrams"
 make diagrams-check                # every diagram has an up-to-date export (CI runs it)
 ```
 
-All of it installs into a virtualenv under the git-ignored `.out/`; nothing is installed
-system-wide.
+Open the preview at `http://127.0.0.1:8000/` on this machine or use the machine's LAN
+IPv4 address for the public preview from another device. Both previews rebuild on
+change. Set `DOCS_ADDR` to choose a different listen address and port.
+
+The tools install into a virtualenv under the git-ignored `.out/`.
+On desktop, the left sidebar contains the site navigation and the current page's
+headings. The GitHub icon opens the project repository, which requires GitHub access.
 
 ## Internal and external
 
@@ -320,7 +325,7 @@ The external pages are written without any of that, and three nets lie under the
 | `pages_dir: site` | The built and the live site may hold no page that does not come from a Markdown file in `site/` ([`check_site.py`](check_site.py)) |
 | `exclude_pages` | `docs/runbook.md`: operational notes for the owner alone. It is not in `site/`, so it cannot be built; the search still looks for it, expects a 404 for it on the live site, and fails if a rule of `_redirects` would match it |
 | `forbidden` | The finished site is searched, the text inside its diagrams and `_redirects` included; one hit fails the build and removes the site. Patterns in English and in Chinese for every kind above, plus home-directory paths, e-mail addresses and the shapes of provider keys |
-| `repository_links: false` | A link into the private repository, and the one in the header, becomes plain text |
+| `repository_links: false` | Repository links in page content become plain text. The GitHub icon links to the repository homepage. |
 
 **Rules that were removed on 2026-11-30.** While the long documents were published,
 `public.yml` dropped three rows of "Recorded decisions" in `docs/design.md` and replaced
