@@ -44,6 +44,13 @@
     },
     "sha256": "b3385c5e1c153653b0493ea1f348c141fe1365d4ff9149a69e4c8e35373eb061"
   },
+  "local-deployment.drawio": {
+    "exports": {
+      "local-deployment-zh.svg": "459c114e6ad5a118041bf0e9f34804f7074b36f87a59647170969b3d1675d73a",
+      "local-deployment.svg": "d378ffcecebd091d4d7168f2ea306d3142744f4aa4e391c44e43032997eb42ee"
+    },
+    "sha256": "556bdaf6b7a2588a06879ab70a4c6895659136f0dde24698a5de3e052b6476c7"
+  },
   "one-trace.drawio": {
     "exports": {
       "one-trace.svg": "0225a3ef9fa6b16d1b7a59ea3ba4881badf3157c85452ede69846d69eb8a27f6"
@@ -57,6 +64,20 @@
     },
     "sha256": "3e379e674f915cd034050c01d86880eb8219e2d7661d647f6bc7f1bbcd8b39bf"
   },
+  "photo-call-topology.drawio": {
+    "exports": {
+      "photo-call-topology-zh.svg": "a19fb52ba9b0df0c7deceaabbbee8082076d6f46822bf2b1034593e0115cf984",
+      "photo-call-topology.svg": "e5b7128354df33451ab2dc828dd387a4f2936f74d4299c5bd0fa02c4ef3ca5a0"
+    },
+    "sha256": "9ced45a4acda2db5604f212dd284b7cdcdf4b1e27a2fe7605c948e97480bda42"
+  },
+  "photo-workflow.drawio": {
+    "exports": {
+      "photo-workflow-zh.svg": "2b1ef5ea984a3399b1a3d7e436bdd191579a2e123cd6947ff2dcf1e665a1b117",
+      "photo-workflow.svg": "a24de6a5793fb68a07fcce94faf7fe9d38a8fd185a58747697fe98bdf87da182"
+    },
+    "sha256": "cd150c542e5327cc182f6c74472b498ea55f99c87a2735f4987fd533b9e7938f"
+  },
   "roadmap-public.drawio": {
     "exports": {
       "roadmap-public-zh.svg": "2cb9f416b63aa7355433e828e068fcfcbd4b59ae0e799e685786ec258e0de15a",
@@ -69,6 +90,20 @@
       "roadmap.svg": "0b92d422861745eead39a9a735c1fabfe369f605c38547a627b432627e8a8c8d"
     },
     "sha256": "1369a2b7056f9448f055f40ac0da23f068d745aa4bd5b962757b7bcc44aa5513"
+  },
+  "rollout-call-topology.drawio": {
+    "exports": {
+      "rollout-call-topology-zh.svg": "56b91ef70d070b7076d48c7ea5385551d8fd1b78562810b6e4e67e3848d2dc8a",
+      "rollout-call-topology.svg": "a650a0b27ab1db4d049d45122ba16a02a3aca5aabcf569e8b52deba7511f9383"
+    },
+    "sha256": "b6d31feda6080ed30560a26047a8425b1423cdf12ebba0bfd53792511de5267b"
+  },
+  "rollout-workflow.drawio": {
+    "exports": {
+      "rollout-workflow-zh.svg": "7fa89a521ea8983929683475b48afe1cbb56a9a7acca779e12c54745484534a3",
+      "rollout-workflow.svg": "a7934beed42f8ee598f4935421792ddd58d28b6667b9bc1877bbf154fa5b4ecf"
+    },
+    "sha256": "18eb02ef30d5a5dd4f98885f1e8a76b53ef23705fdb6c5788ab741c18f95b6a5"
   },
   "sandbox-runtimes.drawio": {
     "exports": {
