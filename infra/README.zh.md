@@ -1,11 +1,8 @@
 ---
-title: infra
-source_hash: 3e99f88492396bcd
+source_hash: 032b187f114b1ad6
+title: 基础设施
 ---
 
-组件之下的一切：Vultr 服务器和 Kubernetes 集群。
+# 基础设施
 
-- [terraform/](terraform/)：在 Vultr 上创建资源。
-- [k3s/](k3s/)：Kubernetes 的 bootstrap。
-
-状态：计划中。
+Local 使用 OrbStack 虚拟机、单节点 K3s 及原生 macOS 模型服务。运行命令和检查方法见[本地部署指南](../docs/local.md)。其他基础设施方向见[未来计划](../docs/roadmap.md)。

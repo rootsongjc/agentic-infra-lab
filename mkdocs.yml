@@ -101,10 +101,10 @@ plugins:
           nav_translations:
             Home: 首页
             The stack: 技术栈
-            The demo: 演示
+            The demos: 两个演示
             Try it yourself: 动手试一试
             How it works: 工作原理
-            Roadmap: 路线图
+            Future plans: 未来计划
             FAQ: 常见问题
   # Click an image to enlarge it; drag to pan, click or pinch to zoom. The script and the
   # stylesheet come with the plugin and are served by the site itself.
@@ -142,9 +142,9 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - The stack: stack.md
-  - The demo: demo.md
+  - The demos: demo.md
   - Try it yourself: try-it.md
+  - The stack: stack.md
   - How it works: how-it-works.md
-  - Roadmap: roadmap.md
   - FAQ: faq.md
+  - Future plans: roadmap.md

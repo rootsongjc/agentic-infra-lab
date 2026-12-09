@@ -163,20 +163,12 @@ Source and export lie side by side in [`../docs/assets/diagrams/`](../docs/asset
 `name.drawio` is what is edited, `name.svg` is what the documents show, on GitHub and on
 the site. The exports are committed, so neither CI nor a reader needs draw.io.
 
-| Diagram | Shown in | On the public site | Chinese labels |
-| --- | --- | --- | --- |
-| `overview` | `README.md`, `site/index.md` | Yes | `overview-zh.svg` |
-| `architecture` | `docs/architecture.md`, `site/how-it-works.md` | Yes | `architecture-zh.svg` |
-| `demo-act1`, `demo-act3` | `docs/demo.md`, `apps/demo/README.md`, `site/demo.md` | Yes | `demo-act1-zh.svg`, `demo-act3-zh.svg` |
-| `topology-public` | `site/stack.md`: the visitor's version, the two Cloud servers named for what they are (control node, GPU node), without profile names | Yes | `topology-public-zh.svg` |
-| `topology` | `docs/deployment-options.md`, `docs/local.md`: with the node names `cp-0` and `gpu-0` and where each profile places the unpinned components | No | `topology-zh.svg` |
-| `sandbox-runtimes` | `docs/sandbox-options.md`, `experiments/README.md`, `site/how-it-works.md` | Yes | The English image |
-| `one-trace` | `docs/observability-options.md`, `site/how-it-works.md` | Yes | The English image |
-| `roadmap-public` | `site/roadmap.md`: the visitor's version, three columns (runs today, next, later), without internal labels, with the projects' logos | Yes | `roadmap-public-zh.svg` |
-| `roadmap` | `docs/roadmap.md`: the phases as the long document has them | No | The English image |
-| `telemetry` | `docs/observability-options.md` | No | The English image |
-| `install-order`, `gpu-budget` | `docs/design.md` | No | The English image |
-| `experiment-1`, `experiment-3` | `experiments/README.md` | No | The English image |
+The home and stack pages share `local-deployment.drawio`. The demo guide uses
+`photo-workflow.drawio` and `rollout-workflow.drawio`. The How it works page uses
+`photo-call-topology.drawio` and `rollout-call-topology.drawio`, based on the demo's
+[Call topology component](../apps/demo/ail_demo/static/topology.js). Each source has
+English and Chinese pages and embeds project logos from [the logo directory](../docs/assets/logos/).
+The public build copies only the SVGs referenced by pages under `site/`.
 
 **To change a diagram:** open `name.drawio` in draw.io desktop, edit, save, then
 
@@ -364,12 +356,12 @@ public build copies it to the root of the site. It is not served as a page.
 | --- | --- |
 | `/docs/local/`, `/profiles/local/` | `/try-it/` |
 | `/docs/demo/`, `/apps/demo/`, `/components/demo/` | `/demo/` |
-| `/docs/architecture/`, `/docs/design/`, `/docs/sandbox-options/`, `/docs/observability-options/` | `/how-it-works/` |
-| `/docs/deployment-options/`, `/docs/compatibility/`, `/docs/assets/logos/`, `/dashboards/` | `/stack/` |
-| `/components/` and the other 14 pages below it, `/profiles/` and `external-api`, `minimal`, `full`, `/harness/` and `deepseek`, `/infra/` and `k3s`, `terraform` | `/stack/` |
-| `/docs/roadmap/`, `/experiments/` | `/roadmap/` |
+| `/docs/architecture/`, `/docs/design/` | `/how-it-works/` |
+| `/docs/assets/logos/`, `/dashboards/` | `/stack/` |
+| `/components/`, `/profiles/`, `/harness/` and `/infra/` reference pages | `/stack/` |
+| Experimental component and profile pages, and `/infra/terraform/` | `/roadmap/` |
+| `/docs/roadmap/`, `/experiments/`, `/docs/deployment-options/`, `/docs/compatibility/`, `/docs/sandbox-options/`, `/docs/observability-options/` | `/roadmap/` |
 | `/docs/` (the index of the documents) | `/` |
-| `/docs/assets/diagrams/name.svg` | `/diagrams/name.svg`, which exists for the diagrams the external pages show |
 | `/` | Stays, with new content |
 
 Not redirected, on purpose: `/docs/runbook/`, which was never published and must answer
