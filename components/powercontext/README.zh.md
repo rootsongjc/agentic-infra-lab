@@ -1,5 +1,4 @@
 ---
-source_hash: f93522cd99bffa24
 title: PowerContext
 ---
 

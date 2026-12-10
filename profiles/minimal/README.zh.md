@@ -1,5 +1,4 @@
 ---
-source_hash: de4ae0c9d77fcaf7
 title: Minimal profile
 ---
 

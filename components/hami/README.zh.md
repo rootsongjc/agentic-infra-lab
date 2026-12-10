@@ -1,5 +1,4 @@
 ---
-source_hash: 593d6df7ac2b7c97
 title: HAMi
 ---
 

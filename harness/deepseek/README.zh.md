@@ -1,5 +1,4 @@
 ---
-source_hash: e055fd3c5dfd9e3b
 title: DeepSeek Harness
 ---
 

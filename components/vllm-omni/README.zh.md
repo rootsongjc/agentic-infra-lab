@@ -1,5 +1,4 @@
 ---
-source_hash: adda5c4310509faa
 title: vLLM-Omni
 ---
 

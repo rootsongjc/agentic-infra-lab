@@ -119,7 +119,7 @@ One interface, `edit(image, prompt) -> image` (`ImageBackend`). Which implementa
 
   So when a measurement changes in a long document, the public page that states it must change too.
 - The public build fails on any string matched by `website/public.yml` (`forbidden`, English and Chinese): Azure resource names, paths on the owner's machine, e-mail addresses, key shapes, the event's name and date, internal identifiers in the labels of published diagrams. When in doubt, keep it out.
-- Translations are `page.zh.md` beside `page.md`, with a `source_hash` of the English source. After bringing one in line: `python3 website/i18n_status.py --stamp docs/page.zh.md`. A stale translation is a warning, not a failure.
+- Translations are `page.zh.md` beside `page.md`. The English source hashes are tracked by translation path in `website/translation_hashes.json`. After bringing a translation in line: `python3 website/i18n_status.py --stamp docs/page.zh.md`. A stale translation produces a CI warning.
 - Diagrams are draw.io sources in `docs/assets/diagrams/` with committed SVG exports and `exports.json`. Commit the `.drawio`, the `.svg` and `exports.json` together. A file with pages `en` and `zh` gives `name.svg` and `name-zh.svg`; a public page uses a `-public` variant where the internal labels would leak, and a change of fact must then be made in both files.
 
 ## Gotchas

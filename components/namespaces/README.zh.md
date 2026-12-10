@@ -1,6 +1,5 @@
 ---
 title: 命名空间
-source_hash: de1e7a7d1bd70f4d
 ---
 
 # 命名空间

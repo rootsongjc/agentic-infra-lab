@@ -1,5 +1,4 @@
 ---
-source_hash: cc67f0eaa8391819
 title: 实验设计
 ---
 
