@@ -75,6 +75,21 @@ def token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def api_key(entry: str) -> str:
+    """The key of one entry (agent, operator) of inference/mcp-api-keys.
+
+    An entry is a JSON object, as the gateway reads it (components/agentgateway/manifests/mcp.yaml):
+    {"key": "...", "metadata": {"role": "agent"}}. A client of the gateway's /mcp presents the key
+    as its bearer token, so the application's Secret gets the key alone and nothing else of the
+    entry (owner decision 2026-12-10; the application read the whole object until then, config.py
+    still accepts both).
+    """
+    document = json.loads(entry)
+    if not isinstance(document, dict) or not isinstance(document.get("key"), str) or not document["key"]:
+        raise ValueError("an entry is not an object with a key")
+    return document["key"]
+
+
 def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
     """The Secrets each step reads, created before it. Never printed."""
     made = []
@@ -138,8 +153,13 @@ def ensure_secrets(cluster: Cluster, step_ids: set[str]) -> None:
             backend = "azure" if has_azure else "stub"
         elif backend not in ("stub", "gateway") and not key:
             backend = "stub"
-        data = {"mcp-agent": read("inference", "mcp-api-keys", "agent"),
-                "mcp-operator": read("inference", "mcp-api-keys", "operator"),
+        try:
+            mcp = {role: api_key(read("inference", "mcp-api-keys", role)) for role in ("agent", "operator")}
+        except ValueError as exc:
+            sys.exit(f"inference/mcp-api-keys: {exc}")
+        data = {"mcp-agent": mcp["agent"],
+                "mcp-operator": mcp["operator"],
+                # OpenSandbox's key is the entry itself: copied as it is.
                 "opensandbox-api-key": read("opensandbox-system", "opensandbox-api-key", "api-key"),
                 "image-backend": backend,
                 "image-model": os.environ.get("AIL_IMAGE_MODEL", ""),
