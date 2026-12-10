@@ -1,6 +1,8 @@
 ---
-source_hash: 5cac1c61694731d2
+source_hash: 37bbc05f0bc88f80
 title: 首页
+description: >-
+  在一台 Apple 芯片 Mac 上用 K3s、Agentgateway、llama.cpp 和 OpenSandbox 运行两条 Agent 工作流。
 ---
 
 # Agentic Infra Lab

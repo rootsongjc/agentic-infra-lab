@@ -1,3 +1,8 @@
+---
+description: >-
+  Set up Agentic Infra Lab on an Apple silicon Mac with OrbStack and run the photo editing and rollout troubleshooting demos.
+---
+
 # Try it yourself
 
 Use an Apple silicon Mac with OrbStack running, Helm, Python 3 with PyYAML, and curl. The first setup needs network access and disk space for the pinned downloads, model and images.

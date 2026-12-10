@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import yaml
@@ -231,6 +232,12 @@ def check_live(base: str, site: Path, files: list[Path], excluded: list[str],
             return found + [f"{url}: HTTP {status}, expected {expected}"], 0, 0
         if path is None:
             return found, 0, 0
+        if path == site / "robots.txt":
+            # Cloudflare can add crawler directives to the file served by the origin.
+            expected_sitemaps = sitemap_directives(path.read_text(encoding="utf-8"))
+            actual_sitemaps = sitemap_directives(body.decode("utf-8", errors="replace"))
+            return found + [f"{url}: missing Sitemap: {value}"
+                            for value in sorted(expected_sitemaps - actual_sitemaps)], 0, 0
         differs, added, removed = compare(body, path.read_bytes())
         return found + ([f"{url}: {differs}"] if differs else []), added, bool(removed)
 
@@ -251,6 +258,28 @@ def check_live(base: str, site: Path, files: list[Path], excluded: list[str],
               + (f"; Cloudflare's analytics script added to {beacons} page(s)" if beacons else "")
               + (f"; the e-mail opt-out markers removed from {unmarked} page(s)" if unmarked else ""))
     return problems
+
+
+def sitemap_directives(robots: str) -> set[str]:
+    directives = (line.partition(":") for line in robots.splitlines())
+    return {value.strip() for key, _, value in directives if key.strip().lower() == "sitemap"}
+
+
+def check_sitemap(site: Path) -> list[str]:
+    sitemap = site / "sitemap.xml"
+    try:
+        root = ET.parse(sitemap).getroot()
+    except (OSError, ET.ParseError) as error:
+        return [f"sitemap.xml: {error}"]
+    locations = [node.text or "" for node in root.findall(".//{*}loc")]
+    urls = [urllib.parse.urlsplit(location) for location in locations]
+    if not urls or any(url.scheme not in {"http", "https"} or not url.netloc for url in urls):
+        return ["sitemap.xml: expected absolute HTTP(S) URLs"]
+    robots = site / "robots.txt"
+    directives = sitemap_directives(robots.read_text(encoding="utf-8")) if robots.is_file() else set()
+    if not any(url.endswith("/sitemap.xml") and urllib.parse.urljoin(url, "./") in locations for url in directives):
+        return ["robots.txt: missing the public sitemap URL"]
+    return []
 
 
 def main() -> int:
@@ -274,7 +303,7 @@ def main() -> int:
     if not (args.site / "index.html").is_file() or len(files) < 10:
         raise SystemExit(f"error: {args.site} does not look like the built site")
 
-    problems = []
+    problems = check_sitemap(args.site)
     for path in files:
         rel = path.relative_to(args.site).as_posix()
         problems += search(rel, path.read_text(encoding="utf-8", errors="replace"), pats)

@@ -1,3 +1,8 @@
+---
+description: >-
+  Run two agentic AI workflows on one Apple silicon Mac with K3s, Agentgateway, llama.cpp, and OpenSandbox.
+---
+
 # Agentic Infra Lab
 
 Run two agent workflows on an Apple silicon Mac with one K3s node in OrbStack. Qwen3-4B runs on macOS through llama.cpp. Agentgateway routes model and tool calls, and OpenSandbox runs short-lived tasks under gVisor.

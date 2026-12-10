@@ -1,6 +1,8 @@
 ---
-source_hash: 89c7c7c4686203b0
+source_hash: df2e2de70cc4aa91
 title: 工作原理
+description: >-
+  跟踪两个演示中的模型和工具调用，了解请求如何经过 Agentgateway、DeepSeek Harness、llama.cpp 和 OpenSandbox。
 ---
 
 # 工作原理

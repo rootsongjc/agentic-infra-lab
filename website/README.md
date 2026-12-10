@@ -497,7 +497,11 @@ public one, no credentials; only the public build is kept. The `deploy` job is *
 | `CLOUDFLARE_PAGES_PROJECT` | variable | The Pages project's name. Setting it switches deploys on |
 | `CLOUDFLARE_API_TOKEN` | secret | A token with Account, Cloudflare Pages, Edit |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | The account ID (`npx wrangler whoami` prints it) |
-| `DOCS_SITE_URL` | variable, optional | The site's address, for canonical links and the sitemap |
+| `DOCS_SITE_URL` | variable, optional | Overrides the public address in `mkdocs.yml` for canonical links and the sitemap |
+
+The public build lists both languages in `sitemap.xml` and declares its URL in
+`robots.txt`. The public-site check requires absolute sitemap URLs and verifies
+the `Sitemap:` directive on the live site when run with `--live`.
 
 ### If the site should be private after all
 

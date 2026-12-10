@@ -1,3 +1,8 @@
+---
+description: >-
+  See which cloud deployments and alternative components are planned or still untested in Agentic Infra Lab.
+---
+
 # Future plans
 
 The first release covers the Apple silicon local deployment and its two demos. The items below are candidates for a later release.

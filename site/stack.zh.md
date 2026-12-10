@@ -1,6 +1,8 @@
 ---
-source_hash: c3bec198a2e066bd
+source_hash: dda4a96b01fe2ab6
 title: 技术栈
+description: >-
+  了解 K3s、Agentgateway、llama.cpp、DeepSeek Harness 和 OpenSandbox 在本地实验环境中如何协作。
 ---
 
 # 技术栈

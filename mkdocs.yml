@@ -7,8 +7,8 @@
 site_name: Agentic Infra Lab
 site_description: >-
   A minimal, reproducible, modular reference implementation of Agentic AI infrastructure.
-# Set when the address is known (the deploy workflow passes the variable DOCS_SITE_URL).
-site_url: !ENV [DOCS_SITE_URL, ""]
+# Use the public canonical address for builds, with an override for alternate hosts.
+site_url: !ENV [DOCS_SITE_URL, "https://agentic-infra-lab.jimmysong.io/"]
 repo_url: https://github.com/rootsongjc/agentic-infra-lab
 repo_name: rootsongjc/agentic-infra-lab
 edit_uri: ""

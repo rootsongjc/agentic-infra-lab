@@ -54,7 +54,9 @@ jobs:
       - name: Strict build, public
         env:
           DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL }}
-        run: make docs DOCS_AUDIENCE=public
+        run: |
+          if [ -z "$DOCS_SITE_URL" ]; then unset DOCS_SITE_URL; fi
+          make docs DOCS_AUDIENCE=public
 
       # The search that `make docs-publish` runs before it uploads: forbidden strings,
       # every page from site/, the excluded pages absent, the redirects of removed pages.

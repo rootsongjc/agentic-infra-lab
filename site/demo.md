@@ -1,3 +1,8 @@
+---
+description: >-
+  Explore two agent demos: photo editing with sandboxed tools and Kubernetes rollout troubleshooting with operator approval.
+---
+
 # The demos
 
 Open the catalog URL printed by `make demo PROFILE=local`. Use **Call topology** in either demo to inspect the roles of the components and the calls between them.
