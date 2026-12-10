@@ -12,6 +12,7 @@ title: 演示应用
 | [worker.py](ail_demo/worker.py)、[pipeline.py](ail_demo/pipeline.py) | 照片队列、沙箱与 Agent 生命周期、实际运行进度。 |
 | [agent.py](ail_demo/agent.py)、[sandboxes.py](ail_demo/sandboxes.py) | DeepSeek Harness profile 和运行时、OpenSandbox 生命周期。 |
 | [release_console.py](ail_demo/release_console.py)、[release_tools.py](ail_demo/release_tools.py) | 发布诊断、证据校验、修复确认，以及受限的 Kubernetes 读写。 |
+| [model_usage.py](ail_demo/model_usage.py)、[model-usage.js](ail_demo/static/model-usage.js) | 从模型响应采集 Harness 逐轮指标，并在两个演示页面渲染。 |
 | [telemetry.py](ail_demo/telemetry.py)、[static/](ail_demo/static/) | 指标与 span 查询、页面资源和中英文字符串表。 |
 
 界面操作见[两个演示](../../docs/demo.md)，验证和写入边界见[实现设计](../../docs/design.md)。

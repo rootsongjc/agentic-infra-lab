@@ -48,7 +48,7 @@ Refresh the catalog and open **Kubernetes rollout troubleshooting** at `/demos/r
 | Local stack | Runs on Apple silicon with OrbStack, K3s and gVisor. |
 | Photo demo | Runs on the local stack. The image backend is a stub without credentials. Azure and Alibaba Model Studio have edited synthetic test images in recorded runs. |
 | Rollout demo | Runs on local K3s after the separate install. Rehearsal evidence is recorded in the runbook. |
-| Observability | Prometheus and Grafana are deployed with Local. Add `TRACING=on` to both `deploy` and `verify` for Jaeger. |
+| Observability | Both demos display [model usage and latency](docs/demo.md#agent-model-usage). Prometheus and Grafana are deployed with Local. Add `TRACING=on` to both `deploy` and `verify` for Jaeger. |
 | Standalone preview | Simulates the photo workflow. The rollout page shows a read-only topology. |
 
 Stop the gateway entry with **Ctrl+C**. Run `make destroy PROFILE=local` to stop the local model server and delete the lab VM. Downloads remain cached by default.

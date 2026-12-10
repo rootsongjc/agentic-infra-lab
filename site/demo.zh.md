@@ -8,6 +8,8 @@ description: >-
 
 打开 `make demo PROFILE=local` 打印的目录页地址。在任一演示中打开**调用拓扑**，即可查看各组件的职责和调用关系。
 
+每轮模型调用完成后，两个演示的 **Agent 模型用量**都会更新。面板显示任务 token 合计，以及逐轮的输入、缓存输入、输出 token、首 token 延迟（TTFT）、预填充耗时和生成速率。关闭追踪时也能查看。
+
 ## 照片编辑
 
 ![照片编辑时序。图像工具启动编辑，沙箱等待结果并为图片添加标记。](../docs/assets/diagrams/photo-workflow-zh.svg)

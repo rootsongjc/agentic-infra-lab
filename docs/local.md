@@ -51,7 +51,28 @@ kubectl get events -A --sort-by=.lastTimestamp
 
 Use `orb -m ail-local` to inspect the VM itself. Inside it, `sudo systemctl status k3s --no-pager` and `sudo journalctl -u k3s -n 100 -f` show the service status and recent logs.
 
+## Use the local model
+
+On the Mac running the lab, open the [llama.cpp chat UI](http://127.0.0.1:8080/). An OpenAI-compatible client can use `http://127.0.0.1:8080/v1` as its base URL and `qwen3-4b` as its model. The local server binds to loopback and requires no API key. From the repository root, `hack/local/llama.sh status` checks the server and `hack/local/llama.sh start` starts it if needed.
+
+```sh
+curl -fsS http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qwen3-4b","messages":[{"role":"user","content":"Explain TTFT in one sentence."}],"max_tokens":64}' \
+  | python3 -m json.tool
+```
+
+Read the response's `usage` for token counts, `timings.prompt_ms` for prefill and `timings.predicted_per_second` for generation speed. To inspect SSE, use `curl -N` with `"stream":true` and `"stream_options":{"include_usage":true}` in the request. The final usage event carries the counts. A streaming client measures TTFT from request start to the first event with model output.
+
+To test the model through Agentgateway, run this in a separate terminal with the lab kubeconfig and repeat the request on port `18080`:
+
+```sh
+kubectl -n inference port-forward svc/inference-gateway 18080:80
+```
+
 ## Traces and metrics
+
+Use **Agent model usage** on either [demo page](demo.md#agent-model-usage) to inspect individual calls and the run total. It works with tracing off. Agentgateway exports aggregate Prometheus histograms, including `agentgateway_gen_ai_client_token_usage` and `agentgateway_gen_ai_server_time_to_first_token`. With Jaeger, inspect model spans by trace ID for attributes such as `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`. The llama.cpp `/metrics` endpoint is separate and requires the server to start with `--metrics`.
 
 Run each port-forward in a separate terminal with the lab kubeconfig:
 

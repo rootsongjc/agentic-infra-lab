@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+import httpx
 import uvicorn
 from mcp.server.mcpserver import MCPServer
 
@@ -11,6 +12,7 @@ from . import web
 from .config import Settings
 from .telemetry import Telemetry
 from .imaging import make_backend
+from .model_usage import ModelProxy
 from .state import State
 from .worker import Worker
 
@@ -52,15 +54,18 @@ async def serve() -> None:
     state = State(settings)
     state.backend_name, state.backend_real, state.backend_mode = backend.name, backend.real, backend.mode
     tele = Telemetry(settings)
-    worker = Worker(settings, state, backend, tele)
     log = logging.getLogger("ail")
     log.info("image backend: %s, mode %s (%s)%s", backend.name, backend.mode,
              "real provider" if backend.real else "STUB, no image model",
              f"; if it refuses or fails: {backend.fallback.name}" if getattr(backend, "fallback", None) else "")
     log.info("jobs at once: %d; tracing: %s", settings.max_concurrent_jobs, "on" if settings.jaeger_url else "off")
-    servers = [uvicorn.Server(uvicorn.Config(web.build(settings, state, worker, tele), host="0.0.0.0", port=8080, log_level="warning")),
-               uvicorn.Server(uvicorn.Config(tool_app(worker), host="0.0.0.0", port=8081, log_level="warning"))]
-    await asyncio.gather(worker.run_forever(), *(s.serve() for s in servers))
+    async with httpx.AsyncClient(timeout=settings.agent_timeout_seconds) as client:
+        proxy = ModelProxy(settings.gateway_url, client)
+        worker = Worker(settings, state, backend, tele, proxy)
+        servers = [proxy.server(),
+                   uvicorn.Server(uvicorn.Config(web.build(settings, state, worker, tele), host="0.0.0.0", port=8080, log_level="warning")),
+                   uvicorn.Server(uvicorn.Config(tool_app(worker), host="0.0.0.0", port=8081, log_level="warning"))]
+        await asyncio.gather(*(s.serve() for s in servers), worker.run_forever())
 
 
 if __name__ == "__main__":

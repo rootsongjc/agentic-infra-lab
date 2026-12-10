@@ -19,6 +19,7 @@ const MAX_SIDE = 1536;
 import {changes, lang, setLang, tables as STR} from "/static/locale.js";
 import {imageEvidence} from "/static/topology-data.mjs";
 import {mountTopology} from "/static/topology.js";
+import {renderModelUsage} from "/static/model-usage.js";
 const K = (key) => key;                       // marks a key that is kept in a table before it is used
 const M = (k, v) => ({ k, v });               // a message kept for later, so that it follows the language
 function show(value) {
@@ -335,6 +336,7 @@ function render() {
   const now = job ? elapsed(job) : 0;
   updateTopology({...imageEvidence(job, traces.job), simulated: Boolean(server.simulation)}, lang);
   renderTop(job, now); renderPipeline(job, now); renderPictures(job, now); renderControls(job); renderGuardrails(); renderTimeline(job);
+  renderModelUsage($("model-usage"), job?.model_usage, t, lang, Boolean(server.simulation));
 }
 
 function badge(node, text, tone) { node.textContent = text; node.className = `badge ${tone}`.trim(); }
