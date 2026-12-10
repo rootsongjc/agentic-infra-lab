@@ -5,23 +5,24 @@
     i18n_status.py --github        the same, with the warnings as GitHub annotations
     i18n_status.py --stamp FILE... record that FILE (a page.zh.md) matches its source now
 
-page.zh.md is the translation of page.md. Its front matter holds `source_hash`, the first
-16 hex digits of the sha256 of page.md as it was when the translation was last brought up
-to date. When page.md changes, the hashes differ and the translation is reported as
-stale. A stale translation is a warning, not a failure: the exit status is 1 only for a
-translation without a title or a hash, or without a source.
+page.zh.md is the translation of page.md. The translation_hashes.json manifest records
+the first 16 hex digits of the SHA-256 of each English source at the last translation
+update. When page.md changes, the translation is reported as stale. Missing titles,
+hashes and source pages fail the check.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LANGUAGE = "zh"
+MANIFEST = ROOT / "website" / "translation_hashes.json"
+SUFFIX = ".zh.md"
 FRONT = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 CJK = re.compile(r"[\u4e00-\u9fff]")
 
@@ -38,14 +39,38 @@ def front(path: Path) -> dict[str, str]:
     return {key.strip(): value.strip().strip("\"'") for key, value in pairs}
 
 
-def stamp(path: Path) -> None:
-    source = path.with_name(path.name.replace(f".{LANGUAGE}.md", ".md"))
-    text = path.read_text(encoding="utf-8")
-    new, count = re.subn(r"(?m)^source_hash:.*$", f"source_hash: {digest(source)}", text, count=1)
-    if not count or not FRONT.match(text):
-        raise SystemExit(f"error: {path} has no source_hash line in its front matter")
-    path.write_text(new, encoding="utf-8")
-    print(f"{path}: source_hash {digest(source)}")
+def read_hashes() -> dict[str, str]:
+    try:
+        hashes = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"error: cannot read {MANIFEST.name}: {error}") from error
+    if not isinstance(hashes, dict) or any(
+        not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{16}", value)
+        for value in hashes.values()
+    ):
+        raise SystemExit(f"error: {MANIFEST.name} must map translation paths to 16-digit hex hashes")
+    return hashes
+
+
+def stamp(paths: list[Path], hashes: dict[str, str]) -> None:
+    updates = {}
+    for path in paths:
+        resolved = path.resolve()
+        if not resolved.is_relative_to(ROOT):
+            raise SystemExit(f"error: {path} is outside the repository")
+        translated = resolved.relative_to(ROOT).as_posix()
+        if not translated.endswith(SUFFIX) or translated.startswith("website/") or not resolved.is_file():
+            raise SystemExit(f"error: {path} is not a translation checked by CI")
+        if not front(resolved).get("title"):
+            raise SystemExit(f"error: {path} needs `title` in its front matter")
+        source = ROOT / (translated.removesuffix(SUFFIX) + ".md")
+        if not source.is_file():
+            raise SystemExit(f"error: {path} has no source {source.relative_to(ROOT)}")
+        updates[translated] = digest(source)
+    hashes.update(updates)
+    MANIFEST.write_text(json.dumps(hashes, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    for path, value in updates.items():
+        print(f"{path}: recorded {value} in {MANIFEST.name}")
 
 
 def main() -> int:
@@ -53,15 +78,15 @@ def main() -> int:
     parser.add_argument("--github", action="store_true")
     parser.add_argument("--stamp", nargs="+", type=Path, metavar="FILE")
     args = parser.parse_args()
+    hashes = read_hashes()
     if args.stamp:
-        for path in args.stamp:
-            stamp(path)
+        stamp(args.stamp, hashes)
         return 0
 
     listed = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "*.md"],
                             cwd=ROOT, check=True, capture_output=True, text=True).stdout.split("\0")
     tracked = {path for path in listed if (ROOT / path).is_file()}
-    suffix = f".{LANGUAGE}.md"
+    suffix = SUFFIX
     pages = sorted(p for p in tracked if not p.endswith(suffix) and not p.startswith("website/"))
     translations = {p for p in tracked if p.endswith(suffix) and not p.startswith("website/")}
     errors, stale, rows, done_words, all_words = [], [], [], 0, 0
@@ -75,10 +100,13 @@ def main() -> int:
         translations.discard(translated)
         meta = front(ROOT / translated)
         chars = len(CJK.findall((ROOT / translated).read_text(encoding="utf-8")))
-        if not meta.get("title") or not meta.get("source_hash"):
-            errors.append(f"{translated}: needs `title` and `source_hash` in its front matter")
+        if not meta.get("title"):
+            errors.append(f"{translated}: needs `title` in its front matter")
+        if translated not in hashes:
+            errors.append(f"{translated}: missing from {MANIFEST.name}; run --stamp {translated}")
+        if not meta.get("title") or translated not in hashes:
             state = "ERROR"
-        elif meta["source_hash"] != digest(ROOT / page):
+        elif hashes[translated] != digest(ROOT / page):
             stale.append((translated, page))
             state = "STALE"
         else:
@@ -87,12 +115,13 @@ def main() -> int:
         rows.append((page, words, state, f"{chars} Chinese characters"))
     errors += [f"{t}: has no source {t[:-len(suffix)]}.md" for t in sorted(translations)]
 
-    width = max(len(r[0]) for r in rows)
+    width = max((len(r[0]) for r in rows), default=0)
     for page, words, state, note in rows:
         print(f"{page:<{width}}  {words:>6} words  {state:<12} {note}")
     done = sum(1 for r in rows if r[2] != "English only")
+    coverage = 100 * done_words // all_words if all_words else 0
     print(f"\n{done} of {len(rows)} pages translated; {done_words} of {all_words} English words "
-          f"({100 * done_words // all_words}%); {len(stale)} stale")
+          f"({coverage}%); {len(stale)} stale")
     for translated, page in stale:
         text = (f"{translated} is behind {page}: bring the translation up to date, then "
                 f"`website/i18n_status.py --stamp {translated}`")

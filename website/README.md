@@ -251,7 +251,6 @@ language switch in the header that stays on the same page
   ```yaml
   ---
   title: 路线图
-  source_hash: c879a86b12ce43ad
   ---
   ```
   The body starts at `##`; the page's H1 is made from `title`. Paragraphs are not
@@ -268,16 +267,17 @@ edition and are no longer published. They were written as translations of what w
 the public text: where that text left a passage out or reworded it, the Chinese page has
 the public wording, and the runbook is not translated.
 
-**Keeping them in step.** `source_hash` records which version of the English page the
-translation matches. `make docs-i18n` lists every page, whether it is translated, and
-which translations are behind; CI shows a stale translation as a warning on the run, not
-a failure. To update one: bring `page.zh.md` in line with `page.md`, then
+**Keeping them in step.** `website/translation_hashes.json` records
+the English source hash for each repository-relative translation path.
+`make docs-i18n` lists every page and flags translations whose source has changed.
+CI reports a stale translation as a warning and a missing hash as an error.
+After bringing `page.zh.md` in line with `page.md`, update the manifest with
 
 ```sh
 python3 website/i18n_status.py --stamp docs/page.zh.md
 ```
 
-A new translation: copy the header above with any `source_hash`, write the page, stamp
+A new translation: add a translated `title` as shown above, write the page, stamp
 it, and (for a file outside `site/`, `docs/` and the other linked directories, such as
 `README.zh.md`) add its symbolic link in `website/content/`. The pages of `site/` are
 tracked the same way: `python3 website/i18n_status.py --stamp site/*.zh.md` after
@@ -497,7 +497,11 @@ public one, no credentials; only the public build is kept. The `deploy` job is *
 | `CLOUDFLARE_PAGES_PROJECT` | variable | The Pages project's name. Setting it switches deploys on |
 | `CLOUDFLARE_API_TOKEN` | secret | A token with Account, Cloudflare Pages, Edit |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | The account ID (`npx wrangler whoami` prints it) |
-| `DOCS_SITE_URL` | variable, optional | The site's address, for canonical links and the sitemap |
+| `DOCS_SITE_URL` | variable, optional | Overrides the public address in `mkdocs.yml` for canonical links and the sitemap |
+
+The public build lists both languages in `sitemap.xml` and declares its URL in
+`robots.txt`. The public-site check requires absolute sitemap URLs and verifies
+the `Sitemap:` directive on the live site when run with `--live`.
 
 ### If the site should be private after all
 

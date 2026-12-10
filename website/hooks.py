@@ -49,6 +49,7 @@ import posixpath
 import re
 import shutil
 from pathlib import Path
+from urllib.parse import urljoin
 
 import yaml
 from mkdocs.exceptions import PluginError
@@ -163,6 +164,8 @@ def on_config(config):
                 f"DOCS_AUDIENCE={audience} does not fit docs_dir {config.docs_dir}: the public "
                 "site is built from site/ with mkdocs.yml, the internal edition from "
                 "website/content with mkdocs.internal.yml. Use `make docs`.")
+        if public and not config.site_url:
+            raise PluginError("the public build needs a site_url; unset DOCS_SITE_URL to use the default")
         _state.update(
             audience=audience,
             public=public,
@@ -400,11 +403,17 @@ _MERMAID_MIN_WIDTH = """
 
 
 def on_post_page(output, page, config):
-    """Pages with a diagram load the site's own Mermaid, before the theme looks for one."""
+    """Set absolute language links and adjust the theme's search and diagram scripts."""
     # The home page of another language is not "the homepage" to the theme, which then
     # writes the site's name twice into the title.
     name = config.site_name
     output = output.replace(f"<title>{name} - {name}</title>", f"<title>{name}</title>", 1)
+    if _state["public"] and page.canonical_url:
+        output = re.sub(
+            r'(<link rel="alternate" href=")([^"]*)(" hreflang="[^"]*">)',
+            lambda m: m[1] + html.escape(urljoin(page.canonical_url, html.unescape(m[2]))) + m[3],
+            output,
+        )
     language, default = _language(config)
     if language != default:
         # Material resolves both the search index and result URLs against this base.
@@ -424,16 +433,17 @@ def on_post_page(output, page, config):
     return output
 
 
-def _language_sitemaps(site: Path) -> None:
+def _language_sitemaps(site: Path, site_url: str | None) -> None:
     """The theme's language switch asks for /<language>/sitemap.xml; there is one sitemap, at the root."""
     root = site / "sitemap.xml"
     if not root.is_file():
         return
     text = root.read_text(encoding="utf-8")
     head, urls = text[:text.index("<url>")], re.findall(r"<url>.*?</url>", text, re.DOTALL)
+    base = site_url.rstrip("/") + "/" if site_url else ""
     for directory in sorted(d for d in site.iterdir() if d.is_dir() and (d / "index.html").is_file()
                             and re.fullmatch(r"[a-z]{2}(-[A-Za-z]+)?", d.name)):
-        own = [u for u in urls if re.search(rf"<loc>(https?://[^/]+/)?{directory.name}/", u)]
+        own = [u for u in urls if f"<loc>{base}{directory.name}/" in u]
         (directory / "sitemap.xml").write_text(
             head + "\n    ".join(own) + "\n</urlset>\n", encoding="utf-8")
 
@@ -467,10 +477,13 @@ def on_post_build(config):
         shutil.rmtree(config.site_dir)
         raise PluginError("a short page states something its source no longer says:\n  "
                           + "\n  ".join(sorted(set(_state["stale_sources"]))))
-    _language_sitemaps(Path(config.site_dir))
+    _language_sitemaps(Path(config.site_dir), config.site_url)
     _write_search_indexes(Path(config.site_dir), config.plugins["i18n"].config.languages, _state["fallbacks"])
     if not _state["public"]:
         return
+    (Path(config.site_dir) / "robots.txt").write_text(
+        f"Sitemap: {config.site_url.rstrip('/')}/sitemap.xml\n", encoding="utf-8"
+    )
     stale = [r["match"] for r in _state["replacements"] if not r["hits"]]
     stale += [r["text"] for r in _state["drop_rows"] if not r["hits"]]
     if stale:

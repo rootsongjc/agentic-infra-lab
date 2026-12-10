@@ -1,6 +1,7 @@
 ---
-source_hash: 7c3feb688192453c
 title: 两个演示
+description: >-
+  体验两个 Agent 演示：在沙箱中调用工具编辑照片，以及经操作员批准后修复 Kubernetes 发布故障。
 ---
 
 # 两个演示

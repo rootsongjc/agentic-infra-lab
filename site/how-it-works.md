@@ -1,3 +1,8 @@
+---
+description: >-
+  Trace model and tool calls through Agentgateway, DeepSeek Harness, llama.cpp, and OpenSandbox in both demos.
+---
+
 # How it works
 
 Both demos use the same loopback entry on the Mac. The browser reaches Agentgateway in K3s through that entry. DeepSeek Harness routes language model requests through the gateway to llama.cpp on macOS.

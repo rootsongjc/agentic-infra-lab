@@ -1,5 +1,4 @@
 ---
-source_hash: 5b50e249e5e9c572
 title: kagent
 ---
 

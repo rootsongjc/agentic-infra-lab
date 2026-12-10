@@ -1,5 +1,4 @@
 ---
-source_hash: a930afd80d930c71
 title: K3s
 ---
 

@@ -1,6 +1,7 @@
 ---
-source_hash: fcea9af1c24e8883
 title: 未来计划
+description: >-
+  查看 Agentic Infra Lab 计划尝试的云端部署和替代组件，了解哪些方案仍待验证。
 ---
 
 # 未来计划

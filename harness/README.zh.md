@@ -1,6 +1,5 @@
 ---
 title: Harness
-source_hash: df10ead996be5a2a
 ---
 
 # Harness

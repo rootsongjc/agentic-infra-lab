@@ -10,6 +10,7 @@
 INHERIT: mkdocs.yml
 
 site_name: Agentic Infra Lab (internal)
+site_url: null
 docs_dir: website/content
 
 watch:

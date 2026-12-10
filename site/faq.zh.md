@@ -1,6 +1,7 @@
 ---
-source_hash: 9e199e8bc54ddb6c
 title: 常见问题
+description: >-
+  了解本地实验环境的硬件和服务要求，以及两个 Agent 演示分别能做什么。
 ---
 
 # 常见问题（FAQ）

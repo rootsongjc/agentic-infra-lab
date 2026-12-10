@@ -1,5 +1,4 @@
 ---
-source_hash: c17d9c1ca37dccf8
 title: Local profile
 ---
 

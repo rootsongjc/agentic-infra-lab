@@ -1,5 +1,4 @@
 ---
-source_hash: 2d85740858d670d8
 title: Agent Substrate
 ---
 

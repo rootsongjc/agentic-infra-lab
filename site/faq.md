@@ -1,3 +1,8 @@
+---
+description: >-
+  Find answers about the local lab, its hardware and provider requirements, and what each agent demo can do.
+---
+
 # FAQ
 
 ## Do I need a dedicated GPU?

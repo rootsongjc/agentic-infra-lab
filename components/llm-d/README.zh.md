@@ -1,5 +1,4 @@
 ---
-source_hash: 916ba66e02eff4e9
 title: llm-d
 ---
 

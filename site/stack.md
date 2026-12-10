@@ -1,3 +1,8 @@
+---
+description: >-
+  See how K3s, Agentgateway, llama.cpp, DeepSeek Harness, and OpenSandbox fit together in the local lab.
+---
+
 # The stack
 
 ![Local deployment on an Apple silicon Mac. The model runs on macOS and the demo services run in K3s inside OrbStack.](../docs/assets/diagrams/local-deployment.svg)

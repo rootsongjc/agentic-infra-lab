@@ -1,5 +1,4 @@
 ---
-source_hash: 0dec1b24dd635244
 title: Agentic Infra Lab
 ---
 

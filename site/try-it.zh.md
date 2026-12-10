@@ -1,6 +1,7 @@
 ---
-source_hash: 9d19ff5891f93cd8
 title: 动手试一试
+description: >-
+  在装有 OrbStack 的 Apple 芯片 Mac 上搭建 Agentic Infra Lab，运行照片编辑和 Kubernetes 发布排障演示。
 ---
 
 # 动手试一试

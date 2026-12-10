@@ -1,5 +1,4 @@
 ---
-source_hash: 9202d58dcc2cd960
 title: Kata Containers
 ---
 
