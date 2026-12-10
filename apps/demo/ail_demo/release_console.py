@@ -18,6 +18,7 @@ from starlette.staticfiles import StaticFiles
 
 from . import agent, gateway, i18n
 from .config import Settings
+from .model_usage import ModelProxy
 from .release_tools import BROKEN_PORT, FIXTURE_URL, HEALTHY_PORT
 from .telemetry import Telemetry, new_span_id, now_ns, simplify
 from .web import favicon
@@ -70,6 +71,7 @@ class Run:
         self.pending_tools = {}
         self.parent = self.root
         self.model_calls = {}
+        self.model_usage = []
         self.next_trace_read = 0.0
         self.trace_read_until = 0.0
         self.state = "diagnosing"
@@ -151,7 +153,8 @@ class Run:
 
     def public(self):
         data = {k: getattr(self, k) for k in ("trace", "state", "steps", "evidence", "sandbox_id",
-                                              "report", "proposal", "result", "error", "error_code", "language")}
+                                              "report", "proposal", "result", "error", "error_code", "language",
+                                              "model_usage")}
         data["timeline"] = self.timeline()
         data["summary"] = self.summary if self.state == "awaiting_confirmation" else ""
         if self.state in ("healthy", "repaired"):
@@ -171,8 +174,9 @@ class Run:
 
 
 class Console:
-    def __init__(self):
-        self.settings = Settings()
+    def __init__(self, settings: Settings | None = None, model_proxy: ModelProxy | None = None):
+        self.settings = settings if settings is not None else Settings()
+        self.model_proxy = model_proxy
         self.telemetry = Telemetry(self.settings)
         self.current = None
         self.task = None
@@ -206,7 +210,7 @@ class Console:
         from .sandboxes import JobSandbox
 
         runtime = agent.Runtime(self.settings, "release-" + run.trace, run.header,
-                                system_prompt=PROMPT, mcp_path=MCP_PATH, warm_up=False)
+                                system_prompt=PROMPT, mcp_path=MCP_PATH, warm_up=False, model_proxy=self.model_proxy)
         loop = asyncio.get_running_loop()
 
         def observe(event):
@@ -217,7 +221,8 @@ class Console:
                 with run.stage("runtime", operation=self.settings.model):
                     await runtime.start()
                 run.summary = await runtime.run_prompt(
-                    f"{question} Answer in {ANSWER_LANGUAGE[run.language]}. /no_think", observe)
+                    f"{question} Answer in {ANSWER_LANGUAGE[run.language]}. /no_think", observe,
+                    on_model=run.model_usage.append)
             with run.stage("snapshot"):
                 for name in ("deployment", "pods", "events", "endpoints"):
                     run.evidence[name] = await self.read(name, run)
@@ -231,7 +236,8 @@ class Console:
                     expected = ", ".join(f"mcp__tools__{name}" for name in missing)
                     clarification = await runtime.run_prompt(
                         f"Before concluding, call these missing MCP tools: {expected}. "
-                        f"Then give your conclusion in {ANSWER_LANGUAGE[run.language]}. /no_think", observe)
+                        f"Then give your conclusion in {ANSWER_LANGUAGE[run.language]}. /no_think", observe,
+                        on_model=run.model_usage.append)
                     if clarification:
                         run.summary = clarification
             with run.stage("sandbox") as validation:
@@ -428,9 +434,18 @@ class Console:
                                  Route("/actions/{action}", self.handle, methods=["POST"])])
 
 
-if __name__ == "__main__":
+async def serve():
     import uvicorn
 
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    uvicorn.run(Console().app(), host="0.0.0.0", port=8080, access_log=False)
+    settings = Settings()
+    async with httpx.AsyncClient(timeout=settings.agent_timeout_seconds) as client:
+        proxy = ModelProxy(settings.gateway_url, client)
+        console = Console(settings, proxy)
+        web = uvicorn.Server(uvicorn.Config(console.app(), host="0.0.0.0", port=8080, access_log=False))
+        await asyncio.gather(proxy.server().serve(), web.serve())
+
+
+if __name__ == "__main__":
+    asyncio.run(serve())

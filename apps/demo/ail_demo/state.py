@@ -28,6 +28,7 @@ class Job:
     created: float = field(default_factory=time.time)
     timings: dict[str, int] = field(default_factory=dict)   # stage -> milliseconds
     steps: list[dict] = field(default_factory=list)          # what the agent did, in order
+    model_usage: list[dict] = field(default_factory=list)
     started_ns: int = 0
     spans: list[dict] = field(default_factory=list, repr=False)   # the application's own spans of this job
     trace_id: str = field(default_factory=lambda: secrets.token_hex(16))
@@ -71,7 +72,7 @@ class Job:
         from . import pipeline
         return {"pipeline": pipeline.steps(self), "notes": pipeline.notes(self), "id": self.id, "status": self.status, "stage": self.stage, "error": self.error,
                 "instruction": self.instruction, "theme": self.theme, "timings": self.timings,
-                "steps": self.steps, "prompt": self.prompt, "backend": self.backend,
+                "steps": self.steps, "model_usage": self.model_usage, "prompt": self.prompt, "backend": self.backend,
                 "origin": self.origin, "sandbox_id": self.sandbox_id,
                 "backend_real": self.backend_real, "finished_by": self.finished_by, "attempts": self.attempts,
                 "mode": self.mode, "description": self.description, "image_prompt": self.image_prompt,

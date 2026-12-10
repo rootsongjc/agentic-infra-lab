@@ -37,8 +37,10 @@ def keys_in_page() -> set[str]:
     html = web.NO_TOKEN + "".join((SOURCE / name).read_text() for name in ("static/console.html", "demos.html", "release.html"))
     release = (SOURCE / "release.js").read_text()
     topology = (SOURCE / "static" / "topology.js").read_text()
+    usage = (SOURCE / "static" / "model-usage.js").read_text()
     topology_keys = set(re.findall(r'"(topology\.[a-z_]+)"', topology))
-    return topology_keys | set(re.findall(r'"(rollout\.[a-z_]+)"', release)) | set(re.findall(r"""\b[tKM]\(\s*"([^"]+)\"""", script)) | set(re.findall(r'data-i18n(?:-[a-z]+)?="([^"]+)"', html))
+    usage_keys = set(re.findall(r'"(model_usage\.[a-z_]+)"', usage))
+    return topology_keys | usage_keys | set(re.findall(r'"(rollout\.[a-z_]+)"', release)) | set(re.findall(r"""\b[tKM]\(\s*"([^"]+)\"""", script)) | set(re.findall(r'data-i18n(?:-[a-z]+)?="([^"]+)"', html))
 
 
 def test_both_languages_have_the_same_keys_and_take_the_same_values():

@@ -52,7 +52,7 @@ hack/local/release-demo.sh deploy
 | 本地环境 | 已在 Apple 芯片 Mac 上通过 OrbStack 运行 K3s 和 gVisor。 |
 | 照片编辑 | 已在本地环境运行。没有凭证时图像后端为占位实现。Azure 和阿里云百炼均有编辑合成测试图片的记录。 |
 | 发布故障排查 | 单独安装后在本地 K3s 上运行。演练记录见运行手册。 |
-| 可观测性 | Local 部署 Prometheus 和 Grafana。启用 Jaeger 时，在 `deploy` 和 `verify` 中都加上 `TRACING=on`。 |
+| 可观测性 | 两个演示均显示[模型用量和延迟](docs/demo.zh.md#agent-模型用量)。Local 部署 Prometheus 和 Grafana。启用 Jaeger 时，在 `deploy` 和 `verify` 中都加上 `TRACING=on`。 |
 | 独立预览 | 模拟照片流程，发布页面展示只读拓扑。 |
 
 按 **Ctrl+C** 关闭网关入口。运行 `make destroy PROFILE=local` 停止本地模型服务并删除实验虚拟机。默认保留下载缓存。

@@ -12,12 +12,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
 from .config import Settings
+from .model_usage import MODEL_PROXY_URL, ModelProxy
 
 log = logging.getLogger("ail.agent")
 SERVER = "tools"
@@ -59,12 +61,12 @@ def persona(settings: Settings) -> str:
 
 
 def build_patch(settings: Settings, traceparent: str, *, system_prompt: str | None = None,
-                mcp_path: str = "/mcp") -> list[dict]:
+                mcp_path: str = "/mcp", model_url: str | None = None) -> list[dict]:
     gateway = settings.gateway_url.rstrip("/")
     patch: list[dict] = [
         {"id": "agent-default-model", "config": {"provider": "gateway", "model": settings.model}},
         {"id": "llm-pi-ai", "config": {"providers": {"gateway": {
-            "api": "openai-completions", "baseURL": f"{gateway}/v1", "apiKeyEnv": "AIL_MODEL_API_KEY",
+            "api": "openai-completions", "baseURL": f"{model_url or gateway}/v1", "apiKeyEnv": "AIL_MODEL_API_KEY",
             "headers": {"traceparent": traceparent},
             "models": [{"id": settings.model, "contextWindow": 8192, "maxTokens": 256}]}}}},
         {"id": "system-prompt", "config": {"includeHarnessIdentity": False, "includeRuntimeContext": False,
@@ -129,9 +131,13 @@ class Runtime:
     """
 
     def __init__(self, settings: Settings, name: str, traceparent: str, *,
-                 system_prompt: str | None = None, mcp_path: str = "/mcp", warm_up: bool = True) -> None:
+                 system_prompt: str | None = None, mcp_path: str = "/mcp", warm_up: bool = True,
+                 model_proxy: ModelProxy | None = None) -> None:
         self.settings, self.name, self.traceparent = settings, name, traceparent
         self.system_prompt, self.mcp_path, self.warm_up = system_prompt, mcp_path, warm_up
+        self._model_proxy = model_proxy
+        self._model_session = secrets.token_hex(16)
+        self._report_model = None
         self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="harness")
         self._patch = settings.data_dir / "work" / name / "patch.yml"
         self.harness = None
@@ -145,8 +151,9 @@ class Runtime:
         began = time.monotonic()
         work = self._patch.parent
         work.mkdir(parents=True, exist_ok=True)
+        model_url = f"{MODEL_PROXY_URL}/{self._model_session}" if self._model_proxy else None
         self._patch.write_text(yaml.safe_dump(build_patch(self.settings, self.traceparent, system_prompt=self.system_prompt,
-                                                               mcp_path=self.mcp_path)))
+                                                          mcp_path=self.mcp_path, model_url=model_url)))
         self._patch.chmod(0o600)  # it holds the agent's MCP key
         self.harness = DeepSeekHarness(
             provider="gateway", model=self.settings.model, profile="sdk", patches=(str(self._patch),),
@@ -191,6 +198,8 @@ class Runtime:
         return reply
 
     async def start(self) -> "Runtime":
+        if self._model_proxy:
+            self._model_proxy.sessions[self._model_session] = lambda: self._report_model
         await asyncio.get_running_loop().run_in_executor(self._thread, self._start)
         return self
 
@@ -202,12 +211,22 @@ class Runtime:
         await asyncio.get_running_loop().run_in_executor(
             self._thread, lambda: self.harness.start_session().run(WARM_UP))
 
-    async def run(self, instruction: str, sandbox_id: str, job_id: str, on_step=None) -> str:
-        """`on_step` is called, from the runtime's thread, with each tool call as it happens."""
-        return await asyncio.get_running_loop().run_in_executor(
-            self._thread, self._run, instruction, sandbox_id, job_id, on_step)
+    async def _tracked(self, turn, *args, on_model):
+        def run():
+            # Keep-warm turns share the thread. Capture only while this job turn executes.
+            self._report_model = on_model
+            try:
+                return turn(*args)
+            finally:
+                self._report_model = None
 
-    async def run_prompt(self, prompt: str, on_step) -> str:
+        return await asyncio.get_running_loop().run_in_executor(self._thread, run)
+
+    async def run(self, instruction: str, sandbox_id: str, job_id: str, on_step=None, *, on_model=None) -> str:
+        """`on_step` is called, from the runtime's thread, with each tool call as it happens."""
+        return await self._tracked(self._run, instruction, sandbox_id, job_id, on_step, on_model=on_model)
+
+    async def run_prompt(self, prompt: str, on_step, *, on_model=None) -> str:
         """Run a task with its own prompt and no photo-specific reminder."""
         def observe(notification) -> None:
             if notification.method == "session.event":
@@ -218,7 +237,7 @@ class Runtime:
         def run() -> str:
             return self.session.run(prompt, on_notification=observe).final_response
 
-        return await asyncio.get_running_loop().run_in_executor(self._thread, run)
+        return await self._tracked(run, on_model=on_model)
 
     async def close(self) -> None:
         """Ends the runtime process. Safe while a run is under way: that run then raises."""
@@ -228,5 +247,7 @@ class Runtime:
                 await asyncio.to_thread(harness.close)
             except Exception:
                 pass
+        if self._model_proxy:
+            self._model_proxy.sessions.pop(self._model_session, None)
         self._thread.shutdown(wait=False)
         self._patch.unlink(missing_ok=True)

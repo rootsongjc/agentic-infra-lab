@@ -128,6 +128,13 @@ class SimWorker(Worker):
             start = telemetry.now_ns()
             await self._nap(seconds)
             tele.hop(job.trace_id, job.span_id, "POST /v1/chat/completions", start)
+            index = len(job.model_usage)
+            input_tokens, output_tokens = 1242 + 93 * index, round(35 * (seconds - 0.25))
+            job.model_usage.append({"model": self.settings.model, "ok": True, "input_tokens": input_tokens,
+                                    "cached_tokens": input_tokens - 93 if index else 0,
+                                    "output_tokens": output_tokens, "total_tokens": input_tokens + output_tokens,
+                                    "ttft_ms": 250, "prefill_ms": 190, "tokens_per_second": 35})
+            self.state.publish()
 
         async def call(tool: str, detail: str, seconds: float) -> None:
             self._record(job, {"tool": tool, "detail": detail})

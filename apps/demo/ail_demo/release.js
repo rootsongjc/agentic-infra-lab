@@ -3,6 +3,7 @@ import {changes, lang} from "/static/locale.js";
 import {t} from "./lab.js";
 import {releaseEvidence} from "/static/topology-data.mjs";
 import {mountTopology} from "/static/topology.js";
+import {renderModelUsage} from "/static/model-usage.js";
 
 // Keep model output inert: escape embedded HTML and show image descriptions without fetching them.
 const markdown = new MarkdownIt({html: false});
@@ -163,6 +164,7 @@ function show(data) {
   byId("sandbox-line").hidden = !data.sandbox_id;
   byId("sandbox").textContent = data.sandbox_id ?? "";
   showTimeline(data);
+  renderModelUsage(byId("model-usage"), data.model_usage, t, lang, preview);
   const evidence = {};
   if (data.result) evidence[t("rollout.verification")] = data.result;
   if (Object.keys(data.evidence ?? {}).length) {

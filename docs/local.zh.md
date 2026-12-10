@@ -55,7 +55,28 @@ kubectl get events -A --sort-by=.lastTimestamp
 
 使用 `orb -m ail-local` 进入虚拟机。在虚拟机内执行 `sudo systemctl status k3s --no-pager` 和 `sudo journalctl -u k3s -n 100 -f` 查看 K3s 的服务状态及近期日志。
 
+## 使用本地模型
+
+在运行实验的 Mac 上打开 [llama.cpp 聊天页面](http://127.0.0.1:8080/)。OpenAI 兼容客户端的 Base URL 可设为 `http://127.0.0.1:8080/v1`，模型填 `qwen3-4b`。本地服务监听回环地址，无需 API key。在仓库根目录执行 `hack/local/llama.sh status` 可检查状态，需要时用 `hack/local/llama.sh start` 启动。
+
+```sh
+curl -fsS http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qwen3-4b","messages":[{"role":"user","content":"用一句话解释 TTFT。"}],"max_tokens":64}' \
+  | python3 -m json.tool
+```
+
+响应中的 `usage` 提供 token 计数，`timings.prompt_ms` 是预填充耗时，`timings.predicted_per_second` 是生成速率。要查看 SSE，可用 `curl -N` 并在请求里加上 `"stream":true` 和 `"stream_options":{"include_usage":true}`。用量事件在流的末尾返回。流式客户端从发出请求到收到第一个含模型输出的事件，测得 TTFT。
+
+要通过 Agentgateway 请求模型，使用实验 kubeconfig 在另一个终端执行以下命令，然后将上面请求的端口改为 `18080`：
+
+```sh
+kubectl -n inference port-forward svc/inference-gateway 18080:80
+```
+
 ## 追踪和指标
+
+在任一[演示页面](demo.zh.md#agent-模型用量)打开 **Agent 模型用量**，可查看逐轮数据和任务合计，关闭追踪时也能使用。Agentgateway 向 Prometheus 暴露聚合直方图，包括 `agentgateway_gen_ai_client_token_usage` 和 `agentgateway_gen_ai_server_time_to_first_token`。开启 Jaeger 后，可按 trace ID 查看模型 span 的 `gen_ai.usage.input_tokens`、`gen_ai.usage.output_tokens` 等属性。llama.cpp 的 `/metrics` 是独立端点，启动时需要传入 `--metrics`。
 
 使用实验环境的 kubeconfig，在不同终端运行端口转发：
 

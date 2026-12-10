@@ -16,4 +16,10 @@ The profile declares bootstrap and deploy steps in [install order](../profiles/l
 - The console waits for the applied generation and checks replica readiness, a ready endpoint and HTTP 200 from the Service. **Inject readiness fault** uses the same constrained writer to reset the fixture. It is an operator action.
 - The browser entry is a shared trust boundary. Local uses loopback and any separately configured private access rules. People who can reach it can submit photo jobs and approve release repairs.
 
+## Model call telemetry
+
+Added on 2026-12-10. Each demo process runs a loopback-only HTTP relay for its Harness runtime's chat requests. The relay forwards calls and their trace context to the same Agentgateway model route, and MCP calls continue directly to Agentgateway. An active Harness turn requests usage in its streaming response. The relay measures TTFT on the first output delta and reads token counts and llama.cpp timings from the response. It forwards the stream as it arrives and stores only the numeric measurements, model name and request outcome in the run record.
+
+The photo worker publishes those records through the job snapshot and WebSocket. The release console returns them with its polled state. Collection begins with the actual Harness turn, after any runtime warm-up or keep-warm calls. This path works without a trace store. Prometheus and Jaeger still serve aggregate and distributed-trace queries. [Collector source](../apps/demo/ail_demo/model_usage.py) · [Metric definitions](demo.md#agent-model-usage)
+
 [Application sources](../apps/demo/README.md) · [Architecture](architecture.md)

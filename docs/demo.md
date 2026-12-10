@@ -2,6 +2,18 @@
 
 Start the deployed Local stack and open the catalog as described in [Local deployment](local.md). `/` and `/demos/` show the same catalog. The photo demo lives at `/demos/image/` and the release demo at `/demos/release/`. Both have **Call topology** with selectable components, and share the language and theme controls.
 
+## Agent model usage
+
+In photo editing, look below **Run progress**. In release troubleshooting, look inside **Execution trace**. **Agent model usage** updates as each model call completes and shows the call count and reported input, output and total tokens for the run.
+
+| Per-call metric | What it measures |
+| --- | --- |
+| Input, cached input, output and total tokens | Counts reported in the model response. Cached input is part of the input count. |
+| Time to first token (TTFT) | Time from the application's request to Agentgateway until its first streamed text, reasoning or tool-call output. |
+| Prefill and generation rate | Time spent processing the prompt and output tokens generated per second, as reported by llama.cpp. |
+
+The panel works with tracing off. It covers the run's Harness turns, excluding prewarming and external image-provider requests. Unreported fields appear as a dash and totals sum the reported counts. The photo simulator labels its sample metrics as simulated. [Live rehearsal results](runbook.md#recorded-runs) · [Query the model directly](local.md#use-the-local-model)
+
 ## Photo editing
 
 ![Photo editing sequence. The image tool starts the edit and the sandbox waits for the result before labeling it.](assets/diagrams/photo-workflow.svg)

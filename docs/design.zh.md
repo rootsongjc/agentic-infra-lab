@@ -20,4 +20,10 @@ Local profile 按[安装顺序](../profiles/local/profile.yaml)声明 bootstrap 
 - 控制台等待新资源版本对应的 generation 生效，再检查副本就绪状态、就绪端点和 Service 的 HTTP 200。**引入就绪探针故障**由操作者触发，并通过同一个受限写入服务重置工作负载。
 - 浏览器入口是共享的访问边界。Local 使用回环入口和另行配置的私有访问规则。能访问入口的人可以提交照片任务和确认发布修复。
 
+## 模型调用观测
+
+2026-12-10 加入。两个演示进程各自在回环地址运行一个 HTTP 转发服务，供本进程的 Harness 调用聊天模型。服务把请求及追踪上下文转发给原有的 Agentgateway 模型路由。MCP 调用继续直连 Agentgateway。实际任务中的流式请求会要求返回用量。转发服务在收到首段输出时记录 TTFT，并从响应读取 token 计数和 llama.cpp 耗时。它边收边转发，在任务记录中只保留数值指标、模型名和请求结果。
+
+照片 worker 通过任务快照和 WebSocket 发布指标。发布控制台在页面轮询状态时返回指标。采集从实际 Harness 轮次开始，跳过启动预热和保活调用。无需部署追踪存储即可采集。Prometheus 和 Jaeger 继续用于聚合指标和分布式追踪查询。[采集代码](../apps/demo/ail_demo/model_usage.py) · [指标口径](demo.zh.md#agent-模型用量)
+
 [应用源码说明](../apps/demo/README.md) · [架构](architecture.md)

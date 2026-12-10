@@ -7,6 +7,8 @@ description: >-
 
 Open the catalog URL printed by `make demo PROFILE=local`. Use **Call topology** in either demo to inspect the roles of the components and the calls between them.
 
+Both demos show **Agent model usage** as each model call completes. The panel shows token totals for the run and per-call input, cached input and output tokens, time to first token (TTFT), prefill time and generation rate. It works with tracing off.
+
 ## Photo editing
 
 ![Photo editing sequence. The image tool starts the edit and the sandbox waits for the result before labeling it.](../docs/assets/diagrams/photo-workflow.svg)

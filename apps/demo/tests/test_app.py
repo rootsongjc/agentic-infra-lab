@@ -188,8 +188,8 @@ def test_the_page_loads_nothing_from_elsewhere():
         assert 'id="theme-toggle"' in header and 'src="/static/theme.js"' in path.read_text()
         assert 'src="/static/vendor/github-mark.svg"' in header and 'alt="GitHub"' in header
     assert sorted(p.name for p in static.iterdir()) == [
-        "console.css", "console.html", "console.js", "favicon.ico", "locale.js", "strings.en.json", "strings.zh.json", "testcard.jpg", "theme.js", "topology-data.mjs", "topology.css", "topology.js", "vendor"]
-    for name in ("console.html", "console.css", "console.js", "locale.js", "strings.en.json", "strings.zh.json",
+        "console.css", "console.html", "console.js", "favicon.ico", "locale.js", "model-usage.js", "strings.en.json", "strings.zh.json", "testcard.jpg", "theme.js", "topology-data.mjs", "topology.css", "topology.js", "vendor"]
+    for name in ("console.html", "console.css", "console.js", "locale.js", "model-usage.js", "strings.en.json", "strings.zh.json",
                  "theme.js", "topology-data.mjs", "topology.css", "topology.js"):
         text = (static / name).read_text()
         # An outbound anchor does not fetch a resource while the demo is running.

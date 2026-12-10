@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 from . import agent, gateway, telemetry
 from .config import Settings
 from .imaging import KEEP_PEOPLE, ImageBackend
+from .model_usage import ModelProxy
 from .state import Job, State
 
 if TYPE_CHECKING:   # imported where it is used, so this module loads without the OpenSandbox SDK
@@ -60,8 +61,10 @@ NEXT_FINISH = ("one step is left: call the sandbox tool with the command: finish
 
 
 class Worker:
-    def __init__(self, settings: Settings, state: State, backend: ImageBackend, tele: telemetry.Telemetry) -> None:
+    def __init__(self, settings: Settings, state: State, backend: ImageBackend, tele: telemetry.Telemetry,
+                 model_proxy: ModelProxy | None = None) -> None:
         self.settings, self.state, self.backend, self.telemetry = settings, state, backend, tele
+        self.model_proxy = model_proxy
         self.sandboxes: dict[str, JobSandbox] = {}
         self._prepared: asyncio.Task[Prepared] | None = None
         self._busy = 0
@@ -101,7 +104,7 @@ class Worker:
         except Exception as exc:
             log.warning("preparing a sandbox ahead failed (%s); the next job creates its own", str(exc)[:120])
             await box.destroy()
-        runtime = agent.Runtime(self.settings, f"runtime-{ready.span_id}", ready.traceparent)
+        runtime = agent.Runtime(self.settings, f"runtime-{ready.span_id}", ready.traceparent, model_proxy=self.model_proxy)
         try:
             ready.runtime = await runtime.start()
         except Exception as exc:
@@ -296,17 +299,22 @@ class Worker:
         def on_step(step: dict) -> None:  # called from the runtime's thread
             loop.call_soon_threadsafe(self._record, job, step)
 
+        def on_model(record: dict) -> None:  # called by the model relay on the event loop
+            job.model_usage.append(record)
+            self.state.publish()
+
         while job.attempts < MAX_ATTEMPTS and job.edit_task is None:
             job.attempts += 1
             if runtime is None:   # nothing was prepared, or this is the second attempt
-                runtime = agent.Runtime(self.settings, f"{job.id}-{job.attempts}", job.traceparent)
+                runtime = agent.Runtime(self.settings, f"{job.id}-{job.attempts}", job.traceparent,
+                                        model_proxy=self.model_proxy)
                 self._extra[job.id] = runtime   # closed by run_job whatever happens here
                 try:   # starting it includes a model turn: under the same limit as the agent's work
                     await asyncio.wait_for(runtime.start(), timeout=self.settings.agent_timeout_seconds)
                 except asyncio.TimeoutError:
                     await runtime.close()
                     raise TimeoutError(f"the agent's runtime did not start in {self.settings.agent_timeout_seconds:.0f} s")
-            running = asyncio.create_task(runtime.run(job.instruction, job.sandbox_id, job.id, on_step))
+            running = asyncio.create_task(runtime.run(job.instruction, job.sandbox_id, job.id, on_step, on_model=on_model))
             done, _ = await asyncio.wait({running}, timeout=self.settings.agent_timeout_seconds)
             if not done:
                 # Cancelling the task would leave the thread and the runtime alive, still
