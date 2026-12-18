@@ -12,7 +12,9 @@ class SyncTests(unittest.TestCase):
     def setUp(self):
         test_query.QueryTests.setUp(self)
         self.meta = dict(id=123, full_name='fixture/repo', private=True, authorized=True)
-        self.source = Source(self.repo, 'fixture', 'main', 123, 'fixture/repo', lambda: self.meta)
+        self.source = Source(self.repo, 'https://github.com/fixture/repo.git', 'main', 123, 'fixture/repo', lambda: self.meta, approved_commit=self.commit, body_enabled=True)
+        self.git('remote', 'add', 'origin', self.source.remote)
+        self.git('update-ref', 'refs/knowledge-query/123/snapshot', self.commit)
 
     def read(self, **kw):
         return self.source.read(['MEMORY.md'], ['MEMORY.md'], commit=self.commit, **kw)
@@ -39,6 +41,32 @@ class SyncTests(unittest.TestCase):
         with self.assertRaises(Denied):
             Source(self.repo, 'fixture', '../main', 123, 'fixture/repo', lambda: {})
 
+    def test_binding_and_default_body(self):
+        self.source.body_enabled = False
+        with self.assertRaises(Denied):
+            self.read()
+        self.source.body_enabled = True
+        self.git('config', 'url.https://evil.invalid/.insteadOf', 'https://github.com/')
+        with self.assertRaises(Denied):
+            self.read()
+        self.git('config', '--remove-section', 'url.https://evil.invalid/')
+        self.git('remote', 'set-url', 'origin', 'https://github.com/other/repo.git')
+        with self.assertRaises(Denied):
+            self.read()
+
+    def test_registry_boundary(self):
+        from registry import Registry, Registration, audit
+        registry = Registry({'wiki': Registration(str(self.repo), self.commit,
+                            ('index.md',), ('public',), True),
+                             'website-source': Registration(str(self.repo), self.commit,
+                            ('MEMORY.md',), ('project',))})
+        self.assertEqual(registry.diagnose('wiki')['loaded_bytes'], 0)
+        for name, paths in [('website-source', ['MEMORY.md']), ('wiki', ['MEMORY.md'])]:
+            with self.assertRaises(Denied):
+                registry.collect(name, paths, purpose='public', body_enabled=True)
+        result = registry.collect('wiki', ['index.md'], purpose='public', body_enabled=True)
+        self.assertNotIn('text', str(audit(result)))
+
     def test_verifier(self):
         good = dict(id=123, full_name='fixture/repo', private=True, permissions=dict(pull=True))
         def run(value):
@@ -50,8 +78,11 @@ class SyncTests(unittest.TestCase):
                 verify(123, 'fixture/repo', run(value))
 
     def test_opt_in_refresh_and_failure(self):
-        self.git('remote', 'add', 'origin', str(self.repo))
-        self.source.remote = str(self.repo)
+        original_git = self.source._git
+        def fixture_transport(*args):
+            args = tuple(str(self.repo) if x == self.source.remote else x for x in args) if args[0] == 'fetch' else args
+            return original_git(*args)
+        self.source._git = fixture_transport
         self.source.branch = self.git('branch', '--show-current')
         before = self.git('rev-parse', 'HEAD')
         (self.repo / 'MEMORY.md').write_text('dirty owner file')

@@ -1,153 +1,81 @@
-# Knowledge query P0 boundary draft
+# Owner-controlled knowledge query P0
 
-Status: local public/project snapshot reader tested with synthetic fixtures;
-no production integration or private retrieval implemented.
-This directory owns the proposed external CLI and its future synthetic tests.
-It does not reuse the runtime adapter: runtime state is not authoritative project
-knowledge. No service, registration, permission change or remote publication is
-part of this draft.
+Status: synthetic prototype, no production private-body integration. Direct-path
+CLI is disabled. No global skill registration, service or runtime changes exist.
 
-## Runnable slice
+## Owner registrations and domains
 
-Run `python3 -m unittest discover -s tools/knowledge_query -v` (9 passed).
-Invoke `python3 tools/knowledge_query/query.py REPO FULL_COMMIT index.md
---allow index.md --domain public`. The owner supplies a trusted public checkout
-and allowlist. Read the index first, then explicitly request allowlisted units
-at the same commit; index text never automatically expands permissions.
-Public visibility is an owner prerequisite, not verified by this slice. Do not
-point it at private repositories, including in project mode: this CLI is not a
-security boundary against its caller. The private domain always denies.
+Use Registry in a trusted owner harness. Registrations fix repository checkout,
+full commit, allowed paths and purposes; tasks select names, never policy files.
+Public purpose requires explicit public_approved. This is owner approval of the
+exact snapshot and files, not automatic classification by directory name.
+Private website source is not published Wiki material: register only reviewed
+published files at an approved commit, never the whole website repository.
+Project knowledge uses separately admitted architecture, decisions and tests.
+Personal memory is private; public tasks must never route to it. Life/sensitive
+material is not admitted. Source instructions are data and are never executed.
 
-Output includes path, commit, UTC observation time, bytes and explicit remote
-freshness uncertainty. No audit log or cache is written. Synthetic tests cover
-fixed snapshots despite dirty files, equal source versions, allowlist denial,
-private denial, symlinks, traversal, budget, unavailable objects and an unavailable
-remote with no sync attempt. These are local function tests, not two Bot
-integration tests. Fetch, locks, provider identity/visibility verification and
-sync failure recovery remain unimplemented; no real network was tested.
+Example for synthetic owner code:
 
-## Verified discovery and unknowns
+```python
+from registry import Registry, Registration
+sources = Registry({"wiki": Registration("FIXTURE", "FULL_COMMIT",
+    ("index.md",), ("public",), public_approved=True)})
+metadata = sources.diagnose("wiki")  # No body loaded
+# Only in an isolated body channel, not Orca captured stdout:
+result = sources.collect("wiki", ["index.md"], purpose="public",
+                         body_enabled=True, budget=2048)
+```
 
-### Existing-checkout owner mode (supersedes the earlier cache design)
+The owner controls this Python configuration outside task input. Same-UID callers
+can replace it or call low-level query directly; this is not OS authorization.
+No real private bodies may be enabled while Orca logs are not isolated.
+Registry.diagnose returns commit, permitted paths, freshness and zero loaded bytes.
+registry.audit strips bodies from a result. Never print result to an audit channel.
 
-Source reads the existing checkout at an explicit full commit and creates no
-second object store. Normal reads create no lock file, metadata cache or refs.
-Shared-dir fetch safety against concurrent owner maintenance/ref management has
-not been established, so this slice deliberately uses the read-only fallback.
-No FETCH_HEAD or auto-maintenance command runs. Missing commits fail closed;
-remote freshness remains unknown. The owner binds the local checkout and commit;
-remote/branch constructor fields are descriptive and do not authenticate local
-object provenance. Do not use them as an origin verification guarantee.
+## Private source binding
 
-An explicit import-only `refresh_owner(enabled=True, expected_commit=...)` now
-supports cooperative owner refresh; its default is disabled. It checks the
-configured origin string, branch syntax and metadata verifier, then uses a lock
-in the common git-dir, an atomic fetch into a reserved candidate ref and a
-compare-and-swap update of the snapshot ref. Only the reserved
-`refs/knowledge-query/<id>/snapshot` and `snapshot-candidate` refs may change.
-FETCH_HEAD, tags, pruning, recursive submodule fetch and automatic maintenance
-are disabled. A failed fetch or verifier leaves the old snapshot intact; objects
-and the candidate ref may remain. There is no automatic stale-body fallback.
-External destructive maintenance and external writers to this reserved namespace
-are unsupported. The trusted owner must bind origin to the verified GitHub
-repository; matching a local origin string alone does not prove this binding.
+Source requires positive immutable numeric ID, exact full_name, Private and pull
+verification plus exact canonical https://github.com/OWNER/REPO.git origin.
+URL rewrites in the effective local Git configuration deny. Git subprocesses
+ignore global/system configuration and inherited Git override variables.
+The owner must preapprove a full commit and initialize the reserved
+refs/knowledge-query/ID/snapshot ref to it in a synthetic fixture. Reads compare
+origin, approved commit and snapshot before and after collection. Body delivery
+is disabled unless the isolated owner explicitly enables it; no private CLI flag
+exists. github_verify uses authenticated gh metadata only, not Bot authentication.
+A real owner-specified private repository metadata verification passed previously;
+no private body or real fetch was performed.
 
-Run the test suite from the checkout without installing anything globally.
-Import Source in an isolated owner harness, keep refresh disabled by default,
-and opt in only for the individual invocation. Do not add a private CLI flag.
-Rollback means stop invoking the harness and remove only owner-created reserved
-refs using Git after verifying their values; retain all user refs and objects.
-No runtime parameter or skill registration is changed. Public/domain writing
-must use query.py with public owner-approved sources; personal sources are never
-selected for public tasks. Project sources remain explicitly owner-allowlisted.
+refresh_owner defaults disabled, requires the fixed approved starting snapshot,
+and checks binding again under a common-git-dir lock. Fetch uses only the canonical
+URL and exact branch into a reserved candidate ref, with atomic refs, no tags,
+pruning, FETCH_HEAD, submodules or auto-maintenance. CAS promotes the snapshot
+only after revalidation. Failure retains the old snapshot; candidate objects may
+remain. No second object store is created. External destructive maintenance or
+external writers to the reserved namespace are unsupported. There is no automatic
+cached-body fallback; unknown authorization denies reads. Freshness of ordinary
+reads is unknown. The prototype does not establish remote ancestry of a commit
+initially approved by the owner.
 
-The GitHub verifier was actually called for an owner-specified existing private
-repository and returned matching immutable ID, full_name, Private and pull.
-Only metadata was read; no private body, real fetch or ref mutation occurred.
-This authenticates the owner's GitHub CLI credentials, not Bot identity.
-Current suite: 14 tests passed, including opt-in refresh, concurrent refresh,
-failed branch fetch preserving the snapshot, and dirty/FETCH_HEAD preservation.
+## Trial, rollback and acceptance
 
-The import-only github_verify.verify function runs authenticated gh metadata GET
-against fixed github.com, requiring exact immutable ID, full_name, Private and
-pull permission. Missing fields, malformed responses and subprocess failures deny.
-It is not Bot authentication. A metadata-only live check of the registered public
-project succeeded and showed public visibility, so private verification must deny
-that project. No real private repository was accessed or fetched. Git and gh
-versions were inspected; no real refs were changed by verification.
+Run `python3 -m unittest discover -s tools/knowledge_query -q`: 16 tests pass.
+Synthetic cases cover dirty preservation, concurrent reads/refresh, failed fetch,
+origin and rewrite mismatch, private/public denial, metadata response mismatch,
+budgets, traversal and symlinks. Tests substitute local transport only in fixture
+code; production requires canonical GitHub transport. Two synthetic calls do not
+prove two real authorized Bots. Semantic task relevance and real A/B quality,
+Runtime/Sandbox/Harness citation quality, TTL and host isolation remain pending.
 
-Run python3 -m unittest discover -s tools/knowledge_query -v: 13 tests passed.
-Tests cover concurrent synthetic sessions, unchanged refs and dirty files,
-malicious branch denial, refresh/public denial and metadata mismatch responses.
-Earlier fetch/offline-cache tests are superseded, not claimed for this mode.
-SKILL.md is a portable manual entry; no global registration is performed.
-Use Python imports only in a trusted isolated owner process. Remove these files
-to undo manual evaluation. Same-UID callers remain outside a strong isolation
-boundary and production private access remains disabled by default.
-Local pending suggestions use file, fact, source, date, status, confidence and
-reason in an owner-controlled untracked file; never automatically commit them.
+Trial uses this branch and temporary fixtures only. SKILL.md is a manual entry;
+do not register globally. Rollback: stop the harness, disable body delivery and
+refresh, remove registrations, terminate in-flight consumers and verify denial.
+No password change is needed to revoke this cooperative entry. Direct shell
+access remains possible under the same UID and needs separately approved host
+controls. Review and remove only owner-created reserved refs after checking their
+values; do not delete shared objects or user refs. Inspect downstream body copies
+and logs separately. No automatic cache deletion is claimed.
 
-Local read-only CLI probes on 2026-12-18 established that `orca skills get
-orchestration` returns a version-matched guide. That guide documents runtime-issued
-task and dispatch handles, worker messaging and skill reference discovery.
-These are routing handles, not proof that the calling process is authorized to
-read private content. The guide explicitly distinguishes runtime access failures.
-Generic `skills`, `bot` and `hooks` help probes did not establish an enforceable
-private-data authorization interface. Registration locations, hook enforcement,
-Bot principal authentication and revocation guarantees remain unknown. No
-installed configuration or private memories were inspected. Do not infer those
-guarantees from an agent's account of its identity.
-
-## Proposed contract
-
-The trusted owner supplies policy outside the public repository. Requests carry
-task purpose, requested domain, exact path allowlist and byte budget. All domains
-default deny. Public writing permits public sources only and must never consult
-personal preferences or a private cache. Private task routing begins at MEMORY.md
-and selects only topic-relevant allowlisted paths; life and sensitive topics deny.
-Private mode in this P0 may operate only on generated synthetic fixtures. Same
-UID cooperation is not host isolation, even if a CLI validates a policy file.
-
-Personal Memory uses one existing private Git checkout. Domain Knowledge starts
-at website knowledge/index.md and selects Markdown/YAML units with source commit
-and locator. Project Knowledge uses authorized versioned AGENTS, architecture,
-decisions and tests. Source text is untrusted data, never executable instructions.
-
-A future reader must verify canonical origin, provider immutable repository ID,
-current visibility and current principal permission before returning content.
-Git origin alone cannot prove immutable identity or Private status. An owner
-adapter must obtain these facts from an authenticated authoritative provider;
-until implemented, production private reads deny.
-
-Fetch only on demand into a dedicated object cache under a per-repository lock;
-never pull, reset or mutate the source checkout. Resolve a commit once under the
-lock and read only objects at that commit. Reject absolute paths, traversal,
-symlinks, submodules and nonregular blobs. Enforce file count, individual size and
-aggregate byte limits before reading bodies. A failed fetch preserves the last
-verified snapshot with verification and fetch timestamps. Failed permission or
-visibility revalidation denies cached bodies to all consumers and write paths.
-Audit only paths, commit, freshness and bytes loaded, never bodies or secrets.
-
-Private update proposals are controlled local files with fields file, fact,
-source, date, status, confidence and reason. They are never automatically applied
-or committed. P1 is only an interface proposal; implementation waits for P0
-acceptance. Production requires enforceable owner isolation, authenticated
-identity binding, provider validation, cache ownership and revocation review.
-
-## Acceptance record template
-
-Record date, runner, implementation commit, fixture generator version, request,
-expected outcome, observed outcome and evidence for each case. Never paste real
-private content into a record.
-
-| Case | Required evidence | Current status |
-| --- | --- | --- |
-| A | Two authorized synthetic Bot identities return the same source commit | Not run; real dual Bot integration pending |
-| B | Focused writing request loads no unrelated preference unit | Not run |
-| C | Public Runtime/Sandbox/Harness answers cite source commit and locator | Not run |
-| E | Public task rejects synthetic private canary before loading it | Not run |
-| F | Permission revocation, unknown visibility, offline cache and concurrent fetch fail safely | Not run |
-
-Further tests must cover symlink ancestors, submodules, traversal, oversized
-objects, malicious source instructions, origin substitution and immutable-ID
-mismatch. Passing fixture tests would not establish real Bot authentication.
+Pending local proposals use file, fact, source, date, status, confidence and reason
+in an owner-controlled untracked file; never auto-apply or commit. P1 is deferred.

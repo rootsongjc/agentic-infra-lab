@@ -13,7 +13,8 @@ from query import Denied, query
 
 
 class Source:
-    def __init__(self, cache, remote, branch, repository_id, full_name, verifier):
+    def __init__(self, cache, remote, branch, repository_id, full_name, verifier,
+                 *, approved_commit=None, body_enabled=False):
         if type(repository_id) is not int or repository_id <= 0:
             raise Denied('invalid repository ID')
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", branch) or '..' in branch:
@@ -22,6 +23,27 @@ class Source:
         self.remote, self.branch = remote, branch
         self.repository_id, self.full_name = repository_id, full_name
         self.verifier = verifier
+        self.approved_commit = approved_commit
+        self.body_enabled = body_enabled
+
+    def _binding(self, commit):
+        canonical = 'https://github.com/' + self.full_name + '.git'
+        if (not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', self.full_name)
+                or self.remote != canonical
+                or self._git('remote', 'get-url', 'origin') != canonical
+                or commit != self.approved_commit):
+            raise Denied('source binding mismatch')
+        target = 'refs/knowledge-query/' + str(self.repository_id) + '/snapshot'
+        if self._git('rev-parse', target + '^{commit}') != commit:
+            raise Denied('unapproved snapshot')
+        # Any URL rewrite makes the effective transport identity ambiguous.
+        result = subprocess.run(['git', '-C', str(self.cache), 'config', '--get-regexp',
+                                 r'^url\..*\.(insteadof|pushinsteadof)$'],
+                                capture_output=True, timeout=10,
+                                env={'PATH': os.defpath, 'GIT_CONFIG_NOSYSTEM': '1',
+                                     'GIT_CONFIG_GLOBAL': os.devnull})
+        if result.returncode != 1:
+            raise Denied('URL rewrites denied')
 
     def _git(self, *args):
         env = {'PATH': os.defpath, 'GIT_CONFIG_NOSYSTEM': '1',
@@ -45,6 +67,7 @@ class Source:
         if not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', expected_commit):
             raise Denied('full starting commit required')
         self._verify()
+        self._binding(expected_commit)
         self._git('check-ref-format', 'refs/heads/' + self.branch)
         if self._git('remote', 'get-url', 'origin') != self.remote:
             raise Denied('origin mismatch')
@@ -53,6 +76,7 @@ class Source:
         with (common / 'knowledge-query.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self._verify()
+            self._binding(expected_commit)
             refs = self._git('for-each-ref', '--format=%(objectname)', target).splitlines()
             if refs and refs != [expected_commit]:
                 raise Denied('snapshot changed')
@@ -66,6 +90,7 @@ class Source:
             self._verify()
             self._git('update-ref', target, commit,
                       expected_commit if refs else '0' * len(expected_commit))
+            self.approved_commit = commit
             return {'commit': commit, 'freshness': 'fresh',
                     'verified_at': datetime.datetime.now(datetime.timezone.utc).isoformat()}
 
@@ -82,8 +107,12 @@ class Source:
         if public or refresh:
             raise Denied("public purpose or refresh unavailable")
         self._verify()
+        self._binding(commit)
+        if not self.body_enabled:
+            raise Denied('body delivery disabled')
         result = query(self.cache, commit, paths, allowlist, budget=budget)
         self._verify()
+        self._binding(commit)
         result.update(freshness="unknown", verified_at=datetime.datetime.now(
             datetime.timezone.utc).isoformat())
         return result

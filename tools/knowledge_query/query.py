@@ -85,19 +85,7 @@ def query(repo, commit, paths, allowlist, *, domain="project", budget=8192):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("repo")
-    parser.add_argument("commit")
-    parser.add_argument("paths", nargs="+")
-    parser.add_argument("--allow", action="append", required=True)
-    parser.add_argument("--domain", choices=["public", "project", "private"], default="project")
-    parser.add_argument("--budget", type=int, default=8192)
-    args = parser.parse_args()
-    try:
-        print(json.dumps(query(args.repo, args.commit, args.paths, args.allow,
-                               domain=args.domain, budget=args.budget)))
-    except (Denied, UnicodeError, subprocess.TimeoutExpired):
-        parser.exit(1, "query denied or snapshot unavailable\n")
+    raise SystemExit("Direct path CLI disabled; use an owner-controlled Registry harness")
 
 
 if __name__ == "__main__":
