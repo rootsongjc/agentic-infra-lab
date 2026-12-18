@@ -1,10 +1,30 @@
 # Knowledge query P0 boundary draft
 
-Status: design only; no production integration or private retrieval implemented.
+Status: local public/project snapshot reader tested with synthetic fixtures;
+no production integration or private retrieval implemented.
 This directory owns the proposed external CLI and its future synthetic tests.
 It does not reuse the runtime adapter: runtime state is not authoritative project
 knowledge. No service, registration, permission change or remote publication is
 part of this draft.
+
+## Runnable slice
+
+Run `python3 -m unittest discover -s tools/knowledge_query -v` (9 passed).
+Invoke `python3 tools/knowledge_query/query.py REPO FULL_COMMIT index.md
+--allow index.md --domain public`. The owner supplies a trusted public checkout
+and allowlist. Read the index first, then explicitly request allowlisted units
+at the same commit; index text never automatically expands permissions.
+Public visibility is an owner prerequisite, not verified by this slice. Do not
+point it at private repositories, including in project mode: this CLI is not a
+security boundary against its caller. The private domain always denies.
+
+Output includes path, commit, UTC observation time, bytes and explicit remote
+freshness uncertainty. No audit log or cache is written. Synthetic tests cover
+fixed snapshots despite dirty files, equal source versions, allowlist denial,
+private denial, symlinks, traversal, budget, unavailable objects and an unavailable
+remote with no sync attempt. These are local function tests, not two Bot
+integration tests. Fetch, locks, provider identity/visibility verification and
+sync failure recovery remain unimplemented; no real network was tested.
 
 ## Verified discovery and unknowns
 
