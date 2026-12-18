@@ -28,6 +28,35 @@ sync failure recovery remain unimplemented; no real network was tested.
 
 ## Verified discovery and unknowns
 
+### Synthetic owner synchronization slice
+
+`sync.Source` is an import-only owner primitive, with no production private CLI
+switch. It fetches the configured branch to a dedicated bare cache candidate
+ref, locks across snapshot selection and reading, and atomically records the
+last verified commit. No source checkout refs or dirty files change. The caller
+must supply a trusted verifier returning immutable ID, exact full_name, private
+and authorized. These values are rechecked before content release. Missing or
+negative verification denies cached bodies. Failed refresh with successful
+authorization retains the last snapshot as unknown; no-refresh reads are stale.
+The cache contains private Git objects and requires an owner-controlled isolated
+directory. Its state file records metadata only; no application body log exists.
+
+This is tested only with generated local repositories and synthetic verifier
+callbacks. No GitHub identity adapter is implemented or live repository queried.
+There is no guarantee against same-UID interference, malicious owner callbacks,
+cache symlink substitution or revocation immediately after the final check.
+Do not enable real private sources until isolation, authenticated principal to
+repository binding and provider permissions have been independently validated.
+The concurrent test represents two synthetic authorized calls, not two real Bots.
+
+Manual evaluation needs only Python and Git: run the tests from this checkout;
+there is no installation or registration. Removal of the module and disposable
+fixture caches reverses evaluation. Production enablement remains default deny.
+Local pending suggestions should use an owner-controlled file outside version
+control with keys `file`, `fact`, `source`, `date`, `status: pending`,
+`confidence`, and `reason`; no application, commit or external transmission is
+automatic. P1 remains unimplemented.
+
 Local read-only CLI probes on 2026-12-18 established that `orca skills get
 orchestration` returns a version-matched guide. That guide documents runtime-issued
 task and dispatch handles, worker messaging and skill reference discovery.
