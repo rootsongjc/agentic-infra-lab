@@ -1,0 +1,24 @@
+{
+  "skills": [
+    {
+      "name": "knowledge-ingest",
+      "entry": "knowledge-ingest/SKILL.md"
+    },
+    {
+      "name": "knowledge-compile",
+      "entry": "knowledge-compile/SKILL.md"
+    },
+    {
+      "name": "knowledge-query",
+      "entry": "knowledge-query/SKILL.md"
+    },
+    {
+      "name": "knowledge-lint",
+      "entry": "knowledge-lint/SKILL.md"
+    },
+    {
+      "name": "knowledge-feedback",
+      "entry": "knowledge-feedback/SKILL.md"
+    }
+  ]
+}
