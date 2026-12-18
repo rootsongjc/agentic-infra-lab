@@ -48,3 +48,27 @@ class SyncTests(unittest.TestCase):
                       {**good, 'permissions': {}}, {**good, 'full_name': 'new/name'}]:
             with self.assertRaises(Denied):
                 verify(123, 'fixture/repo', run(value))
+
+    def test_opt_in_refresh_and_failure(self):
+        self.git('remote', 'add', 'origin', str(self.repo))
+        self.source.remote = str(self.repo)
+        self.source.branch = self.git('branch', '--show-current')
+        before = self.git('rev-parse', 'HEAD')
+        (self.repo / 'MEMORY.md').write_text('dirty owner file')
+        with self.assertRaises(Denied):
+            self.source.refresh_owner(expected_commit=self.commit)
+        result = self.source.refresh_owner(enabled=True, expected_commit=self.commit)
+        self.assertEqual(result['commit'], self.commit)
+        target = 'refs/knowledge-query/123/snapshot'
+        self.assertEqual(self.git('rev-parse', target), self.commit)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), before)
+        self.assertFalse((self.repo / '.git/FETCH_HEAD').exists())
+        self.assertEqual((self.repo / 'MEMORY.md').read_text(), 'dirty owner file')
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda _: self.source.refresh_owner(
+                enabled=True, expected_commit=self.commit), range(2)))
+        self.assertEqual(results[0]['commit'], results[1]['commit'])
+        self.source.branch = 'missing'
+        with self.assertRaises(Denied):
+            self.source.refresh_owner(enabled=True, expected_commit=self.commit)
+        self.assertEqual(self.git('rev-parse', target), self.commit)

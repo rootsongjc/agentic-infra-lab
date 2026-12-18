@@ -30,14 +30,43 @@ sync failure recovery remain unimplemented; no real network was tested.
 
 ### Existing-checkout owner mode (supersedes the earlier cache design)
 
-Source now reads the existing checkout at an explicit full commit and creates no
-second object store, lock file, metadata cache or refs. Refresh always denies.
+Source reads the existing checkout at an explicit full commit and creates no
+second object store. Normal reads create no lock file, metadata cache or refs.
 Shared-dir fetch safety against concurrent owner maintenance/ref management has
 not been established, so this slice deliberately uses the read-only fallback.
 No FETCH_HEAD or auto-maintenance command runs. Missing commits fail closed;
 remote freshness remains unknown. The owner binds the local checkout and commit;
 remote/branch constructor fields are descriptive and do not authenticate local
 object provenance. Do not use them as an origin verification guarantee.
+
+An explicit import-only `refresh_owner(enabled=True, expected_commit=...)` now
+supports cooperative owner refresh; its default is disabled. It checks the
+configured origin string, branch syntax and metadata verifier, then uses a lock
+in the common git-dir, an atomic fetch into a reserved candidate ref and a
+compare-and-swap update of the snapshot ref. Only the reserved
+`refs/knowledge-query/<id>/snapshot` and `snapshot-candidate` refs may change.
+FETCH_HEAD, tags, pruning, recursive submodule fetch and automatic maintenance
+are disabled. A failed fetch or verifier leaves the old snapshot intact; objects
+and the candidate ref may remain. There is no automatic stale-body fallback.
+External destructive maintenance and external writers to this reserved namespace
+are unsupported. The trusted owner must bind origin to the verified GitHub
+repository; matching a local origin string alone does not prove this binding.
+
+Run the test suite from the checkout without installing anything globally.
+Import Source in an isolated owner harness, keep refresh disabled by default,
+and opt in only for the individual invocation. Do not add a private CLI flag.
+Rollback means stop invoking the harness and remove only owner-created reserved
+refs using Git after verifying their values; retain all user refs and objects.
+No runtime parameter or skill registration is changed. Public/domain writing
+must use query.py with public owner-approved sources; personal sources are never
+selected for public tasks. Project sources remain explicitly owner-allowlisted.
+
+The GitHub verifier was actually called for an owner-specified existing private
+repository and returned matching immutable ID, full_name, Private and pull.
+Only metadata was read; no private body, real fetch or ref mutation occurred.
+This authenticates the owner's GitHub CLI credentials, not Bot identity.
+Current suite: 14 tests passed, including opt-in refresh, concurrent refresh,
+failed branch fetch preserving the snapshot, and dirty/FETCH_HEAD preservation.
 
 The import-only github_verify.verify function runs authenticated gh metadata GET
 against fixed github.com, requiring exact immutable ID, full_name, Private and
