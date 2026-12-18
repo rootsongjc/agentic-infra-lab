@@ -28,34 +28,35 @@ sync failure recovery remain unimplemented; no real network was tested.
 
 ## Verified discovery and unknowns
 
-### Synthetic owner synchronization slice
+### Existing-checkout owner mode (supersedes the earlier cache design)
 
-`sync.Source` is an import-only owner primitive, with no production private CLI
-switch. It fetches the configured branch to a dedicated bare cache candidate
-ref, locks across snapshot selection and reading, and atomically records the
-last verified commit. No source checkout refs or dirty files change. The caller
-must supply a trusted verifier returning immutable ID, exact full_name, private
-and authorized. These values are rechecked before content release. Missing or
-negative verification denies cached bodies. Failed refresh with successful
-authorization retains the last snapshot as unknown; no-refresh reads are stale.
-The cache contains private Git objects and requires an owner-controlled isolated
-directory. Its state file records metadata only; no application body log exists.
+Source now reads the existing checkout at an explicit full commit and creates no
+second object store, lock file, metadata cache or refs. Refresh always denies.
+Shared-dir fetch safety against concurrent owner maintenance/ref management has
+not been established, so this slice deliberately uses the read-only fallback.
+No FETCH_HEAD or auto-maintenance command runs. Missing commits fail closed;
+remote freshness remains unknown. The owner binds the local checkout and commit;
+remote/branch constructor fields are descriptive and do not authenticate local
+object provenance. Do not use them as an origin verification guarantee.
 
-This is tested only with generated local repositories and synthetic verifier
-callbacks. No GitHub identity adapter is implemented or live repository queried.
-There is no guarantee against same-UID interference, malicious owner callbacks,
-cache symlink substitution or revocation immediately after the final check.
-Do not enable real private sources until isolation, authenticated principal to
-repository binding and provider permissions have been independently validated.
-The concurrent test represents two synthetic authorized calls, not two real Bots.
+The import-only github_verify.verify function runs authenticated gh metadata GET
+against fixed github.com, requiring exact immutable ID, full_name, Private and
+pull permission. Missing fields, malformed responses and subprocess failures deny.
+It is not Bot authentication. A metadata-only live check of the registered public
+project succeeded and showed public visibility, so private verification must deny
+that project. No real private repository was accessed or fetched. Git and gh
+versions were inspected; no real refs were changed by verification.
 
-Manual evaluation needs only Python and Git: run the tests from this checkout;
-there is no installation or registration. Removal of the module and disposable
-fixture caches reverses evaluation. Production enablement remains default deny.
-Local pending suggestions should use an owner-controlled file outside version
-control with keys `file`, `fact`, `source`, `date`, `status: pending`,
-`confidence`, and `reason`; no application, commit or external transmission is
-automatic. P1 remains unimplemented.
+Run python3 -m unittest discover -s tools/knowledge_query -v: 13 tests passed.
+Tests cover concurrent synthetic sessions, unchanged refs and dirty files,
+malicious branch denial, refresh/public denial and metadata mismatch responses.
+Earlier fetch/offline-cache tests are superseded, not claimed for this mode.
+SKILL.md is a portable manual entry; no global registration is performed.
+Use Python imports only in a trusted isolated owner process. Remove these files
+to undo manual evaluation. Same-UID callers remain outside a strong isolation
+boundary and production private access remains disabled by default.
+Local pending suggestions use file, fact, source, date, status, confidence and
+reason in an owner-controlled untracked file; never automatically commit them.
 
 Local read-only CLI probes on 2026-12-18 established that `orca skills get
 orchestration` returns a version-matched guide. That guide documents runtime-issued
