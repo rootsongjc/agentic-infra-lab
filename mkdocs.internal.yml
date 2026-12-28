@@ -78,6 +78,7 @@ plugins:
             Future plans: 未来计划
             Plan: 计划
             Configuration reference: 配置索引
+            Sandbox managers: 沙箱管理器对比
             Experiments: 实验
             runc and gVisor: runc 与 gVisor
   # Click an image to enlarge it; drag to pan, click or pinch to zoom. The script and the
@@ -142,6 +143,7 @@ nav:
           - full: profiles/full/README.md
           - Terraform: infra/terraform/README.md
           - Experiments: experiments/README.md
+      - Sandbox managers: docs/opensandbox-vs-agent-sandbox.md
   - The public site:
       - Home: site/index.md
       - Demo walkthrough: site/demo.md
